@@ -43,6 +43,7 @@ pub mod runner;
 pub mod sandbox;
 pub mod remember;
 pub mod links;
+pub mod recall;
 pub mod recipes;
 pub mod reports;
 pub mod scheduler;

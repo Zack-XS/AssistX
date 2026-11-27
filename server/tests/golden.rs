@@ -292,7 +292,7 @@ fn long_chat_is_summed_up_and_the_summary_replaces_old_messages() {
     let t2 = s.send(&th, "and I run on Sundays");
     s.wait_turn(&t2, &["done"]);
     assert!(!s.kinds(&th).iter().any(|k| k == "chat.summarized"), "nothing to fold yet: the cut would land at the start");
-    let t3 = s.send(&th, "what do I like?");
+    let t3 = s.send(&th, "ok, thanks!");
     s.wait_turn(&t3, &["done"]);
     assert!(s.kinds(&th).iter().any(|k| k == "chat.summarized"));
 
@@ -303,7 +303,7 @@ fn long_chat_is_summed_up_and_the_summary_replaces_old_messages() {
     let seen: Vec<String> = reqs[3].messages.iter().map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
     assert!(seen[0].starts_with("[core] The earlier part of this chat is summed up") && seen[0].contains("green tea"), "{seen:?}");
     assert!(!seen.iter().skip(1).any(|c| c.contains("I like green tea")), "folded messages are left out: {seen:?}");
-    assert_eq!(seen.last().unwrap(), "what do I like?");
+    assert_eq!(seen.last().unwrap(), "ok, thanks!");
 
     let (_, t) = s.call("GET", &format!("/v1/threads/{th}"), None);
     assert_eq!(t["summary"]["messages"], 2);
@@ -870,7 +870,34 @@ fn search_memory_finds_unsorted_notes_and_tool_events_are_emitted() {
 }
 
 #[test]
-fn prompt_hands_over_no_user_facts_only_a_directory() {
+fn memory_question_answered_without_search_is_asked_once_to_search() {
+    let s = start("search_retry", json!([]));
+    s.mock.push(&[
+        json!({ "text": "I think it is in May." }),
+        json!({ "tool_calls": [{ "name": "search_memory", "args": { "queries": ["Mia", "Mia birthday"] } }] }),
+        json!({ "text": "I could not find Mia's birthday. When is it?" }),
+    ]);
+    let th = s.thread();
+    let t = s.send(&th, "When is Mia's birthday?");
+    s.wait_turn(&t, &["done"]);
+    let reqs = s.mock.requests();
+    assert_eq!(reqs.len(), 3, "one retry, then the search, then the answer");
+    let hint = reqs[0].messages.last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(hint.contains("Memory check") && hint.contains("when is"), "{hint}");
+    assert!(reqs[1].messages.iter().any(|m| m["content"].as_str().unwrap_or("").contains("without searching memory")));
+    let (_, msgs) = s.call("GET", &format!("/v1/threads/{th}/messages"), None);
+    let texts: Vec<String> = msgs["items"].as_array().unwrap().iter().map(|m| m["body"]["content"].as_str().unwrap_or("").to_string()).collect();
+    assert!(!texts.iter().any(|t| t.contains("in May")), "the unsearched guess is never kept or shown: {texts:?}");
+    // A plain request gets no hint and no retry.
+    s.mock.push(&[json!({ "text": "Playing." })]);
+    let t2 = s.send(&th, "play some jazz");
+    s.wait_turn(&t2, &["done"]);
+    let last = s.mock.requests().last().unwrap().clone();
+    assert!(!last.messages.iter().any(|m| m["content"].as_str().unwrap_or("").contains("Memory check")));
+}
+
+#[test]
+fn prompt_hands_over_basic_facts_and_a_directory_only() {
     let s = start("directory_only", json!([]));
     agent_core::memory::write_core(&s.app.db, "The user lives in Lisbon and hates mornings.\n").unwrap();
     let (code, _) = s.call("POST", "/v1/memory", Some(json!({ "title": "Dentist", "summary": "Dentist visit on Tuesday at 9", "topic_path": "health/dentist" })));
@@ -883,8 +910,8 @@ fn prompt_hands_over_no_user_facts_only_a_directory() {
     let t = s.send(&th, "plan my morning");
     s.wait_turn(&t, &["done"]);
     let reqs = s.mock.requests();
-    assert!(!reqs[0].system.contains("Lisbon"), "core facts are not in the prompt");
-    assert!(reqs[0].system.contains("(load: core)"), "core facts are one directory line");
+    assert!(reqs[0].system.contains("# Basic facts") && reqs[0].system.contains("Lisbon"), "the basic facts are always in the prompt");
+    assert!(!reqs[0].system.contains("Dentist visit on Tuesday"), "other memory is searched, not handed over");
     assert!(reqs[0].system.contains("- Other/ (1 file in 1 folder [health]: Dentist)"), "memory shows as folders with names");
     assert!(!reqs[0].system.contains("Tuesday at 9 and"), "no full entry text is handed over");
     assert!(reqs[1].messages.iter().any(|m| m["content"].as_str().unwrap_or("").contains("Lisbon")), "load core returns the facts on request");

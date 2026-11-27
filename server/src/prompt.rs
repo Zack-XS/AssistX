@@ -78,13 +78,17 @@ fn schema_params(m: &Manifest, tool: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn system_prompt(p: &Prompts, index: &str, loaded: &[String]) -> String {
+pub fn system_prompt(p: &Prompts, basic: &str, index: &str, loaded: &[String]) -> String {
     let mut s = String::new();
     s.push_str(p.personality.trim());
     s.push_str("\n\n# Turn rules\n\n");
     s.push_str(p.turn_rules.trim());
-    // Nothing about the user is handed over up front. The index below is a directory of short
-    // descriptions; the model reads more only by loading an item or searching.
+    // Only the basic facts are handed over up front (src/recall.rs: the short profile, user-said and
+    // not sensitive, plus the next dates). Everything else is found by searching or loading.
+    if !basic.trim().is_empty() {
+        s.push_str("\n\n# Basic facts (always here; search memory for anything else)\n\n");
+        s.push_str(basic.trim());
+    }
     s.push_str("\n\n# Index (a directory of short descriptions; call load with the id in brackets to read more)\n\n");
     s.push_str(index.trim());
     s.push_str("\n\n# Loaded items\n\n");
@@ -122,7 +126,10 @@ pub fn core_tools() -> Vec<Value> {
         f("load", "Bring an item from the index into the prompt: plugin:<id>, mem:<id>, or dir:<path> to open a folder.",
           obj(json!({ "id": { "type": "string" } }), &["id"])),
         f("unload", "Drop a loaded item to free space.", obj(json!({ "id": { "type": "string" } }), &["id"])),
-        f("search_memory", "Find memory entries not obvious from the index. Newer facts beat older ones; each result has a date.", obj(json!({ "query": { "type": "string" } }), &["query"])),
+        f("search_memory", "Search memory. Use it before answering anything about a person, pet, place, thing, date, plan, like or past event, even if you think you know. Give `query`, or `queries` with up to 3 searches at once (e.g. [\"Mia\", \"Mia birthday\"]). Newer facts beat older ones; each result has a date.",
+          json!({ "type": "object", "properties": {
+              "query": { "type": "string" },
+              "queries": { "type": "array", "items": { "type": "string" }, "maxItems": 3 } } })),
         f("update_note", "Fix one of your own unsorted notes (id starts with note_). Not for sorted memory.",
           obj(json!({ "id": { "type": "string" }, "text": { "type": "string" } }), &["id", "text"])),
         f("forget_note", "Drop one of your own unsorted notes (id starts with note_), for example when the user says it was wrong.",

@@ -59,6 +59,16 @@ struct Turn {
     choice: String,
     /// Running an `outside` recipe: every step asks for a yes, whatever its level (src/recipes.rs).
     force_ask: bool,
+    /// The memory hint for this chat message (src/recall.rs), when it looks like a memory question.
+    memory_hint: Option<String>,
+    /// The message asks something, so answering it without a search gets one retry.
+    memory_question: bool,
+    /// `search_memory` ran in this turn.
+    searched: bool,
+    /// The core already asked once to search before answering.
+    search_retried: bool,
+    /// Model steps taken so far in this turn.
+    steps: u32,
 }
 
 // ---------------- persistence helpers ----------------
@@ -150,10 +160,9 @@ fn build_request(app: &App, thread: &str, mode: &Mode, live: bool, mind: bool) -
     match mode {
         Mode::Normal => {
             let mut mem_index = app.memory_index();
-            if app.cfg.memory_core && !memory::read_core(&app.db).trim().is_empty() {
-                // The basic facts are one directory entry, not part of the prompt.
-                mem_index = format!("- core: basic facts about the user (load: core)\n{mem_index}");
-            }
+            // The basic facts (short profile + next dates) are in every prompt; the rest is searched
+            // (src/recall.rs). `AGENT_MEMORY_CORE=off` leaves them out.
+            let basic = if app.cfg.memory_core { crate::recall::base_memory(app) } else { String::new() };
             if app.cfg.memory_recent {
                 let n = memory::recent_chats(&app.db, thread, 14, 6).len();
                 if n > 0 {
@@ -194,7 +203,7 @@ fn build_request(app: &App, thread: &str, mode: &Mode, live: bool, mind: bool) -
                     }
                 })
                 .collect();
-            let mut system = prompt::system_prompt(&app.prompts, &index, &loaded);
+            let mut system = prompt::system_prompt(&app.prompts, &basic, &index, &loaded);
             let mut tools = prompt::core_tools();
             if mind {
                 system.push_str("\n\n# The mind\n\n");
@@ -363,7 +372,19 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         profile,
         choice,
         force_ask: false,
+        memory_hint: None,
+        memory_question: false,
+        searched: false,
+        search_retried: false,
+        steps: 0,
     };
+    // A chat message that names someone known or asks "when is", "last time", ... gets a hint to
+    // search memory first. Only the user's own words (never shared text), only a person waiting.
+    if source == "message" && matches!(t.mode, Mode::Normal) && !t.mind {
+        let own = crate::phone::split_shared(input["text"].as_str().unwrap_or_default()).0;
+        t.memory_hint = crate::recall::hint(&app, &own);
+        t.memory_question = t.memory_hint.is_some() && crate::recall::is_question(&own);
+    }
     if matches!(t.mode, Mode::Normal) {
         t.fold_history().await;
     }
@@ -371,6 +392,10 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         t.preload(&crate::phone::split_shared(input["text"].as_str().unwrap_or_default()).0).await; // never from shared text
     }
     let result = t.run().await;
+    if t.memory_hint.is_some() {
+        // For the review pack: how often a memory question really searched.
+        crate::audit::event(&app, "memory.search_check", json!({ "turn": turn_id, "searched": t.searched, "retried": t.search_retried }));
+    }
     if let (Err(stop), Mode::Normal, false) = (&result, &t.mode, t.unattended) {
         say_cut_short(&app, thread, turn_id, stop);
     }
@@ -517,6 +542,16 @@ impl Turn {
                 self.cloud_tokens += reply.tokens;
             }
             let _ = self.app.db.lock().execute("UPDATE turns SET tokens_used = ?1, cloud_tokens = ?2 WHERE id = ?3", params![self.tokens as i64, self.cloud_tokens as i64, self.id]);
+            self.steps += 1;
+            // A memory question answered without searching: drop that answer (it was held back, not
+            // shown) and ask once to search first. Never more than once per turn.
+            if reply.tool_calls.is_empty() && !streamed && reply.text.is_some() && self.memory_question && self.tool_calls == 0 && !self.searched && !self.search_retried {
+                self.search_retried = true;
+                crate::audit::event(&self.app, "memory.search_retry", json!({ "turn": self.id }));
+                insert_message(&self.app, &self.thread, Some(&self.id), "user", "core", &json!({ "role": "user", "content":
+                    "[core] You answered without searching memory. Call search_memory first (up to 3 queries: the name and the thing asked), review what you find, then answer. If nothing is found, say so and ask." }));
+                continue;
+            }
             let msg = model::reply_to_message(&reply);
             if let Some(th) = &reply.thinking {
                 self.emit("thinking", json!({ "text": th.chars().take(4000).collect::<String>() }));
@@ -581,6 +616,15 @@ impl Turn {
 
     async fn ask_model(&self) -> Result<(Reply, bool, String), Stop> {
         let mut req = build_request(&self.app, &self.thread, &self.mode, self.live, self.mind);
+        // The memory hint rides after the user's message on the first step only (not stored).
+        if self.steps == 0
+            && let Some(h) = &self.memory_hint
+        {
+            req.messages.push(json!({ "role": "user", "content": h }));
+        }
+        // While a search retry could still happen, hold the text back instead of streaming it, so
+        // an answer given without searching can be dropped and asked again (shown whole after).
+        let hold = self.memory_question && self.tool_calls == 0 && !self.searched && !self.search_retried;
         req.purpose = match (&self.mode, self.unattended) {
             (Mode::Dreaming { .. }, _) => crate::model::Purpose::Deep,
             (_, false) => crate::model::Purpose::Chat,
@@ -608,6 +652,9 @@ impl Turn {
             let mut on_text = |t: &str| -> bool {
                 if cancel.is_cancelled() {
                     return false;
+                }
+                if hold {
+                    return true;
                 }
                 streamed2.store(true, std::sync::atomic::Ordering::Relaxed);
                 let mut b = buf.lock().unwrap();
@@ -710,8 +757,27 @@ impl Turn {
                 }
             }
             "search_memory" => {
-                let q = call.args["query"].as_str().unwrap_or_default();
-                let hits = { let (a, qq) = (self.app.clone(), q.to_string()); tokio::task::spawn_blocking(move || crate::embed::search(&a, &qq, 10)).await.unwrap_or_default() };
+                // `query`, or up to 3 `queries` in one call; hits are merged, first seen first.
+                let mut qs: Vec<String> = call.args["queries"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default();
+                if let Some(q) = call.args["query"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    qs.insert(0, q.to_string());
+                }
+                qs.dedup();
+                qs.truncate(3);
+                if qs.is_empty() {
+                    return Ok(("Give `query` (or `queries`, up to 3) with what to look for.".into(), "core"));
+                }
+                self.searched = true;
+                let q = qs.join(" ");
+                let hits: Vec<memory::Entry> = {
+                    let (a, list) = (self.app.clone(), qs.clone());
+                    tokio::task::spawn_blocking(move || {
+                        let mut seen = std::collections::HashSet::new();
+                        list.iter().flat_map(|q| crate::embed::search(&a, q, 10)).filter(|e| seen.insert(e.id.clone())).take(15).collect()
+                    }).await.unwrap_or_default()
+                };
+                let q = q.as_str();
+                crate::audit::event(&self.app, "memory.search", json!({ "turn": self.id, "queries": qs.len(), "hits": hits.len() }));
                 // Each hit says what it links to, so one search reaches the people around it.
                 let trusted: Vec<memory::Entry> = memory::all_current(&self.app.db).into_iter().filter(|x| x.source_trust != "outside").collect();
                 let labels = crate::links::labels(&trusted);

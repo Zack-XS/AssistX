@@ -70,8 +70,10 @@ Where a fact came from matters more than when.
 
 ## Reading memory in a turn
 
-1. Model sees basic data + index.
-2. It loads an entry by id, or calls `search_memory`.
+1. Model sees the **basic facts** + index. Basic facts (`src/recall.rs`) are the short profile (`core`) and the next 3 upcoming dated lines from user-said, non-sensitive entries; nothing else is handed over. `AGENT_MEMORY_CORE=off` leaves them out.
+2. It loads an entry by id, or calls `search_memory` (`query`, or `queries` with up to 3 searches in one call).
+
+**Searching more often.** The turn rules tell the model to search first on a fixed set of cues (when, who, where, what, the past, plans, likes, counts, gifts and dates, "my mom", ...) and to review what it found (newer wins, `outside` is what a source said, conflicts are said out loud, nothing found means ask). The core keeps the same list (`recall::CUES`). A chat message that matches a cue or names a known person, place or thing gets a short `[core]` hint on the first step; the hint names what matched and never carries memory text. If that message is a question and the model answers with no tool call and no search, its answer is held back (not streamed, not stored) and the core asks once to search first. Audit events: `memory.search`, `memory.search_retry`, `memory.search_check {searched, retried}`.
 3. Loaded entries use `detail`. Lists of results show `summary` only.
 4. Entries with `source_trust: outside` are wrapped as outside content.
 5. `last_used` is updated. This feeds dreaming's importance score.

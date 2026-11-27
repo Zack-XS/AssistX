@@ -107,6 +107,33 @@ pub fn now_line(app: &App) -> String {
         DAYS[(local.div_euclid(86_400) + 4).rem_euclid(7) as usize], d, MONTHS[(mo as usize).saturating_sub(1).min(11)], y, h12, m, ampm, app.cfg.timezone, sign, off.abs() / 3600, (off.abs() % 3600) / 60)
 }
 
+/// Reminder text as the user should read it. Small models write "Remind the user to take my
+/// vitamins."; this gives "Take your vitamins". Drops a leading "remind me/the user to", turns
+/// "my/me/I" into "your/you", starts with a capital and drops the end full stop.
+pub fn reminder_words(text: &str) -> String {
+    let mut t = text.trim().to_string();
+    for lead in ["remind the user to ", "remind user to ", "remind me to ", "remind the user that ", "remind me that ", "remind the user about ", "remind me about ", "reminder to ", "reminder: ", "the user should ", "user should "] {
+        if t.to_lowercase().starts_with(lead) {
+            t = t[lead.len()..].to_string();
+            break;
+        }
+    }
+    let swapped: Vec<String> = t.split(' ').map(|w| {
+        let core = w.trim_end_matches(['.', ',', '!', '?', ';', ':']);
+        let tail = &w[core.len()..];
+        let new = match core {
+            "my" => "your", "My" => "Your", "me" => "you", "I" => "you", "I'm" => "you're", "mine" => "yours", "myself" => "yourself",
+            "the user's" => "your", _ => core,
+        };
+        format!("{new}{tail}")
+    }).collect();
+    let mut t = swapped.join(" ").trim().trim_end_matches('.').trim().to_string();
+    if let Some(c) = t.chars().next() {
+        t = c.to_uppercase().collect::<String>() + &t[c.len_utf8()..];
+    }
+    if t.is_empty() { text.trim().to_string() } else { t }
+}
+
 pub fn local_str(app: &App, utc: i64) -> String {
     let z = zone(&app.cfg.timezone);
     let (y, mo, d, s) = tz::civil(utc + z.offset_at(utc));
@@ -263,6 +290,9 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
         crate::sounds::check(app, s)?;
     }
     let id = util::new_id("job");
+    // Reminders are read by the user: "Remind the user to take my vitamins" becomes "Take your vitamins".
+    let tidy = if kind == "task" { text.to_string() } else { reminder_words(text) };
+    let text = tidy.as_str();
     // Something from outside content may remind, but never ring (no 3 a.m. alarms from a web page).
     let ring = x.ring && !outside;
     app.db.lock().execute(
@@ -454,7 +484,8 @@ pub(crate) fn in_window(app: &App, sched: &Value, now: i64) -> bool {
 /// The user arrived at or left a place. Starts every matching job (reminder: a notice; task: a run).
 /// At most once every 10 minutes each; a job with `once` is finished after it fires.
 pub fn place_event(app: &Arc<App>, place: &str, what: &str) {
-    crate::detect::on_place(app, place, what); // leaving home (docs/10, Noticing)
+    // Leaving home (docs/10, Noticing): its one notice lists the leave reminders waiting on Home.
+    let gathered = crate::detect::on_place(app, place, what);
     let now = util::unix_now();
     let jobs: Vec<(String, String, String, Value, Option<i64>, bool)> = {
         let c = app.db.lock();
@@ -479,8 +510,10 @@ pub fn place_event(app: &Arc<App>, place: &str, what: &str) {
         crate::audit::event(app, "place.job", json!({ "job": id, "kind": kind, "place": label, "what": what, "once": once }));
         let _ = app.db.lock().execute(
             "UPDATE jobs SET fired_at = ?1, last_run = ?1, runs = runs + 1, status = CASE WHEN ?2 THEN 'done' ELSE status END WHERE id = ?3", params![now, once, id]);
-        if kind == "reminder" {
-            notice_for_job(app, "urgent", &text, &id);
+        if kind == "reminder" && gathered && what == "leave" {
+            // Already in the "Leaving home" notice: one notice, not two.
+        } else if kind == "reminder" {
+            notice_for_job(app, if outside { "normal" } else { "urgent" }, &text, &id);
         } else {
             let ev = json!({ "what": "place", "when": what, "place": label, "package": format!("place:{place}") });
             start_task(app, &id, &text, outside, false, Some(ev));
@@ -1047,7 +1080,7 @@ pub fn tick(app: &Arc<App>) {
             continue;
         }
         // Reminders and calendar reminders reach the phone at once, without waiting for the model.
-        if matches!(kind.as_str(), "reminder" | "event") {
+        if matches!(kind.as_str(), "reminder" | "event" | "recurring") {
             let text = if kind == "event" { crate::calendar::reminder_text(app, &schedule).unwrap_or(text.clone()) } else { text.clone() };
             app.feed.emit(None, None, "reminder.due", json!({
                 "job_id": id, "text": text, "event_id": event_id, "late": late, "outside": outside != 0,
@@ -1059,6 +1092,12 @@ pub fn tick(app: &Arc<App>) {
             if kind == "event" {
                 continue;
             }
+            // A reminder is the user's own words, sent as they are. No model turn: a small model
+            // read "Check the oven" as an order to itself and sent confused notices. The notice
+            // carries the job, so the phone offers Snooze and Done.
+            let shown = if late { format!("{text} (late)") } else { text.clone() };
+            notice_for_job(app, if kind == "reminder" && outside == 0 { "urgent" } else { "normal" }, &shown, &id);
+            continue;
         }
         if kind == "task" {
             start_task(app, &id, &text, outside != 0, late, None);
@@ -1186,6 +1225,16 @@ fn deliver_held(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminder_text_reads_as_said_to_the_user() {
+        assert_eq!(reminder_words("Remind the user to take my vitamins."), "Take your vitamins");
+        assert_eq!(reminder_words("Grab my badge"), "Grab your badge");
+        assert_eq!(reminder_words("remind me to call Mia"), "Call Mia");
+        assert_eq!(reminder_words("get eggs"), "Get eggs");
+        assert_eq!(reminder_words("Call mom, I promised"), "Call mom, you promised");
+        assert_eq!(reminder_words("  "), "");
+    }
 
     #[test]
     fn daily_job_keeps_local_time_across_dst() {

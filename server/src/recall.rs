@@ -144,9 +144,93 @@ pub fn hint(app: &App, text: &str) -> Option<String> {
     hint_for(text, &known_names(&memory::all_current(&app.db)))
 }
 
-/// Dated lines still to come (`(Fri 2026-11-20, upcoming)` or `today`), soonest first, at most `n`.
-pub fn upcoming_lines(entries: &[Entry], n: usize) -> Vec<String> {
+const WEEKDAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/// Day number -> `2026-11-20`.
+pub fn iso_day(day: i64) -> String {
+    let (y, m, d, _) = crate::tz::civil(day * 86_400);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Day number -> `Fri 2026-11-20`.
+pub fn day_label(day: i64) -> String {
+    let w = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(day + 4).rem_euclid(7) as usize];
+    format!("{w} {}", iso_day(day))
+}
+
+/// The days a search is about, from words like "today", "tomorrow", "Tuesday", "this week",
+/// "next week" or a date `2026-12-01`, as `(first, last)` day numbers. None when it names no day.
+pub fn days_in(text: &str, today: i64) -> Option<(i64, i64)> {
+    let t = lower(text);
+    if has_words(&t, "next week") {
+        return Some((today + 1, today + 14));
+    }
+    if has_words(&t, "this week") || has_words(&t, "coming up") || has_words(&t, "upcoming") || has_words(&t, "soon") {
+        return Some((today, today + 7));
+    }
+    if has_words(&t, "this weekend") || has_words(&t, "weekend") {
+        let to_sat = (6 - (today + 4).rem_euclid(7)).rem_euclid(7);
+        return Some((today + to_sat, today + to_sat + 1));
+    }
+    if has_words(&t, "tomorrow") {
+        return Some((today + 1, today + 1));
+    }
+    if has_words(&t, "today") || has_words(&t, "tonight") {
+        return Some((today, today));
+    }
+    for (i, w) in WEEKDAYS.iter().enumerate() {
+        if has_words(&t, w) {
+            let ahead = (i as i64 - (today + 4).rem_euclid(7)).rem_euclid(7);
+            return Some((today + ahead, today + ahead));
+        }
+    }
+    t.split(|c: char| !(c.is_ascii_digit() || c == '-')).find_map(crate::remember::day_of).map(|d| (d, d))
+}
+
+/// The next day number of a birthday written as "December 12", "Dec 12", "12 December",
+/// "2001-12-12" or "12-12", from `today` on.
+pub fn next_birthday(text: &str, today: i64) -> Option<i64> {
+    let t = lower(text);
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric() && c != '-').filter(|w| !w.is_empty()).collect();
+    let month_of = |w: &str| MONTHS.iter().position(|m| w.starts_with(m)).map(|i| i as u32 + 1);
+    let mut md: Option<(u32, u32)> = None;
+    for (i, w) in words.iter().enumerate() {
+        if let Some(m) = month_of(w) {
+            let num = |s: &&str| s.trim_end_matches(|c: char| c.is_alphabetic()).parse::<u32>().ok().filter(|d| (1..=31).contains(d));
+            md = words.get(i + 1).and_then(num).or_else(|| i.checked_sub(1).and_then(|j| words.get(j)).and_then(num)).map(|d| (m, d));
+            if md.is_some() {
+                break;
+            }
+        }
+        let parts: Vec<u32> = w.split('-').filter_map(|p| p.parse().ok()).collect();
+        if parts.len() == 3 && w.len() == 10 {
+            md = Some((parts[1], parts[2]));
+            break;
+        }
+        if parts.len() == 2 && (1..=12).contains(&parts[0]) && (1..=31).contains(&parts[1]) {
+            md = Some((parts[0], parts[1]));
+            break;
+        }
+    }
+    let (m, d) = md?;
+    let (y, ..) = crate::tz::civil(today * 86_400);
+    [y, y + 1].iter().filter_map(|y| crate::remember::day_of(&format!("{y:04}-{m:02}-{d:02}"))).find(|day| *day >= today)
+}
+
+/// Dated lines still to come (`(Fri 2026-11-20, upcoming)` or `today`), and birthdays in the next
+/// 30 days, soonest first, at most `n`.
+pub fn upcoming_lines(entries: &[Entry], today: i64, n: usize) -> Vec<String> {
     let mut found: Vec<(String, String)> = Vec::new();
+    for e in entries.iter().filter(|e| e.source_trust == "user" && e.status == "current" && !e.sensitive()) {
+        let Some(who) = e.title.trim().strip_suffix(" profile") else { continue };
+        if let Some(b) = e.detail.lines().find_map(|l| l.trim().strip_prefix("Birthday:"))
+            && let Some(day) = next_birthday(b, today).filter(|d| *d - today <= 30)
+        {
+            let when = match day - today { 0 => "today".to_string(), 1 => "tomorrow".to_string(), n => format!("in {n} days") };
+            found.push((iso_day(day), format!("{who}: birthday ({}, {when})", day_label(day))));
+        }
+    }
     for e in entries.iter().filter(|e| e.source_trust == "user" && e.status == "current" && !e.sensitive()) {
         let who = e.title.trim().strip_suffix(" timeline").or_else(|| e.title.trim().strip_suffix(" profile")).unwrap_or(e.title.trim());
         for line in e.detail.lines() {
@@ -165,11 +249,42 @@ pub fn upcoming_lines(entries: &[Entry], n: usize) -> Vec<String> {
     found.into_iter().take(n).map(|(_, l)| l).collect()
 }
 
+/// Calendar events a memory search should also show: events on the days the queries name
+/// ("Tuesday", "tomorrow", "this week"), and events in the next 60 days whose title, place or
+/// notes hold a query word. At most 8, soonest first. Titles may come from mail: callers wrap them.
+pub fn calendar_hits(app: &App, queries: &[String]) -> Vec<serde_json::Value> {
+    const SKIP: &[&str] = &["what", "when", "where", "have", "plans", "anything", "there", "about", "with", "this", "that", "week", "next", "today", "tomorrow", "tonight", "birthday", "appointment"];
+    let today = crate::remember::today(app);
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    let mut add = |v: serde_json::Value| {
+        for e in v["events"].as_array().cloned().unwrap_or_default() {
+            if !out.iter().any(|o| o["id"] == e["id"] && o["start"] == e["start"]) {
+                out.push(e);
+            }
+        }
+    };
+    for q in queries {
+        if let Some((a, b)) = days_in(q, today) {
+            if let Ok(v) = crate::calendar::list(app, Some(&iso_day(a)), Some(&iso_day(b)), None) {
+                add(v);
+            }
+        }
+        for w in lower(q).split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 4 && !SKIP.contains(w) && !WEEKDAYS.contains(w)) {
+            if let Ok(v) = crate::calendar::list(app, Some(&iso_day(today)), Some(&iso_day(today + 60)), Some(w)) {
+                add(v);
+            }
+        }
+    }
+    out.sort_by(|a, b| a["start"].as_str().cmp(&b["start"].as_str()));
+    out.truncate(8);
+    out.into_iter().map(|e| serde_json::json!({ "title": e["title"], "start": e["start"], "end": e["end"], "location": e["location"], "all_day": e["all_day"] })).collect()
+}
+
 /// The base memory put in every prompt: the short profile and the next 3 dates.
 pub fn base_memory(app: &App) -> String {
     let core = memory::read_core(&app.db);
     let core: Vec<&str> = core.lines().filter(|l| !l.trim().is_empty()).take(14).collect();
-    let up = upcoming_lines(&memory::all_current(&app.db), 3);
+    let up = upcoming_lines(&memory::all_current(&app.db), crate::remember::today(app), 3);
     let mut s = String::new();
     if core.is_empty() {
         s.push_str("(none yet)\n");
@@ -231,6 +346,23 @@ mod tests {
     }
 
     #[test]
+    fn days_and_birthdays_are_worked_out() {
+        let fri = crate::remember::day_of("2026-11-27").unwrap(); // a Friday
+        assert_eq!(days_in("anything on Tuesday?", fri).map(|d| iso_day(d.0)), Some("2026-12-01".into()));
+        assert_eq!(days_in("tomorrow", fri).map(|d| iso_day(d.0)), Some("2026-11-28".into()));
+        assert_eq!(days_in("on friday", fri), Some((fri, fri)));
+        assert_eq!(days_in("2026-12-24 plans", fri).map(|d| iso_day(d.0)), Some("2026-12-24".into()));
+        assert!(days_in("Mia", fri).is_none());
+        assert_eq!(next_birthday("December 12", fri).map(iso_day), Some("2026-12-12".into()));
+        assert_eq!(next_birthday("12 Dec", fri).map(iso_day), Some("2026-12-12".into()));
+        assert_eq!(next_birthday("March 14", fri).map(iso_day), Some("2027-03-14".into()));
+        assert_eq!(next_birthday("1996-11-27", fri).map(iso_day), Some("2026-11-27".into()));
+        assert!(next_birthday("soon", fri).is_none());
+        let es = vec![entry("Mia profile", "People/mia", "user", "Relation: sister\nBirthday: December 12")];
+        assert_eq!(upcoming_lines(&es, fri, 3), vec!["Mia: birthday (Sat 2026-12-12, in 15 days)".to_string()]);
+    }
+
+    #[test]
     fn questions_are_told_apart_from_statements() {
         assert!(is_question("when is Mia's birthday"));
         assert!(is_question("Mia's birthday?"));
@@ -246,7 +378,8 @@ mod tests {
             entry("Kim timeline", "People/kim", "user", "- Dentist (Tue 2026-12-01, upcoming)"),
             entry("Ad", "Other/ad", "outside", "- Sale (Wed 2026-11-30, upcoming)"),
         ];
-        let up = upcoming_lines(&es, 3);
+        let today = crate::remember::day_of("2026-11-27").unwrap();
+        let up = upcoming_lines(&es, today, 3);
         assert_eq!(up.len(), 2);
         assert!(up[0].starts_with("Kim: Dentist"));
         assert!(up[1].starts_with("Mia: Party"));

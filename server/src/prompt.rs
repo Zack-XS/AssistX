@@ -134,7 +134,7 @@ pub fn core_tools() -> Vec<Value> {
           obj(json!({ "id": { "type": "string" }, "text": { "type": "string" } }), &["id", "text"])),
         f("forget_note", "Drop one of your own unsorted notes (id starts with note_), for example when the user says it was wrong.",
           obj(json!({ "id": { "type": "string" } }), &["id"])),
-        f("save_note", "Put a fact worth remembering in the inbox. It is sorted into memory later. Not for reminders or to-dos: set those now with the scheduler.",
+        f("save_note", "Put a fact worth remembering in the inbox. It is sorted into memory later. Write about the user as \"The user\" (\"The user works as a cook at X\"), never by their name. One call per fact; never save the same fact twice. Not for reminders or to-dos: set those now with the scheduler.",
           obj(json!({ "text": { "type": "string" }, "topic": { "type": "string" }, "importance": { "type": "number" },
                       "people": { "type": "array", "items": { "type": "string" } } }), &["text"])),
         f("ask_user", "Ask the user one short question when you cannot go on without their answer (which person, which time, a choice only they can make). Give 2 to 6 short options when the answer is a choice; they can always type something else. Do not ask what you can look up, and do not ask for approval of a tool call: the core does that itself. Only works when the user is here.",

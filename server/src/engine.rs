@@ -69,6 +69,8 @@ struct Turn {
     search_retried: bool,
     /// Model steps taken so far in this turn.
     steps: u32,
+    /// A task run whose report the user will read: it must end with words, like an attended turn.
+    wants_report: bool,
 }
 
 // ---------------- persistence helpers ----------------
@@ -377,7 +379,12 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         searched: false,
         search_retried: false,
         steps: 0,
+        wants_report: false,
     };
+    if source == "schedule" && input["job"]["kind"] == "task" && !t.mind {
+        let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
+        t.wants_report = !quiet;
+    }
     // A chat message that names someone known or asks "when is", "last time", ... gets a hint to
     // search memory first. Only the user's own words (never shared text), only a person waiting.
     if source == "message" && matches!(t.mode, Mode::Normal) && !t.mind {
@@ -432,8 +439,17 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
             // A quiet task (`quiet: true`, for frequent checks) keeps its report on the job and sends
             // nothing by itself; it speaks only when it calls notify.
             let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
-            if let Some(text) = t.last_text.as_ref().filter(|_| !quiet) {
-                scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Report ready"), text, silent: true, thread: Some(thread) });
+            // A task started by arriving or leaving a place ("when I get to the gym, tell me ...")
+            // is something the user wants to hear then: its report is a normal notice with sound,
+            // unless the run already told them with notify.
+            let at_place = input["job"]["event"]["what"] == "place";
+            if let Some(text) = t.last_text.as_ref().filter(|s| !s.trim().is_empty()).filter(|_| !quiet) {
+                if at_place && t.notified == 0 {
+                    let name = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).and_then(|j| j["name"].as_str().map(String::from));
+                    scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: name.as_deref().or(Some("Task")), text, silent: false, thread: Some(thread) });
+                } else {
+                    scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Report ready"), text, silent: true, thread: Some(thread) });
+                }
             }
             // The morning brief: its reply goes out as the brief; with no reply the core writes it.
             if input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| crate::signals::is_brief_job(&j["schedule"])) {
@@ -574,7 +590,7 @@ impl Turn {
             }
             if reply.tool_calls.is_empty() {
                 // A turn the user is waiting on always ends with words to the user, not silence after tool work.
-                if reply.text.is_none() && !self.unattended && matches!(self.mode, Mode::Normal) {
+                if reply.text.as_deref().is_none_or(|t| t.trim().is_empty()) && (!self.unattended || self.wants_report) && matches!(self.mode, Mode::Normal) {
                     // Still silent after a nudge: hand the turn to the next bigger model on this
                     // server (no question needed) before giving up.
                     if self.nudges >= 1
@@ -796,14 +812,31 @@ impl Turn {
                 let mut lines = lines;
                 lines.extend(pending.iter().map(|n| json!({
                     "id": n.id, "topic": n.topic, "summary": n.text, "trust": n.trust, "status": "unsorted note", "updated": n.created.get(..10).unwrap_or("") })));
-                let text = json!({ "results": lines, "note": "Call load with an id to read the full entry. Unsorted notes are already complete." }).to_string();
+                let mut text = json!({ "results": lines, "note": "Call load with an id to read the full entry. Unsorted notes are already complete." }).to_string();
                 // Summaries of outside-trust entries are still outside content.
-                if hits.iter().any(|e| e.source_trust == "outside") || pending.iter().any(|n| n.trust == "outside") { Ok((util::wrap_outside("memory:search", &text), "outside")) } else { Ok((text, "core")) }
+                let mut outside = hits.iter().any(|e| e.source_trust == "outside") || pending.iter().any(|n| n.trust == "outside");
+                if outside {
+                    text = util::wrap_outside("memory:search", &text);
+                }
+                // Plans live in the calendar, not in memory: "anything on Tuesday?" finds the dentist
+                // too. Event titles may come from mail, so they are outside content.
+                let cal = if self.app.plugin_usable("calendar") { crate::recall::calendar_hits(&self.app, &qs) } else { Vec::new() };
+                if !cal.is_empty() {
+                    outside = true;
+                    text.push_str(&format!("\n[core] Calendar events that match ({}):\n", cal.len()));
+                    text.push_str(&util::wrap_outside("calendar:search", &json!({ "events": cal }).to_string()));
+                }
+                Ok((text, if outside { "outside" } else { "core" }))
             }
             "save_note" => {
                 let text = call.args["text"].as_str().unwrap_or_default();
                 if text.trim().is_empty() {
                     return Ok(("Nothing to save.".into(), "core"));
+                }
+                // The same note twice (small models repeat a call) is saved once.
+                let same = |a: &str| a.trim().to_lowercase() == text.trim().to_lowercase();
+                if let Some(n) = memory::pending_notes(&self.app.db, 50).into_iter().find(|n| same(&n.text)) {
+                    return Ok((format!("Already saved as {}. Do not save it again; answer the user.", n.id), "core"));
                 }
                 let people: Vec<String> = call.args["people"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).take(10).collect();
                 let sources = self.turn_message_ids(&["user", "outside"]);
@@ -855,7 +888,22 @@ impl Turn {
                 let name = call.args["name"].as_str().unwrap_or_default();
                 Ok((if crate::recipes::delete(&self.app, name) { format!("[core] RESULT: DONE. Recipe \"{name}\" is deleted.") } else { format!("[core] RESULT: FAILED. No recipe \"{name}\".") }, "core"))
             }
-            other => Ok((format!("Unknown tool '{other}'. Use load, unload, search_memory, save_note, update_note, forget_note, ask_user, notify, listen_for_reply (live mode only), run_recipe, list_recipes, forget_recipe or run_plugin_tool."), "core")),
+            other => {
+                // Small models call a plugin's tool by its own name ("run_task_at_place {...}")
+                // instead of through run_plugin_tool, and then repeat it. When exactly one usable
+                // plugin has that tool, run it the normal way (same gate, same approvals) and say how.
+                let owners: Vec<String> = self.app.manifests().iter()
+                    .filter(|(id, m)| self.app.plugin_usable(id) && m.tools.iter().any(|t| t.name == other))
+                    .map(|(id, _)| id.clone()).collect();
+                if let [plugin] = owners.as_slice() {
+                    let args = if call.args["args"].is_object() && call.args.as_object().is_some_and(|o| o.len() <= 3) { call.args["args"].clone() } else { call.args.clone() };
+                    let routed = ToolCall { name: "run_plugin_tool".into(), args: json!({ "plugin": plugin, "tool": other, "args": args }), ..call.clone() };
+                    crate::audit::event(&self.app, "tool.routed", json!({ "turn": self.id, "plugin": plugin, "tool": other }));
+                    let (out, trust) = self.run_plugin_tool(&routed).await?;
+                    return Ok((format!("[core] Note: {other} belongs to plugin {plugin}. It was run for you; next time call run_plugin_tool {{plugin: \"{plugin}\", tool: \"{other}\", args}}.\n{out}"), trust));
+                }
+                Ok((format!("Unknown tool '{other}'. Use load, unload, search_memory, save_note, update_note, forget_note, ask_user, notify, listen_for_reply (live mode only), run_recipe, list_recipes, forget_recipe or run_plugin_tool. A plugin's tools are called as run_plugin_tool {{plugin, tool, args}}."), "core"))
+            }
         }
     }
 

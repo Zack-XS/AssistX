@@ -463,6 +463,36 @@ fn old_detail(app: &App, folder: &str, title: &str) -> String {
 /// Remember something about one person, place or thing. `a`:
 /// `kind` (person | place | thing, default person), `name`, `relation`, `birthday`, `likes`, `dislikes`,
 /// `groups`, `facts` (each a text, or `{text, date?, with?}`), `confidence`.
+/// Text that is about something happening on a day: a time, or words like today, tonight,
+/// appointment, party. "Allergic to chicken" is not.
+pub fn happens_today(text: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "today", "tonight", "this morning", "this afternoon", "this evening", "noon", "appointment", "meeting", "party",
+        "dinner", "lunch", "breakfast", "visit", "game", "show", "class", "lesson", "trip", "flight", "match", "concert",
+        "went", "met", "saw", "had", "started", "finished", "won", "lost", "moved", "born", "died", "married", "birthday",
+    ];
+    let t = text.to_lowercase();
+    let time = t.split(|c: char| c.is_whitespace()).any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
+        (w.contains(':') && w.chars().any(|c| c.is_ascii_digit())) || ((w.ends_with("am") || w.ends_with("pm")) && w.chars().next().is_some_and(|c| c.is_ascii_digit()))
+    });
+    let padded = format!(" {} ", t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    time || WORDS.iter().any(|k| padded.contains(&format!(" {k} ")))
+}
+
+#[cfg(test)]
+mod today_tests {
+    #[test]
+    fn plain_facts_are_not_events() {
+        assert!(!super::happens_today("Allergic to chicken"));
+        assert!(!super::happens_today("Full name: Sam"));
+        assert!(!super::happens_today("Likes shadows")); // "had" only as a word
+        assert!(super::happens_today("Dentist appointment"));
+        assert!(super::happens_today("Lunch with Kim at 1pm"));
+        assert!(super::happens_today("Call at 9:30"));
+    }
+}
+
 /// A fact with `date` (`2026-11-20`) goes to the timeline with its exact weekday and status; `with`
 /// names other people who get the same line on their own timeline (and a folder if they have none).
 pub fn remember(app: &App, a: &Value, sources: &[String], trust: Trust, by: &str) -> Result<Value, String> {
@@ -504,7 +534,13 @@ pub fn remember(app: &App, a: &Value, sources: &[String], trust: Trust, by: &str
         match date.filter(|d| !d.trim().is_empty()) {
             Some(d) => {
                 let day = day_of(d.trim()).ok_or_else(|| format!("date '{d}' must look like 2026-11-20 (work it out from the Now line)"))?;
-                dated.push((text, day, with));
+                // Small models put today's date on plain facts ("allergic to chicken"). A fact dated
+                // today that says nothing about today is a plain fact, not a timeline event.
+                if day == t && !happens_today(&text) {
+                    plain.push(annotate_at(text.trim(), t));
+                } else {
+                    dated.push((text, day, with));
+                }
             }
             None => plain.push(annotate_at(text.trim(), t)),
         }

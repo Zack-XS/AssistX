@@ -135,23 +135,25 @@ pub fn home_place(app: &App) -> Option<String> {
 }
 
 /// Called for every arrival and departure (`scheduler::place_event`), before place jobs fire.
-pub fn on_place(app: &Arc<App>, place: &str, what: &str) {
+/// Returns true when a "Leaving home" notice goes out: it already lists the leave reminders
+/// waiting on Home, so the scheduler does not send them again one by one.
+pub fn on_place(app: &Arc<App>, place: &str, what: &str) -> bool {
     if what != "leave" || !on(app, "leave_home") {
-        return;
+        return false;
     }
-    let Some(p) = crate::location::get_place(app, place) else { return };
+    let Some(p) = crate::location::get_place(app, place) else { return false };
     let chosen = settings(app)["home_place"].as_str().map(String::from);
     if !is_home(&p, chosen.as_deref()) {
-        return;
+        return false;
     }
     let now = util::unix_now();
     let hour = local_hour(app, now);
     if !(5..23).contains(&hour) {
-        return;
+        return false;
     }
     let last: i64 = app.db.lock().query_row("SELECT value FROM settings WHERE key = 'detect.left_home'", [], |r| r.get::<_, String>(0)).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     if now - last < LEAVE_GAP_SECS {
-        return;
+        return false;
     }
     let _ = app.db.lock().execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('detect.left_home', ?1)", [now.to_string()]);
     let bring = bring_items(app, place);
@@ -164,6 +166,7 @@ pub fn on_place(app: &Arc<App>, place: &str, what: &str) {
         let sent = scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Leaving home"), text: &text, silent: false, thread: None });
         crate::audit::event(&app, "detect.leave_home", json!({ "weather": weather.is_some(), "event": first.is_some(), "bring": bring.len(), "notice": sent }));
     });
+    true
 }
 
 fn weather_base() -> String {
@@ -233,7 +236,7 @@ pub fn bring_items(app: &App, place: &str) -> Vec<String> {
         let c = app.db.lock();
         let mut st = c.prepare("SELECT text, schedule FROM jobs WHERE kind = 'reminder' AND status = 'active' AND next_run IS NULL").expect("prepare");
         st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|x| x.flatten()
-            .filter(|(_, s)| serde_json::from_str::<Value>(s).is_ok_and(|s| s["on"] == "place" && s["place"].as_str() == Some(place) && s["when"] == "leave"))
+            .filter(|(_, s)| serde_json::from_str::<Value>(s).is_ok_and(|s| s["on"] == "place" && s["place"].as_str() == Some(place) && s["when"] == "leave" && scheduler::in_window(app, &s, util::unix_now())))
             .map(|(t, _)| t).collect()).unwrap_or_default()
     };
     out.extend(list_named(app, "bring"));

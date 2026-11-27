@@ -675,7 +675,7 @@ fn outside_facts_never_reach_core_and_dry_run_changes_nothing() {
 // ---------------- step 7: scheduler and triggers ----------------
 
 #[test]
-fn reminder_job_runs_unattended_and_sends_a_notice() {
+fn reminder_job_sends_its_own_words_without_a_model_turn() {
     let s = start("sched", json!([load("scheduler"), run("scheduler", "create_reminder", json!({ "text": "Call Sam", "in_minutes": 30 })), { "text": "Set." }]));
     let th = s.thread();
     let t = s.send(&th, "remind me to call Sam in 30 minutes");
@@ -685,14 +685,16 @@ fn reminder_job_runs_unattended_and_sends_a_notice() {
     assert_eq!(job["outside"], false);
     // Pretend the computer slept past the due time.
     let _ = s.app.db.lock().execute("UPDATE jobs SET next_run = ?1 WHERE id = ?2", rusqlite::params![agent_core::util::unix_now() - 3600, job["id"].as_str().unwrap()]);
-    s.mock.push(&[json!({ "text": "Time to call Sam." })]);
+    let asked = s.mock.requests().len();
     { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); }
-    wait_until("scheduler turn", || s.kinds("system:scheduler").contains(&"turn.done".to_string()));
     let all = s.app.feed.replay(0, None, 1000);
     let n = all.iter().find(|e| e.kind == "assistant.notice").expect("notice sent");
-    assert_eq!(n.data["text"], "Time to call Sam.");
-    let first = s.mock.requests().last().unwrap().messages[0].clone();
-    assert!(first["content"].as_str().unwrap().contains("late"), "missed job runs once, marked late");
+    assert_eq!(n.data["text"], "Call Sam (late)", "the user's own words, marked late once");
+    assert_eq!(n.data["priority"], "urgent");
+    assert!(all.iter().any(|e| e.kind == "reminder.due"));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(s.mock.requests().len(), asked, "no model turn for a reminder");
+    assert!(!s.kinds("system:scheduler").contains(&"turn.started".to_string()));
     let (_, jobs) = s.call("GET", "/v1/jobs", None);
     assert!(jobs["items"].as_array().unwrap().iter().all(|j| j["id"] != job["id"]), "one-off job is done");
 }
@@ -3681,6 +3683,47 @@ fn phone_notice_items_are_outside_notes_codes_are_refused_and_kinds_can_be_off()
     assert!(line.starts_with("<outside") && line.contains("Out for delivery") && line.matches("</outside>").count() == 1, "{line}");
     let d = agent_core::mind::digest(&s.app, agent_core::util::unix_now() - 3600);
     assert!(d.contains("Noticed in phone notifications") && d.contains("<outside source=\"phone:notifications\""), "{d}");
+}
+
+#[test]
+fn a_plugin_tool_called_by_its_own_name_is_run_through_the_gate() {
+    let s = start("routed", json!([
+        { "tool_calls": [{ "name": "list_jobs", "args": {} }] },
+        { "text": "You have no reminders." },
+    ]));
+    let th = s.thread();
+    let t = s.send(&th, "show my automations");
+    s.wait_turn(&t, &["done"]);
+    let out = last_tool_content(&s.mock);
+    assert!(out.contains("belongs to plugin scheduler") && out.contains("RESULT: DONE"), "{out}");
+    // A name no plugin has stays an error that teaches the right form.
+    let s2 = start("unrouted", json!([{ "tool_calls": [{ "name": "fly_to_moon", "args": {} }] }, { "text": "I can't." }]));
+    let th2 = s2.thread();
+    let t2 = s2.send(&th2, "fly me to the moon");
+    s2.wait_turn(&t2, &["done"]);
+    assert!(last_tool_content(&s2.mock).contains("run_plugin_tool {plugin, tool, args}"));
+}
+
+#[test]
+fn leaving_home_sends_one_notice_not_one_per_leave_reminder() {
+    let s = start("leaveonce", json!([]));
+    let (_, p) = s.call("POST", "/v1/places", Some(json!({ "name": "Home", "lat": 52.5200, "lon": 13.4050 })));
+    let pid = p["id"].as_str().unwrap().to_string();
+    agent_core::scheduler::tool(&s.app, "t", false, "remind_at_place", &json!({ "text": "Take the gym bag", "place": "Home", "when": "leave" })).unwrap();
+    // Leaving needs being there first.
+    let (code, _) = s.call("POST", "/v1/location/transitions", Some(json!({ "place": pid, "what": "arrive" })));
+    assert_eq!(code, 200);
+    let (code, _) = s.call("POST", "/v1/location/transitions", Some(json!({ "place": pid, "what": "leave" })));
+    assert_eq!(code, 200);
+    let hour = agent_core::scheduler::local_str(&s.app, agent_core::util::unix_now())[11..13].parse::<i64>().unwrap();
+    if !(5..23).contains(&hour) {
+        return; // the leaving-home notice sleeps at night; then the reminder goes alone (checked elsewhere)
+    }
+    wait_until("leaving home notice", || s.app.feed.replay(0, None, 1000).iter().any(|e| e.kind == "assistant.notice"));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let notices: Vec<String> = s.app.feed.replay(0, None, 1000).iter().filter(|e| e.kind == "assistant.notice").map(|e| e.data["text"].as_str().unwrap_or("").to_string()).collect();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("Take the gym bag"), "{notices:?}");
 }
 
 #[test]

@@ -367,6 +367,12 @@ async fn create_token(State(app): State<AppState>, Extension(c): Extension<Calle
     need_owner(&c)?;
     let scope = Scope::parse(&b.scope).ok_or_else(|| ApiError::invalid("scope must be client, owner, trigger, device or node"))?;
     let (id, token) = auth::create_token(&app.db, scope, &util::clean_line(&b.label, 12));
+    // With accounts on (docs/15) every token names its account (`<account>.<secret>`), or the server
+    // cannot tell whose it is: a bare token was refused with "Sign in to an account first".
+    let token = match (app.cfg.data_dir != app.cfg.server_dir).then(|| app.cfg.data_dir.file_name().and_then(|n| n.to_str())).flatten() {
+        Some(account) => format!("{account}.{token}"),
+        None => token,
+    };
     Ok((StatusCode::CREATED, Json(json!({ "id": id, "scope": scope, "token": token, "note": "Shown once. Only a hash is stored." }))).into_response())
 }
 

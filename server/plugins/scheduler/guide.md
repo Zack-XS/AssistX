@@ -49,6 +49,9 @@ Covers: reminders, repeating jobs, alarms and tasks. The core runs them on time,
 |---|---|
 | "remind me in 20 minutes to stretch" | `create_reminder {text: "Stretch", in_minutes: 20}` |
 | "wake me at 7" | `create_alarm {time: "07:00", label: "Wake up"}` (no day given = the next 7:00) |
+| "alarm at 6:45 on Monday" / "wake me at 6 on Friday" | `create_alarm {time: "06:45", dates: ["<that day's date, from the Now line>"], label: "Wake up"}` (ONE day: use `dates`. `days` is only for "every Monday") |
+| "alarm at 6:45 every Monday" | `create_alarm {time: "06:45", days: [1], label: "Wake up"}` |
+| "what alarms/reminders do I have?" | `list_jobs {}`, then read each job's `when_text` to the user as it is (it has the right date and day) |
 | "wake me at 7 every day" | `create_alarm {time: "07:00", days: "every day", label: "Wake up"}` (without `days` it rings ONCE; never tell the user it repeats unless `days` was given) |
 | "remind me at 8 every day to take my medicine" | `create_recurring {text: "Take your medicine", at: "08:00", days: "every day", ring: true}` |
 | "alarm at 7 on Nov 20 and Nov 27 only" | `create_alarm {time: "07:00", dates: ["2026-11-20","2026-11-27"], label: "Wake up"}` |

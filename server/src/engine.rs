@@ -439,15 +439,15 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
             // A quiet task (`quiet: true`, for frequent checks) keeps its report on the job and sends
             // nothing by itself; it speaks only when it calls notify.
             let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
-            // A task started by arriving or leaving a place ("when I get to the gym, tell me ...")
+            // A task started by a place or a notification ("when I get to the gym, tell me ...")
             // is something the user wants to hear then: its report is a normal notice with sound,
             // unless the run already told them with notify.
-            let at_place = input["job"]["event"]["what"] == "place";
+            let at_place = input["job"]["event"].is_object(); // started by a place or a phone notification
             if let Some(text) = t.last_text.as_ref().filter(|s| !s.trim().is_empty()).filter(|_| !quiet) {
                 if at_place && t.notified == 0 {
                     let name = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).and_then(|j| j["name"].as_str().map(String::from));
                     scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: name.as_deref().or(Some("Task")), text, silent: false, thread: Some(thread) });
-                } else {
+                } else if !(at_place && t.notified > 0) {
                     scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Report ready"), text, silent: true, thread: Some(thread) });
                 }
             }
@@ -1319,7 +1319,10 @@ impl Turn {
         // an id and a time. Without this, the first alarm of a turn marked every later alarm or reminder in that
         // turn as "outside" (refused or never ringing).
         let ack = (m.id == "memory-tools" && matches!(tool, "make_folder" | "move_entry" | "move_folder" | "set_confidence" | "write_entry" | "remember" | "list_folders"))
-            || (m.id == "scheduler" && matches!(tool, "create_reminder" | "create_alarm" | "create_alarms" | "create_recurring" | "remind_at_place" | "update_job" | "cancel_job" | "skip_day" | "snooze_alarm" | "dismiss_alarm" | "pause_task" | "resume_task"))
+            || (m.id == "scheduler" && matches!(tool, "create_reminder" | "create_alarm" | "create_alarms" | "create_recurring" | "remind_at_place" | "update_job" | "cancel_job" | "skip_day" | "snooze_alarm" | "dismiss_alarm" | "pause_task" | "resume_task"
+                // A fixed list in the code: looking up an app's package name must not stop the
+                // notification task the user asked for in the same turn.
+                | "known_apps"))
             || (m.id == "calendar" && matches!(tool, "add_event" | "update_event" | "delete_event" | "skip_occurrence" | "unskip_occurrence"))
             || (m.id == "lists" && matches!(tool, "add_items" | "rename_list"))
             || (m.id == "phone" && matches!(tool, "open_app" | "set_timer" | "set_phone_alarm" | "navigate_to"));
@@ -1463,7 +1466,7 @@ fn usage(plugin: &str, tool: &str) -> Option<&'static str> {
     Some(match (plugin, tool) {
         ("scheduler", "create_alarm") => r#"create_alarm {"time":"07:00","label":"Wake up"} | on certain days only: {"time":"07:00","dates":["2026-11-20","2026-11-27"],"label":"Wake up"} | weekly: {"time":"07:00","days":[1,3,5]} (0=Sunday) | several times: {"times":["06:30","07:00"],"dates":[...]}"#,
         ("scheduler", "create_alarms") => r#"create_alarms {"alarms":[{"time":"06:00","days":[1],"label":"Mon"},{"time":"08:00","dates":["2026-11-20"],"label":"Fri"}]} (up to 30; each item is a create_alarm call)"#,
-        ("scheduler", "create_reminder") => r#"create_reminder {"text":"Remind the user to call Sam.","in_minutes":30} or {"text":"...","at":"2026-11-20 15:00"} or on several days {"text":"...","at":"08:00","dates":["2026-11-20","2026-11-27"]}"#,
+        ("scheduler", "create_reminder") => r#"create_reminder {"text":"Call Sam","in_minutes":30} or {"text":"...","at":"2026-11-20 15:00"} or on several days {"text":"...","at":"08:00","dates":["2026-11-20","2026-11-27"]}"#,
         ("scheduler", "update_job") => r#"update_job {"id":"job_...","at":"17:00"} (get the id from list_jobs)"#,
         ("email", "send") => r#"send {"to":"sam@example.com","subject":"Lunch","body":"See you at noon."} (add "reply_to_id":"<message id>" to answer a mail)"#,
         ("email", "reply_draft") => r#"reply_draft {"id":"<message id from inbox or search>","body":"Thanks, see you then."}"#,

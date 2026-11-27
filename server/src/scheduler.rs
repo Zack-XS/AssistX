@@ -302,7 +302,11 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
     if on_event && schedule["on"] == "place" {
         fences_changed(app);
     }
-    Ok(json!({ "id": id, "kind": kind, "name": x.name, "next_run": next.map(util::iso), "next_run_local": next.map(|n| local_str(app, n)), "timezone": tzname, "outside": outside, "ring": ring, "sound": x.sound, "schedule": schedule }))
+    // `when_text` says plainly whether it repeats, so the reply to the user does too.
+    let when_text = next.map(|n| when_words(&local_str(app, n), &repeat_words(&schedule)));
+    Ok(json!({ "id": id, "kind": kind, "name": x.name, "next_run": next.map(util::iso), "next_run_local": next.map(|n| local_str(app, n)), "when_text": when_text,
+        "note": if when_text.as_deref().is_some_and(|w| w.contains("repeats")) { Some("Tell the user it repeats (see when_text). If they meant one day only, cancel it and use dates instead of days.") } else { None },
+        "timezone": tzname, "outside": outside, "ring": ring, "sound": x.sound, "schedule": schedule }))
 }
 
 fn job_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
@@ -331,11 +335,72 @@ pub fn list_jobs(app: &App, include_system: bool) -> Vec<Value> {
     drop(c);
     for j in &mut out {
         if let Some(n) = j["next_run_ts"].as_i64() {
-            j["next_run_local"] = json!(local_str(app, n));
+            let local = local_str(app, n);
+            j["next_run_local"] = json!(local);
+            // Words a small model can repeat without misreading a date ("Sat Nov 28, 06:30, once").
+            let repeat = repeat_words(&j["schedule"]);
+            j["when_text"] = json!(when_words(&local, &repeat));
         }
         j.as_object_mut().map(|o| o.remove("next_run_ts"));
+        // Place jobs carry only a place id; give the name and a plain line, so a small model does
+        // not make up a street ("when you arrive at Save-On-Foods, after 17:00").
+        if j["schedule"]["on"] == "place" {
+            let s = j["schedule"].clone();
+            let name = s["place"].as_str().and_then(|p| crate::location::get_place(app, p)).and_then(|p| p["name"].as_str().map(String::from)).unwrap_or_else(|| "a place".into());
+            let mut line = format!("when you {} {name}", if s["when"] == "leave" { "leave" } else { "arrive at" });
+            if let Some(a) = s["after"].as_str() { line.push_str(&format!(", after {a}")); }
+            if let Some(b) = s["before"].as_str() { line.push_str(&format!(", before {b}")); }
+            if s["days"].is_array() { line.push_str(&format!(", on {}", days_words(&s["days"]))); }
+            if s["once"] == false { line.push_str(", every time"); }
+            j["place_name"] = json!(name);
+            j["when_text"] = json!(line);
+        }
     }
     out
+}
+
+/// "once", "repeats weekdays", "repeats every Monday", ... from a time schedule.
+fn repeat_words(s: &Value) -> String {
+    const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    if s["days"].is_array() {
+        let d: Vec<i64> = s["days"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+        if let [one] = d.as_slice() {
+            return format!("repeats every {}", NAMES.get(*one as usize).unwrap_or(&"week"));
+        }
+        return format!("repeats {}", days_words(&s["days"]));
+    }
+    if s["every_minutes"].is_number() {
+        return format!("repeats every {} minutes", s["every_minutes"]);
+    }
+    match s["every"].as_str() {
+        Some("day" | "days") => "repeats every day".to_string(),
+        Some("week") => format!("repeats every {}", s["weekday"].as_i64().and_then(|w| NAMES.get(w as usize)).unwrap_or(&"week")),
+        Some(o) => format!("repeats every {o}"),
+        None => "once".to_string(),
+    }
+}
+
+/// `2026-11-28 06:30` + "once" -> "next Sat Nov 28, 06:30, once": words a small model repeats
+/// without misreading the date.
+fn when_words(local: &str, repeat: &str) -> String {
+    let day = crate::remember::day_of(local.get(..10).unwrap_or("")).unwrap_or(0);
+    let (_, m, d, _) = tz::civil(day * 86_400);
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m as usize).clamp(1, 12) - 1];
+    let wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(day + 4).rem_euclid(7) as usize];
+    format!("next {wd} {month} {d}, {}, {repeat}", local.get(11..16).unwrap_or(""))
+}
+
+/// `[1,2,3,4,5]` -> "weekdays", `[0,6]` -> "weekends", else short day names.
+fn days_words(days: &Value) -> String {
+    let mut d: Vec<i64> = days.as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+    d.sort();
+    d.dedup();
+    match d.as_slice() {
+        [1, 2, 3, 4, 5] => "weekdays".into(),
+        [0, 6] => "weekends".into(),
+        [0, 1, 2, 3, 4, 5, 6] => "every day".into(),
+        _ => d.iter().filter_map(|i| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(*i as usize)).copied().collect::<Vec<_>>().join(", "),
+    }
 }
 
 pub fn cancel_job(app: &App, id: &str) -> bool {
@@ -445,7 +510,7 @@ pub fn notification(app: &Arc<App>, b: &Value) -> Result<Value, String> {
     let hay = format!("{title}\n{text}").to_lowercase();
     let mut started = vec![];
     for (id, task, sched, fired) in jobs {
-        if sched["on"] != "notification" || sched["app"].as_str() != Some(pkg) {
+        if sched["on"] != "notification" || !sched["app"].as_str().is_some_and(|a| a == pkg || a.eq_ignore_ascii_case(&label)) {
             continue;
         }
         if let Some(word) = sched["contains"].as_str().filter(|w| !w.is_empty())
@@ -705,6 +770,10 @@ fn make_timed(app: &App, kind: &str, a: &Value, outside: bool, created_by: &str,
         times.push(t.trim().to_string());
     }
     times.dedup();
+    // A reminder on given dates with no time: 09:00 (an alarm always needs its time).
+    if times.is_empty() && !alarm && !a["dates"].is_null() {
+        times.push("09:00".into());
+    }
     if times.is_empty() {
         return Err("time is required, e.g. time \"07:00\" or times [\"06:30\",\"07:00\"]".into());
     }
@@ -755,7 +824,7 @@ fn make_timed(app: &App, kind: &str, a: &Value, outside: bool, created_by: &str,
     let ids: Vec<Value> = made.iter().map(|j| j["id"].clone()).collect();
     Ok(json!({
         "id": ids[0], "ids": ids, "created": made.len(), "skipped": skipped,
-        "items": made.iter().map(|j| json!({ "id": j["id"], "next_run_local": j["next_run_local"] })).collect::<Vec<_>>(),
+        "items": made.iter().map(|j| json!({ "id": j["id"], "next_run_local": j["next_run_local"], "when_text": j["when_text"] })).collect::<Vec<_>>(),
     }))
 }
 
@@ -900,7 +969,16 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             let sched = if let Some(m) = a["in_minutes"].as_i64() {
                 in_minutes_schedule(app, m)
             } else {
-                let at = a["at"].as_str().ok_or("give at (2026-11-14 15:00 or 15:00) or in_minutes")?;
+                // Small models give a day without a time ("2 days before the bill": dates
+                // ["2026-12-03"]). A day alone means 09:00 that day.
+                let day = a["date"].as_str().or_else(|| a["dates"].as_array().and_then(|d| d.first()).and_then(|d| d.as_str())).or(a["dates"].as_str()).map(str::trim);
+                let clock = a["time"].as_str().or(a["at"].as_str().filter(|t| t.trim().len() <= 5)).unwrap_or("09:00").trim();
+                let joined;
+                let at = match (a["at"].as_str().filter(|t| t.trim().len() > 5), day) {
+                    (Some(full), _) => full,
+                    (None, Some(d)) if d.len() == 10 => { joined = format!("{d} {clock}"); joined.as_str() }
+                    _ => a["at"].as_str().or(a["time"].as_str()).ok_or("give at (2026-11-14 15:00 or 15:00), a date (2026-11-14, 09:00 is used), or in_minutes")?,
+                };
                 json!({ "at": next_clock_time(app, at)?, "timezone": a["timezone"] })
             };
             let ring = a["ring"].as_bool().unwrap_or(false);
@@ -954,7 +1032,15 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             if text.trim().is_empty() {
                 return Err("text is required: say what to do each time the notification comes".into());
             }
-            let app_id = a["app"].as_str().map(str::trim).filter(|x| !x.is_empty()).ok_or("app is required: the app's package name, e.g. com.google.android.gm for Gmail (see known_apps)")?;
+            let given = a["app"].as_str().map(str::trim).filter(|x| !x.is_empty()).ok_or("app is required: the app's package name, e.g. com.google.android.gm for Gmail (see known_apps)")?;
+            // Small models give the app's name ("WhatsApp"); the phone sends package names.
+            let app_id = if given.contains('.') {
+                given
+            } else {
+                let g = given.to_lowercase();
+                KNOWN_APPS.iter().find(|(_, n)| n.to_lowercase() == g || n.to_lowercase().split(' ').next() == Some(g.as_str())).map(|(p, _)| *p)
+                    .ok_or_else(|| format!("'{given}' is not a package name. Call known_apps and use its `app` value (WhatsApp is com.whatsapp)."))?
+            };
             if !app_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') {
                 return Err("app must be a package name like com.google.android.gm".into());
             }

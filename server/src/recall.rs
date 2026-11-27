@@ -102,10 +102,31 @@ pub fn names_in(text: &str, names: &[String]) -> Vec<String> {
     names.iter().filter(|n| has_words(&t, &lower(n))).take(3).cloned().collect()
 }
 
+/// A message that tells the assistant to do something ("wake me at 6:30 tomorrow", "add eggs to
+/// my list"). These need tools, not memory: no hint, so a small model does not search first.
+pub fn is_command(text: &str) -> bool {
+    const VERBS: &[&str] = &[
+        "wake", "set", "add", "put", "play", "pause", "stop", "skip", "turn", "cancel", "delete", "remove", "move", "change",
+        "call", "text", "send", "create", "make", "start", "open", "schedule", "book", "mark", "tick", "check off", "snooze",
+        "dismiss", "navigate", "take me", "give me directions", "log", "rename", "clear", "resume", "unpause",
+    ];
+    let t = lower(text.trim());
+    let t = t.trim_start_matches("please ").trim_start_matches("can you ").trim_start_matches("could you ").trim_start_matches("hey ");
+    VERBS.iter().any(|v| t.strip_prefix(v).is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric())))
+        || is_about_now(t)
+}
+
+/// "What time is it?", "what's the date today": the Now line answers these, not memory.
+fn is_about_now(t: &str) -> bool {
+    const NOW: &[&str] = &["what time is it", "what's the time", "whats the time", "what day is it", "what day is today", "what's the date", "whats the date", "what is the date", "what is today's date", "what's today's date", "what is the time"];
+    let t = t.trim().trim_end_matches(['?', '.', '!']).trim();
+    NOW.iter().any(|n| t == *n || t.strip_prefix(n).is_some_and(|r| matches!(r.trim(), "" | "now" | "today" | "right now")))
+}
+
 /// The hint for a chat message, or None when it does not look like a memory question.
 pub fn hint_for(text: &str, names: &[String]) -> Option<String> {
     let text = text.trim();
-    if text.is_empty() {
+    if text.is_empty() || is_command(text) {
         return None;
     }
     let found = names_in(text, names);
@@ -369,6 +390,19 @@ mod tests {
         assert!(is_question("Do I have plans tomorrow"));
         assert!(!is_question("remember my dog is Biscuit"));
         assert!(!is_question("Dover is nice")); // "do" only as a whole word
+    }
+
+    #[test]
+    fn commands_get_no_memory_hint() {
+        let names = vec!["Mia".to_string()];
+        assert!(is_command("wake me up at 6:30 tomorrow"));
+        assert!(is_command("Please add eggs to my list"));
+        assert!(!is_command("settle this: when is Mia's birthday")); // "set" only as a whole word
+        assert!(hint_for("wake me up at 6:30 tomorrow", &names).is_none());
+        assert!(hint_for("when is Mia's party tomorrow?", &names).is_some());
+        assert!(hint_for("What time is it?", &names).is_none());
+        assert!(hint_for("what's the date today", &names).is_none());
+        assert!(hint_for("what time is my dentist on Tuesday?", &names).is_some());
     }
 
     #[test]

@@ -402,9 +402,36 @@ pub fn upcoming_line(app: &App) -> Option<String> {
     Some(util::wrap_outside("calendar:upcoming", &format!("Now: {}\n{}", scheduler::local_str(app, now), soon.join("\n"))))
 }
 
+/// The one active event a few words name ("dentist", "Dentist appointment with Dr Patel").
+fn find_one(app: &App, words: Option<&str>) -> Result<String, String> {
+    let w = words.map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).ok_or("give the event's id (from list_events or find_events), or its title")?;
+    let all = active(app);
+    let exact: Vec<&Event> = all.iter().filter(|e| e.title.to_lowercase() == w).collect();
+    let hits: Vec<&Event> = if exact.is_empty() {
+        let keys: Vec<&str> = w.split(|c: char| !c.is_alphanumeric()).filter(|k| k.chars().count() >= 3).collect();
+        all.iter().filter(|e| { let t = e.title.to_lowercase(); !keys.is_empty() && keys.iter().all(|k| t.contains(k)) }).collect()
+    } else {
+        exact
+    };
+    match hits.as_slice() {
+        [one] => Ok(one.id.clone()),
+        [] => Err(format!("no event matches '{w}'. Use find_events to look it up.")),
+        many => Err(format!("more than one event matches '{w}': {}. Call again with the id.", many.iter().take(5).map(|e| format!("{} ({})", e.title, e.id)).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 /// `calendar` plugin tools.
 pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, String> {
-    let id = a["id"].as_str().or(a["event_id"].as_str()).unwrap_or_default();
+    let given = a["id"].as_str().or(a["event_id"].as_str()).unwrap_or_default();
+    // Small models change "my dentist appointment" without looking up its id first. With no
+    // known id, an event whose title matches `title`, `query` or `event` (one match only) is used.
+    let resolved;
+    let id = if ["get_event", "update_event", "delete_event", "skip_occurrence"].contains(&tool) && get(app, given).is_none() {
+        resolved = find_one(app, [a["query"].as_str(), a["event"].as_str(), a["title"].as_str(), Some(given)].into_iter().flatten().find(|s| !s.trim().is_empty()))?;
+        resolved.as_str()
+    } else {
+        given
+    };
     match tool {
         "list_events" => list(app, a["from"].as_str(), a["to"].as_str(), a["query"].as_str()),
         "find_events" => {

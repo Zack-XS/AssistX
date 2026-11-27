@@ -1517,6 +1517,11 @@ fn no_such_tool(m: &crate::manifest::Manifest, tool: &str) -> String {
     let undo: Vec<&str> = m.tools.iter().filter_map(|t| t.undo.as_deref()).collect();
     let names: Vec<&str> = m.tools.iter().map(|t| t.name.as_str()).filter(|n| !undo.contains(n) || ["play", "pause", "previous"].contains(n)).collect();
     let want: String = tool.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if want.is_empty() {
+        // Small models send the plugin and forget the tool. Say exactly what to send.
+        let first = names.first().copied().unwrap_or("list");
+        return format!("[core] RESULT: FAILED. Nothing ran: `tool` is missing. Call run_plugin_tool again with the tool's name, for example {{plugin: \"{}\", tool: \"{first}\", args: {{}}}}. {}'s tools are: {}.", m.id, m.id, names.join(", "));
+    }
     let close = names.iter().filter(|n| { let n: String = n.chars().filter(|c| c.is_ascii_alphanumeric()).collect(); !want.is_empty() && n.len() * 2 >= want.len() && (n.contains(&want) || want.contains(&n)) }).max_by_key(|n| n.len());
     format!("[core] RESULT: FAILED. Nothing ran: {} has no tool '{tool}'.{} Its tools are: {}. Check the guide for the right one and its arguments.",
         m.id, close.map(|c| format!(" Did you mean '{c}'?")).unwrap_or_default(), names.join(", "))

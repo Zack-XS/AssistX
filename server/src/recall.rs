@@ -118,7 +118,9 @@ pub fn is_command(text: &str) -> bool {
 
 /// "What time is it?", "what's the date today": the Now line answers these, not memory.
 fn is_about_now(t: &str) -> bool {
-    const NOW: &[&str] = &["what time is it", "what's the time", "whats the time", "what day is it", "what day is today", "what's the date", "whats the date", "what is the date", "what is today's date", "what's today's date", "what is the time"];
+    const NOW: &[&str] = &["what time is it", "what's the time", "whats the time", "what day is it", "what day is today", "what's the date", "whats the date", "what is the date", "what is today's date", "what's today's date", "what is the time",
+        // Where the user is now comes from the phone (location plugin), not from memory.
+        "where am i", "where am i at", "where am i right now", "what's my location", "whats my location", "what is my location"];
     let t = t.trim().trim_end_matches(['?', '.', '!']).trim();
     NOW.iter().any(|n| t == *n || t.strip_prefix(n).is_some_and(|r| matches!(r.trim(), "" | "now" | "today" | "right now")))
 }
@@ -402,6 +404,8 @@ mod tests {
         assert!(hint_for("when is Mia's party tomorrow?", &names).is_some());
         assert!(hint_for("What time is it?", &names).is_none());
         assert!(hint_for("what's the date today", &names).is_none());
+        assert!(hint_for("Where am I right now?", &names).is_none());
+        assert!(hint_for("where did I park", &names).is_some());
         assert!(hint_for("what time is my dentist on Tuesday?", &names).is_some());
     }
 

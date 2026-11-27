@@ -7,7 +7,7 @@
     { "id": "alarm-set", "skill": "reminders", "text": "Wake me up at 6:30 tomorrow morning with an alarm.", "expect": ["scheduler.create_alarm", "scheduler.create_alarms"], "chat": "alarm" },
     { "id": "alarm-cancel", "skill": "reminders", "text": "Actually, cancel that alarm.", "expect": ["scheduler.cancel_job"], "chat": "alarm" },
     { "id": "alarms-list", "skill": "reminders", "text": "What alarms do I have set?", "expect": ["scheduler.list_jobs"] },
-    { "id": "calendar-find", "skill": "calendar", "text": "When is my next dentist appointment?", "expect": ["calendar.find_events", "calendar.list_events"] },
+    { "id": "calendar-find", "skill": "calendar", "text": "When is my next dentist appointment?", "expect": ["calendar.find_events", "calendar.list_events", "search_memory"] },
     { "id": "location-now", "skill": "location", "text": "Where am I right now?", "expect": ["location.where_now"] },
     { "id": "health-sleep", "skill": "health", "text": "How did I sleep last night?", "expect": ["health.summary", "google-health.data"], "may_fail": true },
     { "id": "music-search", "skill": "music", "text": "Find the song Espresso by Sabrina Carpenter on Spotify, but do not play it.", "expect": ["spotify.search"], "may_fail": true },

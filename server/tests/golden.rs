@@ -3966,3 +3966,19 @@ fn local_only_keeps_every_call_off_the_cloud() {
     assert_eq!(agent_core::models::allowed_profile(&s.app, "nim"), "local");
     assert_eq!(agent_core::models::allowed_profile(&s.app, "local-light"), "local-light", "local ones are untouched");
 }
+
+#[test]
+fn the_mind_sees_a_request_as_handled_and_a_rung_alarm_as_done() {
+    let s = start("mind_done", json!([load("scheduler"), run("scheduler", "create_alarm", json!({ "time": "06:30", "label": "Wake up" })), { "text": "Alarm set." }]));
+    let th = s.thread();
+    let t = s.send(&th, "wake me at 6:30");
+    s.wait_turn(&t, &["done"]);
+    let d = agent_core::mind::digest(&s.app, agent_core::util::unix_now() - 3600);
+    assert!(d.contains("\"wake me at 6:30\" (handled then: scheduler.create_alarm)"), "{d}");
+    assert!(d.contains("Do not set it up again"), "{d}");
+    assert!(d.contains("alarm \"Wake up\": next") && !d.contains("Z\n"), "local time in words, not UTC: {d}");
+    // The alarm rings and is done: it shows as already happened, not as missing.
+    let _ = s.app.db.lock().execute("UPDATE jobs SET last_run = ?1, status = 'done', next_run = NULL WHERE kind = 'alarm'", rusqlite::params![agent_core::util::unix_now() - 60]);
+    let d = agent_core::mind::digest(&s.app, agent_core::util::unix_now() - 3600);
+    assert!(d.contains("## Already happened") && d.contains("alarm \"Wake up\" rang at") && d.contains("(finished)"), "{d}");
+}

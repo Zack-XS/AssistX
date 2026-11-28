@@ -359,6 +359,18 @@ pub fn list_jobs(app: &App, include_system: bool) -> Vec<Value> {
     out
 }
 
+/// Alarms, reminders and tasks that fired in the last 24 hours, in local time.
+pub fn recent_runs(app: &App) -> Vec<Value> {
+    let since = util::unix_now() - 86_400;
+    let rows: Vec<(String, String, i64, String)> = {
+        let c = app.db.lock();
+        c.prepare("SELECT kind, COALESCE(NULLIF(name, ''), text), last_run, status FROM jobs WHERE last_run > ?1 AND kind != 'system' ORDER BY last_run DESC LIMIT 15")
+            .and_then(|mut st| st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|x| x.flatten().collect()))
+            .unwrap_or_default()
+    };
+    rows.into_iter().map(|(kind, what, at, status)| json!({ "kind": kind, "what": what, "at_local": local_str(app, at), "finished": status == "done" })).collect()
+}
+
 /// "once", "repeats weekdays", "repeats every Monday", ... from a time schedule.
 fn repeat_words(s: &Value) -> String {
     const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -1075,7 +1087,8 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
         "unskip_day" => skip_job_day(app, a["result"]["id"].as_str().or(a["id"].as_str()).unwrap_or_default(), a["result"]["date"].as_str().or(a["date"].as_str()).unwrap_or_default(), true),
         "update_job" => update_job(app, a["id"].as_str().unwrap_or_default(), a, outside),
         "restore_job" => restore_job(app, &a["result"]["previous"]),
-        "list_jobs" => Ok(json!({ "jobs": list_jobs(app, false), "ringing": ringing(app) })),
+        "list_jobs" => Ok(json!({ "jobs": list_jobs(app, false), "ringing": ringing(app), "already_happened": recent_runs(app),
+            "note": "already_happened lists what rang, was sent or ran in the last 24 hours: it is done, not missing. Never set it again or remind about it." })),
         "list_sounds" => Ok(json!({ "sounds": crate::sounds::list(app) })),
         "snooze_alarm" => snooze(app, a["id"].as_str(), a["minutes"].as_i64()),
         "dismiss_alarm" => dismiss(app, a["id"].as_str()),

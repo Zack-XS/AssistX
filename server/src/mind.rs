@@ -112,22 +112,54 @@ pub fn digest(app: &App, since: i64) -> String {
     if !notices.is_empty() {
         out += &format!("\n## Notifications sent since\n{}\n", notices.join("\n"));
     }
-    // What the user said to it
+    // What the user said to it, with what was done about it then. Without the second half a small
+    // model read "wake me at 6:30" as a request nobody had handled and reminded the user again.
     let said: Vec<String> = {
         let c = app.db.lock();
-        let mut st = c.prepare("SELECT body FROM messages WHERE role = 'user' AND trust = 'user' AND created > ?1 ORDER BY n DESC LIMIT 6").expect("prepare");
-        st.query_map([util::iso(since)], |r| r.get::<_, String>(0)).map(|x| x.flatten().filter_map(|b| serde_json::from_str::<Value>(&b).ok()).filter_map(|v| v["content"].as_str().map(|t| format!("- {}", cut(t, 160)))).collect()).unwrap_or_default()
+        let rows: Vec<(String, Option<String>)> = c.prepare("SELECT body, turn_id FROM messages WHERE role = 'user' AND trust = 'user' AND created > ?1 ORDER BY n DESC LIMIT 6")
+            .and_then(|mut st| st.query_map([util::iso(since)], |r| Ok((r.get(0)?, r.get(1)?))).map(|x| x.flatten().collect()))
+            .unwrap_or_default();
+        rows.into_iter().filter_map(|(b, turn)| {
+            let text = serde_json::from_str::<Value>(&b).ok()?["content"].as_str().map(|t| cut(t, 160))?;
+            let done: Vec<String> = turn.map(|t| {
+                c.prepare("SELECT body FROM messages WHERE turn_id = ?1 AND role = 'tool'")
+                    .and_then(|mut st| st.query_map([&t], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect::<Vec<_>>()))
+                    .unwrap_or_default().iter()
+                    .filter_map(|b| serde_json::from_str::<Value>(b).ok()?["content"].as_str().map(String::from))
+                    .filter_map(|s| done_tool(&s)).collect()
+            }).unwrap_or_default();
+            Some(if done.is_empty() { format!("- \"{text}\" (answered then)") } else { format!("- \"{text}\" (handled then: {})", done.join(", ")) })
+        }).collect()
     };
     if !said.is_empty() {
-        out += &format!("\n## What the user said to the assistant\n{}\n", said.join("\n"));
+        out += &format!("\n## What the user said to the assistant (already answered in those chats; what was set up then is under Coming up or Already happened. Do not set it up again or remind about it)\n{}\n", said.join("\n"));
     }
-    // Coming up and things that fired
-    let jobs: Vec<Value> = crate::scheduler::list_jobs(app, false).into_iter().filter(|j| j["status"] == "active" && j["next_run"].is_string() && j["name"] != "Mind").take(6).collect();
+    // Coming up, in local time and plain words (a UTC time was read as the wrong hour).
+    let jobs: Vec<Value> = crate::scheduler::list_jobs(app, false).into_iter().filter(|j| j["status"] == "active" && j["next_run"].is_string() && j["name"] != "Mind").take(8).collect();
     if !jobs.is_empty() {
-        out += "\n## Coming up\n";
+        out += "\n## Coming up (already set; do not set again)\n";
         for j in jobs {
-            out += &format!("- {} at {}\n", j["name"].as_str().filter(|n| !n.is_empty()).unwrap_or_else(|| j["text"].as_str().unwrap_or("")), j["next_run"].as_str().unwrap_or(""));
+            let what = j["name"].as_str().filter(|n| !n.is_empty()).unwrap_or_else(|| j["text"].as_str().unwrap_or(""));
+            let when = j["when_text"].as_str().or(j["next_run_local"].as_str()).unwrap_or("");
+            out += &format!("- {} \"{}\": {}\n", j["kind"].as_str().unwrap_or("job"), cut(what, 80), when);
         }
+    }
+    // What already fired: an alarm that rang or a reminder that was sent is done, not missing.
+    let fired: Vec<String> = {
+        let c = app.db.lock();
+        c.prepare("SELECT kind, COALESCE(NULLIF(name, ''), text), last_run, status FROM jobs WHERE last_run > ?1 AND kind NOT IN ('system') AND COALESCE(name, '') != 'Mind' ORDER BY last_run DESC LIMIT 8")
+            .and_then(|mut st| st.query_map([since.min(now - 86_400)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))).map(|x| x.flatten().collect::<Vec<_>>()))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(kind, what, at, status)| {
+                let verb = match kind.as_str() { "alarm" => "rang", "task" => "ran", _ => "was sent" };
+                let local = crate::scheduler::local_str(app, at);
+                format!("- {kind} \"{}\" {verb} at {}{}", cut(&what, 80), local.get(5..16).unwrap_or(&local), if status == "done" { " (finished)" } else { "" })
+            })
+            .collect()
+    };
+    if !fired.is_empty() {
+        out += &format!("\n## Already happened, last 24 hours (done; never remind about these or set them again)\n{}\n", fired.join("\n"));
     }
     let notes: i64 = app.db.lock().query_row("SELECT COUNT(*) FROM inbox", [], |r| r.get(0)).unwrap_or(0);
     out += &format!("\n## Memory\n{notes} unsorted notes waiting for dreaming.\n");
@@ -155,6 +187,13 @@ pub fn digest_for_run(app: &App) -> String {
 }
 
 /// Standing instructions for a Mind run.
+/// `[core] RESULT: DONE. scheduler.create_alarm worked. ...` -> "scheduler.create_alarm".
+fn done_tool(result: &str) -> Option<String> {
+    let rest = result.strip_prefix("[core] Note: ").and_then(|r| r.split_once('\n').map(|x| x.1)).unwrap_or(result);
+    let rest = rest.strip_prefix("[core] RESULT: DONE AND CHECKED. ").or_else(|| rest.strip_prefix("[core] RESULT: DONE. "))?;
+    rest.split_whitespace().next().filter(|t| t.contains('.')).map(String::from)
+}
+
 pub const GUIDE: &str = "You are the assistant's own mind, running in the background with nobody waiting. Think like a good chief of staff: notice what changed, connect it to what you already know (calendar, places, health, what the user said, your journal), and ask what is unresolved or about to matter. Use journal_add to keep your thoughts (observation, connection, question, plan, decision) so your next pass starts where this one ended; keep entries short and specific, and do not repeat what the journal already says. Use journal_read or search_memory when you need more. You may act when it is clearly useful and safe: save a note, set a reminder, adjust something you made. Never spend money, send messages, delete, or guess; if an action needs a yes, journal it as a plan and tell the user only if it matters. Use notify rarely, one or two short lines, and only for something NEW that is time-sensitive or that the user would be glad to hear right now. Good: 'Your 3pm starts in 20 minutes and you are 15 minutes away', 'Resting heart rate has been 25% above your week for three days'. Bad, never send: 'Activity reviewed', 'Heart rate hit 169 six days ago', 'No events found', anything already in the notifications sent or your journal. Do not save memory notes about routine observations; the journal is for those. Most passes should end with journal entries and no notification. End with one short line saying what you concluded.";
 
 /// What every unattended task is told about working and about notifying. Written from the review of real runs: the

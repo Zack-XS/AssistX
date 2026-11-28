@@ -577,7 +577,7 @@ pub fn recent_chats(db: &Db, exclude_thread: &str, days: i64, limit: i64) -> Vec
         .and_then(|mut st| st.query_map(params![exclude_thread, cutoff, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|x| x.flatten().collect()))
         .unwrap_or_default();
     let said = |thread: &str, order: &str| -> String {
-        let sql = format!("SELECT body FROM messages WHERE thread_id = ?1 AND role = 'user' ORDER BY n {order} LIMIT 1");
+        let sql = format!("SELECT body FROM messages WHERE thread_id = ?1 AND role = 'user' AND trust = 'user' ORDER BY n {order} LIMIT 1"); // the user's own words, never the core's nudges
         let body: Option<String> = c.query_row(&sql, [thread], |r| r.get(0)).ok();
         body.and_then(|b| serde_json::from_str::<Value>(&b).ok())
             .and_then(|v| v["content"].as_str().map(|s| util::clean_line(s, 18)))

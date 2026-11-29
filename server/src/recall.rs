@@ -109,6 +109,7 @@ pub fn is_command(text: &str) -> bool {
         "wake", "set", "add", "put", "play", "pause", "stop", "skip", "turn", "cancel", "delete", "remove", "move", "change",
         "call", "text", "send", "create", "make", "start", "open", "schedule", "book", "mark", "tick", "check off", "snooze",
         "dismiss", "navigate", "take me", "give me directions", "log", "rename", "clear", "resume", "unpause",
+        "remind me to", "remind me in", "remind me at", "remind me on", "remind me when", "remind me every", "remind me tomorrow",
     ];
     let t = lower(text.trim());
     let t = t.trim_start_matches("please ").trim_start_matches("can you ").trim_start_matches("could you ").trim_start_matches("hey ");
@@ -399,6 +400,8 @@ mod tests {
         let names = vec!["Mia".to_string()];
         assert!(is_command("wake me up at 6:30 tomorrow"));
         assert!(is_command("Please add eggs to my list"));
+        assert!(is_command("remind me in 1 minute to feed Biscuit"));
+        assert!(!is_command("remind me what Mia likes"));
         assert!(!is_command("settle this: when is Mia's birthday")); // "set" only as a whole word
         assert!(hint_for("wake me up at 6:30 tomorrow", &names).is_none());
         assert!(hint_for("when is Mia's party tomorrow?", &names).is_some());

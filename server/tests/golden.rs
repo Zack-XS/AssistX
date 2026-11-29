@@ -2524,8 +2524,15 @@ fn a_scheduled_task_starts_its_own_turn_and_leaves_a_report_and_a_quiet_pointer(
     let first = s.mock.requests().iter().find(|r| r.messages[0]["content"].as_str().is_some_and(|c| c.contains("task you scheduled"))).expect("task prompt").messages[0]["content"].as_str().unwrap().to_string();
     assert!(first.contains("Go over my school work") && first.contains("notify"), "{first}");
     let notices: Vec<_> = s.app.feed.replay(0, None, 5000).into_iter().filter(|e| e.kind == "assistant.notice").collect();
-    assert!(notices.iter().any(|n| n.data["text"] == "Essay due tomorrow" && n.data["silent"] == false));
-    let ptr = notices.iter().find(|n| n.data["title"] == "Report ready").expect("pointer to the report");
+    let told = notices.iter().find(|n| n.data["text"] == "Essay due tomorrow" && n.data["silent"] == false).expect("the run's own notice");
+    assert!(told.data["thread_id"].as_str().unwrap().starts_with("system:task:"), "it opens the report");
+    assert!(!notices.iter().any(|n| n.data["title"] == "Report ready"), "the run already told the user: no second pointer");
+    // A run that says nothing to the user gets the quiet pointer to its report.
+    let _ = s.app.db.lock().execute("UPDATE jobs SET next_run = ?1, status = 'active' WHERE id = ?2", rusqlite::params![agent_core::util::unix_now() - 5, id]);
+    s.mock.push(&[json!({ "text": "Report: nothing due." })]);
+    { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); }
+    wait_until("pointer", || s.app.feed.replay(0, None, 5000).iter().any(|e| e.kind == "assistant.notice" && e.data["title"] == "Report ready"));
+    let ptr = s.app.feed.replay(0, None, 5000).into_iter().find(|e| e.kind == "assistant.notice" && e.data["title"] == "Report ready").unwrap();
     assert_eq!(ptr.data["silent"], true);
     assert!(ptr.data["thread_id"].as_str().unwrap().starts_with("system:task:"));
 }

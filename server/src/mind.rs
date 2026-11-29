@@ -205,7 +205,7 @@ pub fn task_rules(sched: &Value) -> String {
     let rules = if sched["brief"] == true {
         crate::signals::RULES
     } else if sched["report"] == true {
-        "This is a report. Use only today's data: nothing older than a day unless it is still open. Finish by calling notify once, with a short title and two or three short lines of key points, not the whole report, and silent: true. If there is truly nothing to report, one line saying so is enough. Do not save a note or memory entry about the report itself."
+        "This is a report. Use only today's data: nothing older than a day unless it is still open. Finish by calling the built-in tool notify once (never a reminder, never create_reminder), with a short title and two or three short lines of key points, not the whole report, and silent: true. If there is truly nothing to report, one line saying so is enough. Do not save a note or memory entry about the report itself."
     } else if sched["quiet"] == true || sched["mind"] == true {
         "Stay quiet by default. Notify only for something NEW, from the last day, that is time-sensitive or that the user would plainly want to hear right now: an event or reminder about to be missed, a clash, a message from someone close with no reminder, a reading far outside their usual. Never notify to say that a check ran, that nothing was found, what the data looks like in general, or about anything older than a day or already told (see the notifications already sent in the digest, and your journal). Before notifying, ask: would they thank me for this buzz? If not, do not send it. Do not save notes or memory entries about routine checks: a note is for a lasting fact the user would want later, and only if it is not already known."
     } else {
@@ -221,7 +221,7 @@ mod rules_tests {
     #[test]
     fn each_kind_of_task_gets_its_own_notify_rules() {
         let report = task_rules(&json!({ "every": "day", "report": true }));
-        assert!(report.contains("calling notify once") && report.contains("only today's data"), "{report}");
+        assert!(report.contains("tool notify once") && report.contains("never create_reminder") && report.contains("only today's data"), "{report}");
         for quiet in [json!({ "quiet": true }), json!({ "mind": true })] {
             let r = task_rules(&quiet);
             assert!(r.contains("Stay quiet by default") && r.contains("older than a day") && r.contains("Do not save notes"), "{r}");

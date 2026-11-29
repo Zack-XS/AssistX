@@ -156,6 +156,9 @@ pub fn refresh_dates(app: &App) -> usize {
         if let Some(name) = e.title.strip_suffix(" timeline") {
             summary = timeline_summary(name, &detail, t);
             detail = sort_timeline(&detail);
+        } else if let Some(name) = e.title.strip_suffix(" profile").filter(|_| crate::links::folder_key(&e.topic_path).is_some()) {
+            // Profiles written before summaries listed the facts get the new summary too.
+            summary = profile_summary(name, &detail);
         }
         if summary != e.summary || detail != e.detail {
             let _ = memory::update(&app.db, &e.id, &json!({ "summary": summary, "detail": detail }), "core", None, None);
@@ -396,9 +399,19 @@ fn profile_summary(name: &str, detail: &str) -> String {
     if let Some(l) = get("Likes") {
         s.push_str(&format!(" Likes {l}."));
     }
-    let n = crate::links::facts_of(detail).len();
-    if n > 0 {
-        s.push_str(&format!(" {n} {}.", if n == 1 { "fact" } else { "facts" }));
+    if let Some(d) = get("Dislikes") {
+        s.push_str(&format!(" Dislikes {d}."));
+    }
+    // The facts themselves, not "1 fact": search results show only this summary, and a small
+    // model answered "I don't know" to "can Leo eat peanut butter?" because "allergic to peanuts"
+    // sat behind a count it never loaded.
+    let facts = crate::links::facts_of(detail);
+    if !facts.is_empty() {
+        let shown: Vec<String> = facts.iter().take(4).map(|f| util::clean_line(f.trim_end_matches('.'), 14)).collect();
+        s.push_str(&format!(" {}.", shown.join("; ")));
+        if facts.len() > 4 {
+            s.push_str(&format!(" (+{} more: load it)", facts.len() - 4));
+        }
     }
     s
 }
@@ -696,7 +709,8 @@ mod tests {
         assert!(crate::links::facts_of(&c).iter().all(|f| !f.contains("Monte Cristo")), "{c}");
         assert!(crate::links::facts_of(&c).iter().any(|f| f.starts_with("Now: reading Dune")), "{c}");
         assert_eq!(facts(&c, &[], &[], None, d("2027-03-04")), c, "merging nothing changes nothing");
-        assert_eq!(profile_summary("Max", "Facts:\n- One\nBefore:\n- Old (until 2027-01-01)"), "Max. 1 fact.");
+        assert_eq!(profile_summary("Max", "Facts:\n- One\nBefore:\n- Old (until 2027-01-01)"), "Max. One.", "facts are shown, old ones are not");
+        assert_eq!(profile_summary("Leo", "Relation: son\nFacts:\n- Allergic to peanuts"), "Leo: son. Allergic to peanuts.");
     }
 
     #[test]

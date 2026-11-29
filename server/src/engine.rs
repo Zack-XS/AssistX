@@ -447,7 +447,7 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
                 if at_place && t.notified == 0 {
                     let name = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).and_then(|j| j["name"].as_str().map(String::from));
                     scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: name.as_deref().or(Some("Task")), text, silent: false, thread: Some(thread) });
-                } else if !(at_place && t.notified > 0) {
+                } else if t.notified == 0 { // a run that already told the user (reports always do) needs no second pointer
                     scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Report ready"), text, silent: true, thread: Some(thread) });
                 }
             }
@@ -1005,6 +1005,12 @@ impl Turn {
         }
         if self.notified >= 5 {
             return ("[core] You have sent enough notifications in this turn. Put the rest in your reply.".into(), "core");
+        }
+        // The same words twice (small models repeat a call) are sent once: no notice repeats one
+        // that went out in the last 30 minutes.
+        let dup: bool = self.app.db.lock().query_row("SELECT COUNT(*) FROM notices WHERE text = ?1 AND ts > ?2", params![text, util::unix_now() - 1800], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0;
+        if dup {
+            return ("[core] RESULT: DONE. That exact notification was already sent; it was not sent again. Do not send it again.".into(), "core");
         }
         let mut priority = if call.args["priority"].as_str() == Some("urgent") { "urgent" } else { "normal" };
         let mut note = "";

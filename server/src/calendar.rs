@@ -152,7 +152,7 @@ fn occurrences(ev: &Event, from_utc: i64, to_utc: i64, max: usize, with_skipped:
         .map(|l| (l, z.local_to_utc(l)))
         .filter(|(l, u)| *u + len > from_utc && *u < to_utc && (with_skipped || !is_skipped(ev, *l)))
         .take(max)
-        .map(|(l, _)| json!({ "event_id": ev.id, "title": ev.title, "start": fmt_local(l, ev.all_day), "end": fmt_local(l + len, ev.all_day && len % 86_400 == 0),
+        .map(|(l, _)| json!({ "event_id": ev.id, "title": ev.title, "day": crate::recall::day_label(l.div_euclid(86_400)), "start": fmt_local(l, ev.all_day), "end": fmt_local(l + len, ev.all_day && len % 86_400 == 0),
             "all_day": ev.all_day, "location": ev.location, "repeat": ev.repeat, "outside": ev.outside, "skipped": is_skipped(ev, l) }))
         .collect()
 }

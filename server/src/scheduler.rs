@@ -978,6 +978,10 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             if text.trim().is_empty() {
                 return Err("text is required".into());
             }
+            // Small models "remind" in 0 minutes to tell the user something now; that is notify.
+            if a["in_minutes"].as_f64().is_some_and(|m| m < 1.0) {
+                return Err("A reminder is for later (in_minutes 1 or more). To tell the user something now, call the built-in tool notify {text} instead.".into());
+            }
             let sched = if let Some(m) = a["in_minutes"].as_i64() {
                 in_minutes_schedule(app, m)
             } else {

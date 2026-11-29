@@ -301,7 +301,7 @@ pub fn calendar_hits(app: &App, queries: &[String]) -> Vec<serde_json::Value> {
     }
     out.sort_by(|a, b| a["start"].as_str().cmp(&b["start"].as_str()));
     out.truncate(8);
-    out.into_iter().map(|e| serde_json::json!({ "title": e["title"], "start": e["start"], "end": e["end"], "location": e["location"], "all_day": e["all_day"] })).collect()
+    out.into_iter().map(|e| serde_json::json!({ "title": e["title"], "day": e["day"], "start": e["start"], "end": e["end"], "location": e["location"], "all_day": e["all_day"] })).collect()
 }
 
 /// The base memory put in every prompt: the short profile and the next 3 dates.

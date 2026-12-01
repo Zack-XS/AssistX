@@ -3397,7 +3397,7 @@ async function connect() {
     if (r.status === 423 && NA && NA.unlockNow) { try { if (NA.unlockNow()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
     if (!r.ok) throw new Error(String(r.status));
     $("connect").hidden = true; srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
-    show(view); window.__ready = true; return true;
+    show(view); window.__ready = true; tourWelcome(); return true;
   } catch (e) { showConnect("Cannot reach the server, or you need to sign in again."); return false; }
 }
 

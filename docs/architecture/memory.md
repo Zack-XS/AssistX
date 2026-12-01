@@ -1,6 +1,6 @@
 ---
 title: Memory
-description: Memory stores, entries, trust, folders, profiles, links, search and forget.
+description: Memory stores, entries, trust, folders, profiles, links, search, safe writes, forget and health.
 order: 5
 ---
 
@@ -71,9 +71,9 @@ Where a fact came from matters more than when.
 ## Reading memory in a turn
 
 1. Model sees the **basic facts** + index. Basic facts (`src/recall.rs`) are the short profile (`core`) and the next 3 upcoming dated lines from user-said, non-sensitive entries; nothing else is handed over. `AGENT_MEMORY_CORE=off` leaves them out.
-2. It loads an entry by id, or calls `search_memory` (`query`, or `queries` with up to 3 searches in one call).
+2. It loads an entry by id, or calls `search_memory` (words, label filters, or both, with paging), `memory_overview` (the table of contents) or `about` (everything about one name). All of these are in [Memory queries](memory-queries.md).
 
-**Searching more often.** The turn rules tell the model to search first on a fixed set of cues (when, who, where, what, the past, plans, likes, counts, gifts and dates, "my mom", ...) and to review what it found (newer wins, `outside` is what a source said, conflicts are said out loud, nothing found means ask). The core keeps the same list (`recall::CUES`). A chat message that matches a cue or names a known person, place or thing gets a short `[core]` hint on the first step; the hint names what matched and never carries memory text. If that message is a question and the model answers with no tool call and no search, its answer is held back (not streamed, not stored) and the core asks once to search first. Audit events: `memory.search`, `memory.search_retry`, `memory.search_check {searched, retried}`.
+**Searching more often.** The turn rules tell the model to search first on a fixed set of cues (when, who, where, what, the past, plans, likes, counts, gifts and dates, "my mom", ...) and to review what it found (newer wins, `outside` is what a source said, conflicts are said out loud, nothing found means ask). The core keeps the same list (`recall::CUES`). A chat message that matches a cue or names a known person, place or thing gets a short `[core]` hint on the first step; the hint names what matched and never carries memory text. If that message is a question and the model answers with no tool call and no search, its answer is held back (not streamed, not stored) and the core asks once to search first. Audit events: `memory.search`, `memory.search_retry`, `memory.search_check {searched, retried, cues, hits}` (the Status screen turns these into a hit rate per cue).
 3. Loaded entries use `detail`. Lists of results show `summary` only.
 4. Entries with `source_trust: outside` are wrapped as outside content.
 5. `last_used` is updated. This feeds dreaming's importance score.
@@ -129,14 +129,41 @@ One link per pair; the strongest wins. A loaded entry ends with `Linked:` (name,
 
 ## Search by meaning
 
-`src/embed.rs`. Off unless `AGENT_EMBED_MODEL` is set (for example `nomic-embed-text`); `AGENT_EMBED_URL` defaults to `http://127.0.0.1:11434/v1` (any OpenAI-compatible `/embeddings`) and must be a loopback `http` address, so memory text never leaves the computer.
+`src/embed.rs`. Off unless `AGENT_EMBED_MODEL` is set (for example `nomic-embed-text`); `AGENT_EMBED_URL` defaults to `http://127.0.0.1:11434/v1` (any OpenAI-compatible `/embeddings`) and must be a loopback `http` address, so memory text never leaves the computer. Models named `nomic*` get their `search_query:` / `search_document:` prefixes.
 
-- Table `memory_vectors(entry_id, model, dim, vec, text_hash)`: one f32 little-endian BLOB per entry. Cosine is plain Rust; no vector extension.
-- The core timer (every 15 s) embeds entries whose vector is missing, from another model, or older than their text (hash of title, summary, detail, topic, tags), up to 256 per pass in batches of 32. This covers new writes, backfill of old entries and re-embedding after a model change. Vectors of erased or forgotten entries are dropped.
-- `search_memory` (chat, dreaming's `dream_search`, `GET /v1/memory?q=`) is hybrid: FTS5 hits and vector hits (cosine >= 0.45) merged with reciprocal rank fusion (k = 60).
-- If the embedding server fails, search is FTS5 alone and the core leaves it alone for 5 minutes. Models named `nomic*` get their `search_query:` / `search_document:` prefixes.
+- Table `memory_vectors(entry_id, model, dim, vec, text_hash, ver)`: f32 little-endian BLOBs. Cosine is plain Rust; no vector extension.
+- **One vector per piece.** An entry is cut into up to 4 pieces of 3000 characters of detail (title and summary lead the first). Piece 0 is stored under the entry's id, the rest as `<id>#<n>`. A search scores each entry by its best piece, so the end of a long profile can be found.
+- **Work is found by version.** `ver` holds the entry's `version` when its vector was made. One query lists the entries with no vector of this model at their present version (`memory::needing_vectors`); nothing else is read or hashed. The core timer (every 15 s) embeds up to 256 per pass in batches of 32. A batch that fails is skipped and its entries stay waiting; the pass only fails if nothing was stored.
+- **Vectors are cached.** The first search loads the vectors of the current model into memory; they stay until `meta.embed_gen` changes. Every vector write, erase and forget changes it, so an erased entry is gone from the next search. The cache is per database.
+- `search_memory` (chat, dreaming's `dream_search`, `GET /v1/memory?q=`) is hybrid: FTS5 hits and vector hits (cosine >= 0.45) merged with reciprocal rank fusion (k = 60). Entries used lately (`last_used`) add a small third vote.
+- If the embedding server fails, search is FTS5 alone and the core leaves it alone for 5 minutes.
+- Vectors are still scanned in Rust (no `sqlite-vec`). That is fine for tens of thousands of entries; see [Next](../roadmap/next.md).
 
-- `src/embed.rs`: `AGENT_EMBED_MODEL` (server: `nomic-embed-text`) + `AGENT_EMBED_URL` (default local Ollama, loopback only). Vectors in `memory_vectors`, embedded in the background by the core timer (new, changed, backfill, model change); `search_memory` = FTS5 + vectors merged by RRF; falls back to FTS5 when the embedder is off or down.
+## Writing safely
+
+`src/memory.rs`. Memory can be written by you, the assistant, dreaming and the core at the same time.
+
+- `create`, `update` and `erase` are each one transaction: the entry, its search line, its history version and its vectors change together or not at all.
+- `update` reads the entry, checks `expect_updated` and writes under one lock, so two writers cannot overwrite each other. Dreaming passes the time of its snapshot; if the entry changed since, the write is skipped and the newer version wins.
+- A write the database refuses is logged (`memory: ... failed`), and `update` returns `UpdateError::Db`. Nothing is silently dropped.
+- History keeps the newest 20 versions per entry (`HISTORY_KEEP`).
+- A patch may carry `drop_sources`, which removes source ids from an entry (used by forget).
+
+## Health
+
+`GET /v1/status` (owner) has a `memory` block (`status::memory_health`):
+
+| Field | Meaning |
+|---|---|
+| `entries`, `disputed`, `doubtful` | How many, how many disputed, how many current ones are under 0.5 sure |
+| `needs_review_after_forget` | Entries kept after a forget that a person should check |
+| `unused_180_days` | Facts not changed or used in 180 days. Counted only; nothing is archived or removed. |
+| `notes_waiting` | Inbox notes dreaming has not sorted |
+| `search_by_meaning` | Model, vectors stored, entries waiting, whether it is backing off |
+| `memory_questions_30_days` | Turns that got a memory hint, how many found something, and per cue: turns, searched, found |
+| `problems` | Plain sentences for anything that needs a look |
+
+The cue numbers come from the audit event `memory.search_check {searched, retried, cues, hits}`. They show which cue words lead to real finds.
 
 ## User control
 
@@ -147,22 +174,26 @@ One link per pair; the strongest wins. A loaded entry ends with `Linked:` (name,
 
 ## Forget
 
-"Forget" is the one case where raw data is deleted. It is a full sweep:
+"Forget" is the one case where raw data is deleted. It is a full sweep, in one transaction (all of it or none):
 
 1. The entry and every version in its history.
-2. Its raw log sources (whole items, or only the matching parts if the user picks that).
-3. Other entries built from those sources: they are rewritten without the fact, or removed if nothing is left.
+2. Its raw log sources, and the whole turn that held them.
+3. Other entries built **only** from those sources are removed. An entry that also has other sources stays: it loses the forgotten sources, becomes `disputed` and gets the tag `review-after-forget`, because it may still hold the fact. It leaves the core facts until a person has looked. No model rewrites it. The answer lists them as `kept_for_review`.
 4. Lines in `core.md` and the index.
-5. Embeddings.
+5. Embeddings (every piece).
 6. Rolling conversation summaries that mention it.
 7. Pending inbox notes about it.
 8. Action log entries that hold the data (tool arguments and results), and stored SSE events (the replay copy).
 9. Backups made by the engine are rotated; the user is told how long old backups keep it (default 7 days).
 10. *Planned, with the [Full activity log](../plans/full-activity-log.md):* matching `activity` rows and `model_calls.thinking` values. Not built yet.
 
+If the sweep fails, nothing is deleted and the answer says so.
+
 Forget cannot take back what a model provider already received in earlier prompts. The user is told this. Exports the user already saved are also out of reach.
 
 Forget writes a tombstone (id and time, no content) so dreaming does not learn the fact back from the same sources. It needs an owner token. It cannot be undone.
+
+Erasing one entry (`DELETE /v1/memory/{id}`) is smaller: the entry, its history, its search line, its vectors and its allow rows go in one transaction, and its sources are marked so dreaming does not rebuild it.
 
 ## Open risks
 
@@ -173,3 +204,4 @@ Forget writes a tombstone (id and time, no content) so dreaming does not learn t
 - Cloud models see what is in the prompt. Mitigation: tell the user which provider is used. `sensitive` entries are kept out of `core.md` and the index detail, and loading one into a prompt for a cloud provider needs a yes from the user (config `sensitive_to_cloud: ask | never | allow`, default `ask`).
 
 Dreaming, the job that sorts memory, is in [Dreaming](../agents/dreaming.md). Recipes are in [Recipes](recipes.md).
+

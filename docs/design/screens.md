@@ -111,7 +111,7 @@ Setup steps, Alarms, Calendar, Lists, Status and Devices have no row but are sti
 | Intelligence | Model and cloud choice at top; keys and per-job models fold away | Memory runs, stats, manual sort |
 | Privacy | One Listening switch, places to listen at (`listen_places`), keep-for menu and delete, in one card | Counts, manual processing |
 | Health | Today in three tiles, a short week with a steps bar | Every metric |
-| Memory | Search, an "About you" card, a folder tree; tap a fact to move or forget it; doubtful facts get a "Not sure" tag | — |
+| Memory | Search (asks the server, so it reaches every fact), Filters (folder, kind, who said it, status, order), a "What it remembers" card with chips and the people kept, an "About you" card, a folder tree that loads each folder when opened; every row shows kind, who said it, how sure and date; tap a fact to move, forget it or see where it came from; doubtful facts get a "Not sure" tag | — |
 | Mind map | "You" in the middle; branches People, Groups, Places, Things; dashed lines for links memory found. Tap a name to fly to it and light its links; tap a branch to fold it. Drag, pinch or scroll; +, − and fit buttons. | — |
 | Automation | Your automations, then "Built in" (Time to leave) | — |
 

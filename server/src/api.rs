@@ -157,6 +157,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/nodes/work/{id}", post(node_answer))
         .route("/v1/phone/actions", get(phone_actions))
         .route("/v1/phone/actions/{id}", post(phone_action_answer))
+        .route("/v1/home-assistant/check", axum::routing::post(check_home_assistant))
         .route("/v1/secrets", get(list_secrets))
         .route("/v1/secrets/{name}", axum::routing::put(set_secret).delete(delete_secret))
         .route("/v1/triggers/{source}", post(trigger))
@@ -1293,7 +1294,7 @@ async fn add_node(State(app): State<AppState>, Extension(c): Extension<Caller>, 
     if name.is_empty() {
         return Err(ApiError::invalid("name: letters, digits, - and _, like my-mac"));
     }
-    if crate::nodes::list(&app).iter().any(|n| n["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&name))) {
+    if crate::nodes::list_all(&app).iter().any(|n| n["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&name))) {
         return Err(ApiError::new(StatusCode::CONFLICT, "conflict", "A computer with that name exists. Revoke it under Devices first, or pick another name."));
     }
     let (id, token) = auth::create_token(&app.db, Scope::Node, &name);
@@ -1387,6 +1388,15 @@ async fn delete_event(State(app): State<AppState>, Path(id): Path<String>) -> Ap
 async fn list_secrets(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
     need_owner(&c)?;
     ok(json!({ "items": crate::store::secret_names(&app) }))
+}
+
+/// Settings, Integrations, "Test connection": a read-only look at the saved Home Assistant address and token.
+async fn check_home_assistant(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    match crate::home_assistant::check(&app).await {
+        Ok(v) => ok(v),
+        Err(e) => ok(json!({ "ok": false, "message": e })),
+    }
 }
 
 #[derive(Deserialize)]

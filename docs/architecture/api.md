@@ -214,6 +214,7 @@ The model uses the `lists` plugin ([Plugins](plugins.md)); lists with open items
 GET    /v1/secrets                          list secret names (never values)       (owner)
 PUT    /v1/secrets/{name}                   set a secret                           (owner)
 DELETE /v1/secrets/{name}                   remove a secret                        (owner)
+POST   /v1/home-assistant/check             test the saved Home Assistant address and token (read only)  (owner)
 POST   /v1/secrets/{name}/oauth/start       begin an OAuth login, returns a URL    (owner)
 GET    /v1/oauth/callback                   OAuth redirect target (state-checked)
 ```

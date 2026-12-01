@@ -19,6 +19,7 @@ Each plugin folder is `server/plugins/<id>/` with `plugin.yaml` and `guide.md`. 
 | [google-health](google-health.md) | core | Your Fitbit and Pixel Watch data via Google - steps, heart rate, sleep, exercise, weight and more. Read only. |
 | [health](health.md) | core | The user's body numbers per day from their phone - steps, sleep, heart rate, weight, workouts. |
 | [hevy](hevy.md) | core | Your Hevy workout log - recent workouts, routines, exercises; log a finished workout. |
+| [home-assistant](home-assistant.md) | core | Your smart home through Home Assistant - list devices, read their state, run services. |
 | [lists](lists.md) | core | The user's lists - shopping, to-do or any name; add, tick off, remove and share items. |
 | [location](location.md) | core | Where the user is and has been - places they stay or visit often, named by them or by OpenStreetMap. |
 | [memory-tools](memory-tools.md) | core | Skill for writing things down. Load it when the user shares something worth keeping, or wants memory organised, folders made or facts rated. |
@@ -42,6 +43,7 @@ Backend `core` means the code runs inside the server (`server/src/<name>.rs`). B
 | weather | rust | now / — | Proxy allows only the two Open-Meteo hosts. |
 | spotify | core | now, devices, search, info (liked, top, top_artists, recent, playlists), play_liked / play_song, play, play_uri, pause, next, previous, volume, transfer (+ undo) | Your Spotify account through Spotify's web service, on any device. Needs Premium to control playback. Sign in once under Settings, Integrations. Details: [spotify](spotify.md). |
 | hevy | core | workouts, workout, workout_count, routines, exercise_templates / log_workout | Your Hevy log through Hevy's API. Needs a Hevy Pro API key saved as secret `HEVY_API_KEY`. The API has no delete, so logging cannot be undone (it asks first; workouts are private unless told otherwise). |
+| home-assistant | core | entities, state / call | Your Home Assistant through its REST API. Needs secrets `HA_URL` and `HA_TOKEN`. `call` asks first; restart, stop and shell-type services are refused. |
 | email | core | inbox, search, read, summarize_inbox, draft, reply_draft (+ undo: delete_draft) / send | Your Gmail through Gmail's API (`gmail.googleapis.com` only). Everything read is outside content. `send` always asks, with the exact mail on the card. Details: [email](email.md). |
 | google-health | core | data | Read only, through Google Health (the Fitbit Web API's replacement, `health.googleapis.com/v4`). Sign in under Settings, Integrations with a Google Cloud OAuth Client ID and Client Secret. Data types and filter names are not checked against a live account yet. |
 | health | core | summary | Daily body numbers sent by the Android app from Health Connect (steps, sleep, heart rate, weight, workouts). `POST /v1/health/days` (device or client token), `GET /v1/health/days`. Table `health_days`, one row per day and metric; raw readings stay on the phone. |

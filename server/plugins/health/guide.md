@@ -2,6 +2,14 @@
 
 Daily body numbers the user's phone collects: steps, distance, sleep, heart rate, weight, workouts. They come from the Android app, only if the user turned it on. Data is sensitive: tell it only to the user, and never put it in a web request.
 
+## Pick the right tool (start here)
+
+| The user says | You call |
+|---|---|
+| "how did I sleep?" | `summary {days: 1}`, then say `sleep_min` / 60 in hours |
+| "how many steps today?" | `summary {days: 1}` |
+| "how was my week?" | `summary {days: 7}` |
+
 ## Tool
 
 `summary` `{days?, from?, to?}`

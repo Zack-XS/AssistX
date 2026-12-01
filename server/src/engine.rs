@@ -1398,6 +1398,7 @@ impl Turn {
             "spotify" => crate::spotify::call(&self.app, tool, args).await,
             "google-health" => crate::google_health::call(&self.app, tool, args).await,
             "hevy" => crate::hevy::call(&self.app, tool, args).await,
+            "home-assistant" => crate::home_assistant::call(&self.app, tool, args).await,
             "email" => crate::email::call(&self.app, tool, args).await,
             "memory-tools" => match tool {
                 "list_disputed" => Ok(json!({ "entries": memory::all_current(&self.app.db).into_iter().filter(|e| e.status == "disputed")
@@ -1889,6 +1890,7 @@ fn late_answer(app: &Arc<App>, kind: &str, thread: &str, details: &Value, answer
                     "spotify" => crate::spotify::call(&app, &tool, &args).await,
                     "google-health" => crate::google_health::call(&app, &tool, &args).await,
                     "hevy" => crate::hevy::call(&app, &tool, &args).await,
+                    "home-assistant" => crate::home_assistant::call(&app, &tool, &args).await,
                     "email" => crate::email::call(&app, &tool, &args).await,
                     _ => Err("cannot run this tool late".into()),
                 }

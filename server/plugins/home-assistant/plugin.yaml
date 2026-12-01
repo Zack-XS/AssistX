@@ -1,0 +1,26 @@
+id: home-assistant
+version: 0.1.0
+requires_core: ">=0.1"
+summary: Your smart home through Home Assistant - list devices, read their state, turn lights and switches on or off, run scenes and other services.
+words: ["lights", "light", "lamp", "thermostat", "smart home", "home assistant", "switch", "scene", "turn on", "turn off", "lock", "garage"]  # the user's own words that load this plugin at once (quick commands)
+needs:
+  network: []                       # the host is your own Home Assistant address (secret HA_URL), so there is no fixed host
+  secrets: [HA_URL, HA_TOKEN]       # HA_URL like http://homeassistant.local:8123; HA_TOKEN is a long-lived access token; kept by the core, never shown to the model
+tools:
+  - name: control
+    tags: [writes]
+    autonomy: ask                   # one step by plain name: control {name, action, value?}
+  - name: status
+    tags: [reads]
+    autonomy: auto                  # one step by plain name: status {name}
+  - name: entities
+    tags: [reads]
+    autonomy: auto
+  - name: state
+    tags: [reads]
+    autonomy: auto
+  - name: call
+    tags: [writes]
+    autonomy: ask                   # it changes real devices (lights, locks, heating)
+runtime:
+  builtin: core   # src/home_assistant.rs; the core makes the calls and keeps the token

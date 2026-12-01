@@ -29,6 +29,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.util.Base64
+import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -60,9 +61,9 @@ class MainActivity : Activity() {
         val t = pendingThread ?: return
         pendingThread = null
         // Only a plain chat id reaches the page.
-        if (!Regex("^[A-Za-z0-9_:.-]{1,80}$").matches(t)) return
+        val id = Safety.chatId(t) ?: return
         // The page may still be connecting: try for a few seconds.
-        js("(function(t){var n=0;(function go(){if(window.openThread&&typeof cfg!=='undefined'&&cfg.tok){openThread(t)}else if(n++<20){setTimeout(go,300)}})()})(${JSONObject.quote(t)})")
+        js("(function(t){var n=0;(function go(){if(window.openThread&&typeof cfg!=='undefined'&&cfg.tok){openThread(t)}else if(n++<20){setTimeout(go,300)}})()})(${JSONObject.quote(id)})")
     }
 
     /** A home-screen shortcut asked for a screen (calendar, alarms, new-event, new-alarm); opened once the page is connected. */
@@ -152,10 +153,17 @@ class MainActivity : Activity() {
                 web.postDelayed({ if (!pageOk) showRescue() }, 8000)
             }
 
-            // The page never leaves its own address; links go to the phone's browser.
+            // The page never leaves its own address; links go to the phone's browser. Only normal web links,
+            // never file, content or app schemes from a tapped link.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.url.host == HOST) return false
-                startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                val raw = request.url
+                if (raw.scheme == "https" && raw.host == HOST) return false
+                val u = Safety.webUrl(raw.toString())
+                if (u == null) {
+                    Log.w("Safety", "blocked a page link")
+                    return true
+                }
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)))
                 return true
             }
         }
@@ -783,13 +791,13 @@ class MainActivity : Activity() {
 
     /**
      * Only the page's own script may run, named by its SHA-256 (security review #23). The page can read the token
-     * through [Bridge.getConfig], so a slipped-in script must never run. Everything else (the server's address,
-     * pictures, sounds) stays open, since the server address is the user's own choice.
+     * through [Bridge.getConfig], so a slipped-in script must never run. Nothing else loads: no outside script,
+     * style, image, frame or form. The user's own server address stays allowed for API calls.
      */
     private val pageCsp: String by lazy {
         val script = page.substringAfter("<script>", "").substringBefore("</script>")
         val hash = Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(script.toByteArray()), Base64.NO_WRAP)
-        "default-src * data: blob:; script-src 'sha256-$hash'; style-src * 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+        "default-src 'none'; script-src 'sha256-$hash'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
 
     /** What the page may ask the app to do. Only the page from HOST can reach it (see shouldOverrideUrlLoading). */
@@ -879,10 +887,15 @@ class MainActivity : Activity() {
             return t
         }
 
-        /** Open a sign-in page in the phone's browser. https only. */
+        /** Open a sign-in page in the phone's browser. https with a real host only, never a lookalike scheme. */
         @JavascriptInterface
         fun openUrl(url: String) {
-            if (url.startsWith("https://")) runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            val u = Safety.signInUrl(url)
+            if (u == null) {
+                Log.w("Safety", "blocked a sign-in link")
+                return
+            }
+            runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))) }
         }
 
         /** Look for AssistX servers on the local network. Each one found calls `__lanFound(json)`; the end calls `__lanDone()`. */

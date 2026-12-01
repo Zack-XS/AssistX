@@ -677,6 +677,20 @@ details.more>summary{min-height:28px}
 #connect .cx-step{padding:12px 0}
 /* Notes under a card line up with the section labels, not the screen edge. */
 #subBody>p.sub,#subBody>div.sub{margin:4px 6px 16px}
+/* tour and what's new */
+#tour{position:fixed;inset:0;z-index:60}
+#tour .tspot{position:absolute;border-radius:16px;box-shadow:0 0 0 9999px var(--scrim),0 0 0 2px var(--ink);pointer-events:none}
+#tour.plain{background:var(--scrim)}
+#tour .tcard{position:absolute;left:16px;right:16px;max-width:460px;margin:0 auto;background:var(--raised);color:var(--text);border-radius:20px;padding:22px;box-shadow:var(--shadow-raised);display:flex;flex-direction:column;gap:12px}
+#tour .tcard h3{margin:0;font-size:20px}
+#tour .tcard p{margin:0;line-height:1.5;color:var(--mute)}
+#tour .tcard .tn{font-size:13px;color:var(--mute)}
+#tour .tcard .trow{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:6px}
+#tour .tcard .trow .grow{flex:1}
+#tour .tlog{display:flex;flex-direction:column;gap:14px;max-height:50vh;overflow:auto}
+#tour .tlog b{display:block;margin-bottom:2px}
+#tour .tlog div div{color:var(--mute);line-height:1.45;white-space:pre-wrap}
+@media (prefers-reduced-motion:no-preference){#tour .tspot{transition:all .3s var(--ease)}#tour .tcard{animation:rise .35s var(--ease) both}}
 </style></head>
 <body>
 <div id="app">
@@ -1349,6 +1363,9 @@ function subDeveloper(b) {
     h("div", { class: "kv" }, h("span", { text: "Installed" }), h("span", { class: "mono", text: u.installed.name + " (" + u.installed.code + ")" })),
     h("div", { class: "kv" }, h("span", { text: "Update state" }), h("span", { class: "mono", text: u.state + (u.latest && u.latest.name ? " \u00b7 " + u.latest.name : "") })),
     u.message ? h("div", { class: "kv" }, h("span", { text: "Message" }), h("span", { text: u.message })) : null));
+  b.append(h("div", { class: "sect", text: "Tour" }), h("div", { class: "card" },
+    h("div", { class: "kv" }, h("span", { text: "App tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Run tour")),
+    h("div", { class: "kv" }, h("span", { text: "Change log" }), h("button", { class: "pill", type: "button", onclick: async () => { const u = upd(), code = u && u.installed ? u.installed.code : 0; const items = await newsSince(0, code || 1e9); if (items.length) { closeSubSoft(); showNews(items.slice(0, 5)); } else toast("No change log yet."); } }, "Show"))));
   b.append(h("div", { class: "sect", text: "Chat" }), h("div", { class: "card" },
     toggle("Show the steps", null, opt("showProcess", true), v => { setOpt("showProcess", v); applyOpts(); }),
     toggle("Open steps by default", null, opt("expand", false), v => setOpt("expand", v))));
@@ -3268,14 +3285,88 @@ async function connect() {
     if (r.status === 423 && NA && NA.unlockNow) { try { if (NA.unlockNow()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
     if (!r.ok) throw new Error(String(r.status));
     $("connect").hidden = true; srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
-    show(view); window.__ready = true; return true;
+    show(view); window.__ready = true; welcome(); return true;
   } catch (e) { showConnect("Cannot reach the server, or you need to sign in again."); return false; }
 }
 
 window.__lost = st => showConnect(st === 423 ? "The server restarted, so your account is locked. Sign in again to unlock it." : "Please sign in again.");
+/* ---------- tour and what's new ---------- */
+// To teach a new feature, add one step here. Each step opens a tab, lights up one thing and says what it is for.
+const rowOf = name => () => [...document.querySelectorAll("#setBody .setrow")].find(x => x.textContent.includes(name));
+const TOUR = [
+  { view: "home", at: "#tabs", t: "Getting around", d: "Four tabs sit along the bottom: Home, Plan, Assistant and Settings. Tap one to switch. Home shows what matters today." },
+  { view: "chat", at: "#composer", t: "Talk to the assistant", d: "Type here or tap the mic. Ask a question, or say something to remember, like \u201cRemind me at 5 to call Mia\u201d. The clock icon at the top opens your past chats." },
+  { view: "settings", at: rowOf("Memory"), t: "Look at memories", d: "Open Settings, then Memory. You see the facts the assistant keeps about you. You can read, fix or delete any of them." },
+  { view: "settings", at: "#srch", t: "Change settings", d: "Settings are grouped by topic. Not sure where something is? Tap the search icon and type a word." },
+  { view: "plan", at: "#planSeg", t: "Set plans", d: "Plan holds your Calendar, Alarms and Lists. Tap the plus at the top to add an event or alarm. You can also just ask the assistant." },
+  { view: "settings", at: rowOf("Automation"), t: "Set automations", d: "Open Settings, then Automation. It lists reminders and what the assistant did on its own. To make a new one, tell the assistant what you want, like \u201cTell me when I get home\u201d." },
+];
+let tourEl = null;
+function tourEnd(done) { if (tourEl) { tourEl.remove(); tourEl = null; } if (done) localStorage.setItem("tourDone", "1"); }
+function tourShell(plain) { tourEnd(); tourEl = h("div", { id: "tour", class: plain ? "plain" : "", role: "dialog", "aria-modal": "true" }); $("app").append(tourEl); return tourEl; }
+const tourBtn = (text, fn, solid) => h("button", { class: "pill" + (solid ? " solid" : ""), type: "button", onclick: fn, text });
+async function tourStep(i) {
+  const s = TOUR[i]; if (!s) return tourEnd(true);
+  if (view !== s.view || !$("subpage").hidden) show(s.view);
+  const root = tourShell(false); root.setAttribute("aria-label", s.t);
+  let el = null;
+  for (let n = 0; n < 15 && !el; n++) {
+    const c = typeof s.at === "function" ? s.at() : document.querySelector(s.at);
+    if (c && c.getBoundingClientRect().width > 0) el = c; else await new Promise(z => setTimeout(z, 100));
+    if (tourEl !== root) return;
+  }
+  if (el) { try { el.scrollIntoView({ block: "center" }); } catch (e) {} await new Promise(z => setTimeout(z, 60)); if (tourEl !== root) return; }
+  const r = el ? el.getBoundingClientRect() : null, last = i === TOUR.length - 1;
+  const card = h("div", { class: "tcard" },
+    h("div", { class: "tn", text: (i + 1) + " of " + TOUR.length }), h("h3", { text: s.t }), h("p", { text: s.d }),
+    h("div", { class: "trow" }, last ? null : h("button", { class: "link", type: "button", onclick: () => tourEnd(true), text: "Skip" }), h("span", { class: "grow" }),
+      i ? tourBtn("Back", () => tourStep(i - 1)) : null, tourBtn(last ? "Done" : "Next", () => last ? tourEnd(true) : tourStep(i + 1), true)));
+  if (r) {
+    root.append(h("div", { class: "tspot", style: `left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px` }));
+    card.style[r.top > innerHeight / 2 ? "top" : "bottom"] = r.top > innerHeight / 2 ? "calc(var(--sat,0px) + 16px)" : "calc(16px + var(--sab,0px))";
+  } else { root.classList.add("plain"); card.style.top = "30%"; }
+  root.append(card); const nb = card.querySelector(".pill.solid"); if (nb) nb.focus();
+}
+const startTour = () => tourStep(0);
+function askTour() {
+  localStorage.setItem("tourAsked", "1");
+  const root = tourShell(true), no = () => tourEnd(true);
+  root.setAttribute("aria-label", "Take a tour?");
+  root.append(h("div", { class: "tcard", style: "top:30%" }, h("h3", { text: "Want a quick tour?" }),
+    h("p", { text: "It shows you how to get around, see memories, change settings, chat, set plans and set automations. It takes about a minute. You can run it again later in Developer settings." }),
+    h("div", { class: "trow" }, tourBtn("Not now", no), tourBtn("Show me", startTour, true))));
+}
+function showNews(items) {
+  const root = tourShell(true), ok = () => tourEnd();
+  root.setAttribute("aria-label", "What's new");
+  root.append(h("div", { class: "tcard", style: "top:15%" }, h("h3", { text: "What's new" }),
+    h("div", { class: "tlog" }, ...items.map(x => h("div", {}, h("b", { text: x.versionName || "" }), h("div", { text: x.notes || "" })))),
+    h("div", { class: "trow" }, tourBtn("Got it", ok, true))));
+}
+// The changes since the version you last opened. Empty when there is nothing to show.
+async function newsSince(seen, code) {
+  try {
+    const r = await fetch(cfg.base + "/v1/app/version", { headers: hdr() }); if (!r.ok) return [];
+    const v = await r.json();
+    return (v.history || []).filter(x => x.versionCode > seen && x.versionCode <= code && x.notes);
+  } catch (e) { return []; }
+}
+let welcomed = false;
+async function welcome() {
+  if (welcomed) return; welcomed = true;
+  for (let n = 0; n < 120 && !$("connect").hidden; n++) await new Promise(z => setTimeout(z, 500)); // wait out sign-in and permissions
+  if (!$("connect").hidden || tourEl) return;
+  const u = upd(), code = u && u.installed ? u.installed.code : 0;
+  if (code) {
+    const seen = +localStorage.getItem("seenCode") || 0; localStorage.setItem("seenCode", String(code));
+    if (seen && seen < code) { const items = await newsSince(seen, code); if (items.length) return showNews(items); }
+  }
+  if (!localStorage.getItem("tourAsked")) askTour();
+}
 /* ---------- start ---------- */
 (function init() {
   applyTheme(); applyOpts();
+  if (cfg.tok && !localStorage.getItem("tourAsked")) localStorage.setItem("tourAsked", "1"); // already signed in before the tour existed: do not ask
   updateSend(); $("bell").append(icon("bell", 24));
   { const sv = localStorage.getItem("startView"); show(ORDER.includes(sv) ? sv : "home"); }
   if (cfg.tok) connect().then(ok => { if (ok) { oauthCheck(); restoreThread().catch(() => {}); } }); else splash(() => showConnect());

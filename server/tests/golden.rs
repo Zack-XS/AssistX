@@ -513,7 +513,7 @@ fn plugins_list_shows_effective_rules() {
     let (_, v) = s.call("GET", "/v1/plugins", None);
     let items = v["items"].as_array().unwrap();
     let ids: Vec<_> = items.iter().map(|p| p["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "health", "hevy", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "spotify", "terminal", "weather", "web"]);
+    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "spotify", "terminal", "weather", "web"]);
     assert!(v["problems"].as_array().unwrap().is_empty(), "{v}");
     let files = items.iter().find(|p| p["id"] == "files").unwrap();
     let write = files["tools"].as_array().unwrap().iter().find(|t| t["name"] == "write").unwrap();
@@ -2028,6 +2028,73 @@ fn hevy_needs_a_key_reads_the_log_and_checks_a_workout_before_sending() {
     assert_eq!(call("log_workout", json!({ "workout": w })).unwrap()["id"], "w2");
     let sent = fake.seen.lock().unwrap().last().unwrap().clone();
     assert!(sent.starts_with("POST /v1/workouts") && sent.contains("\"is_private\":true"), "{sent}");
+}
+
+#[test]
+fn home_assistant_needs_its_secrets_lists_reads_and_refuses_dangerous_services() {
+    let fake = fake_spotify(vec![
+        ("POST", "/api/services/light/turn_off", vec![(200, r#"[{"entity_id":"light.kitchen","state":"off"}]"#)]),
+        ("GET", "/api/states/light.kitchen", vec![(200, r#"{"entity_id":"light.kitchen","state":"on","attributes":{"brightness":200}}"#)]),
+        ("GET", "/api/config", vec![(200, r#"{"location_name":"Home","version":"2025.1.0"}"#)]),
+        ("GET", "/api/states", vec![(200, r#"[{"entity_id":"light.kitchen","state":"on","attributes":{"friendly_name":"Kitchen"}},{"entity_id":"switch.fan","state":"off","attributes":{}}]"#)]),
+    ]);
+    let s = start("home_assistant", json!([]));
+    let call = |tool: &str, args: Value| s.rt.block_on(agent_core::home_assistant::call(&s.app, tool, &args));
+    assert!(call("entities", json!({})).unwrap_err().contains("HA_URL"), "no secrets, no call");
+    let (_, v) = s.call("POST", "/v1/home-assistant/check", None);
+    assert_eq!(v["ok"], false, "not connected is a plain answer, not an error: {v}");
+    agent_core::store::secret_set(&s.app, "HA_URL", &fake.base);
+    agent_core::store::secret_set(&s.app, "HA_TOKEN", "tok-123");
+    let r = call("entities", json!({ "domain": "light" })).unwrap();
+    assert_eq!(r["matched"], 1);
+    assert_eq!(r["entities"][0]["name"], "Kitchen");
+    assert_eq!(call("state", json!({ "entity_id": "light.kitchen" })).unwrap()["attributes"]["brightness"], 200);
+    assert!(fake.seen.lock().unwrap().iter().any(|l| l.contains("Bearer tok-123")), "token is sent");
+    let (code, v) = s.call("POST", "/v1/home-assistant/check", None);
+    assert_eq!((code, v["ok"].as_bool()), (200, Some(true)), "{v}");
+    assert_eq!(v["name"], "Home");
+    assert!(call("state", json!({ "entity_id": "../x" })).is_err(), "an id cannot change the path");
+    let before = fake.seen.lock().unwrap().len();
+    assert!(call("call", json!({ "domain": "homeassistant", "service": "restart" })).is_err());
+    assert!(call("call", json!({ "domain": "shell_command", "service": "x" })).is_err());
+    assert_eq!(fake.seen.lock().unwrap().len(), before, "refused calls never leave the core");
+    assert_eq!(call("call", json!({ "domain": "light", "service": "turn_off", "entity_id": "light.kitchen" })).unwrap()["ok"], true);
+    assert!(fake.seen.lock().unwrap().last().unwrap().starts_with("POST /api/services/light/turn_off"));
+    // The easy tools: plain names, no ids. "the kitchen lights" finds light.kitchen and skips the fan.
+    let r = call("control", json!({ "name": "the kitchen lights", "action": "off" })).unwrap();
+    assert_eq!((r["ok"].as_bool(), r["entity_id"].as_str(), r["did"].as_str()), (Some(true), Some("light.kitchen"), Some("light.turn_off")), "{r}");
+    assert_eq!(call("status", json!({ "name": "kitchen" })).unwrap()["entity_id"], "light.kitchen");
+    assert!(call("control", json!({ "name": "garage", "action": "open" })).unwrap_err().contains("No device"));
+    assert!(call("control", json!({ "name": "kitchen", "action": "set" })).unwrap_err().contains("value"));
+    assert!(call("control", json!({ "name": "kitchen", "action": "dance" })).is_err());
+}
+
+#[test]
+fn home_assistant_integration_dials_out_and_answers_instead_of_the_saved_address() {
+    let s = start("home_assistant_link", json!([]));
+    let (code, made) = s.call("POST", "/v1/nodes", Some(json!({ "name": "home-assistant" })));
+    assert_eq!(code, 201, "{made}");
+    let id = made["id"].as_str().unwrap().to_string();
+    // It is a link, not a computer: the computers plugin never lists it.
+    let (_, comps) = s.call("GET", "/v1/nodes", None);
+    assert!(comps["items"].as_array().unwrap().is_empty(), "{comps}");
+    let app = s.app.clone();
+    let out = s.rt.block_on(async {
+        // The integration says hello (probe), then waits for work.
+        assert!(app.nodes.poll(&id, json!({ "probe": true, "hostname": "home-assistant" })).await.is_none());
+        let a2 = app.clone();
+        let caller = tokio::spawn(async move { agent_core::home_assistant::call(&a2, "call", &json!({ "domain": "light", "service": "turn_off", "entity_id": "light.kitchen" })).await });
+        let job = app.nodes.poll(&id, json!({ "hostname": "home-assistant" })).await.expect("a job");
+        assert_eq!(job["tool"], "call");
+        assert_eq!(job["args"]["entity_id"], "light.kitchen");
+        assert!(app.nodes.answer(&id, job["id"].as_str().unwrap(), Ok(json!({ "ok": true }))));
+        let r = caller.await.unwrap();
+        // A dangerous service is refused on the server before the job is queued.
+        let bad = agent_core::home_assistant::call(&app, "call", &json!({ "domain": "homeassistant", "service": "restart" })).await;
+        (r, bad)
+    });
+    assert_eq!(out.0.unwrap()["ok"], true);
+    assert!(out.1.is_err());
 }
 
 #[test]

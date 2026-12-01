@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import org.json.JSONObject
 
 /**
@@ -88,11 +89,12 @@ object Notices {
         val silent = n.optBoolean("silent")
         val urgent = n.optString("priority") == "urgent"
         val ch = when { urgent -> CH_URGENT; silent -> CH_SILENT; else -> CH_NORMAL }
-        val text = n.optString("text")
-        val title = n.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: "Assistant"
-        val thread = n.optString("thread_id").takeIf { it.isNotBlank() && it != "null" }
+        val text = Safety.text(n.optString("text"), 2000)
+        val title = Safety.text(n.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: "Assistant", 120)
+        val thread = Safety.chatId(n.optString("thread_id"))
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (thread != null) open.putExtra(MainActivity.EXTRA_THREAD, thread)
+        else if (n.optString("thread_id").isNotBlank()) Log.w("Safety", "dropped a notice with a bad chat id")
         val id = n.optLong("n").toInt()
         val pi = PendingIntent.getActivity(ctx, 1000 + (id and 0xFFFF), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = Notification.Builder(ctx, ch)

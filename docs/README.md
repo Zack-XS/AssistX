@@ -84,6 +84,7 @@ One page per shipped plugin, with its tools and limits.
 - [google-health](plugins/google-health.md): Your Fitbit and Pixel Watch data via Google - steps, heart rate, sleep, exercise, weight and more. Read only.
 - [health](plugins/health.md): The user's body numbers per day from their phone - steps, sleep, heart rate, weight, workouts.
 - [hevy](plugins/hevy.md): Your Hevy workout log - recent workouts, routines, exercises; log a finished workout.
+- [home-assistant](plugins/home-assistant.md): Your smart home through Home Assistant - list devices, read their state, turn lights and switches on or off, run scenes and other services.
 - [lists](plugins/lists.md): The user's lists - shopping, to-do or any name; add, tick off, remove and share items.
 - [location](plugins/location.md): Where the user is and has been - places they stay or visit often, named by them or by OpenStreetMap.
 - [memory-tools](plugins/memory-tools.md): Skill for writing things down. Load it when the user shares something worth keeping, or wants memory organised, folders made or facts rated.

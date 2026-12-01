@@ -51,6 +51,8 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // FileProvider: hands the camera app a file to save the photo in.
     implementation("androidx.core:core:1.13.1")
+    // Local unit tests: the pure Safety checks (URL, chat id, text cap) need no phone.
+    testImplementation("junit:junit:4.13.2")
 }
 
 // The screens are the web page in ../server/examples/dummy-client/index.html.

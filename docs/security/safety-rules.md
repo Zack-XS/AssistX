@@ -147,14 +147,15 @@ The page is `server/examples/dummy-client/index.html`, shown in the app's WebVie
 
 **Why it matters.** `NativeApp.getConfig()` hands the decrypted token to the page's script. Any script in the page can read it and call every bridge method. So any XSS is full account theft.
 
-- Build DOM from data with `textContent` only (the `h()` helper). `innerHTML` only with fixed strings in the file (`ICONS`, the ring SVG), each with a comment.
+- Build DOM from data with `textContent` only (the `h()` helper). `innerHTML` only with fixed strings in the file (`ICONS`, the ring and welcome SVGs), each with a comment.
 - No `eval`, `new Function`, string `setTimeout`, or `on*` attributes built from data.
-- `style` in `h()` takes fixed strings only. `href` only from a checked `https?://` match, never `javascript:`.
+- `style` in `h()` takes fixed strings only. `href` only from a parsed `https://` URL with a real host and no login, never `javascript:`.
 - **Model text** is outside content. Draw it with `md()`, which uses `textContent` only. Only `[label](https://...)` becomes a link, with `rel="noopener noreferrer"`. Nothing opens by itself.
 - **No images from model text, ever.** An image URL can leak data when it loads (T2).
 - Approval cards show the core's `question` and `details`, with the model's reason apart and labelled.
 - **No outside code:** no `<script src>`, CDN, web fonts or remote CSS. No `<iframe>`, `<object>` or `<embed>` (the bridge is visible to every frame). No `postMessage` listeners.
 - Advice: add a CSP `<meta>`: `default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:`.
+- **Tests:** `server/tests/page.rs` checks the page/Android copy, CSP, safe links and storage, and the frozen bridge list. Android unit tests live in `android/app/src/test/` (`Safety`).
 - **Storage:** the token comes from `getConfig()`; after a sign-in it is also in `sessionStorage`. Never put it in `localStorage`, which holds view choices only.
 
 ## Android
@@ -181,8 +182,8 @@ The app is `android/`. Screens are listed in [App structure](../android/app-stru
 | New outbound call | Unit test that bad hosts, private addresses and path tricks are refused |
 | New store of text | Test that a known secret is scrubbed from it |
 | New plugin | `tests/*.json` per tool + a golden test for its tags and card |
-| Page | [Test a page change](../design/screens.md#test-a-page-change) |
-| Android bridge or intent | A bad-input case in the PR notes until the app has unit tests |
+| Page | [Test a page change](../design/screens.md#test-a-page-change) plus `server/tests/page.rs` (page and Android copy, CSP, safe links and storage, frozen bridge list) |
+| Android bridge or intent | Kotlin tests in `android/app/src/test/` for `Safety` (URLs, chat ids, notice caps), plus a bad-input case in the PR notes |
 
 ## Before you say done
 
@@ -201,10 +202,6 @@ The app is `android/`. Screens are listed in [App structure](../android/app-stru
 
 Today's code does not meet these yet. Fix them, then delete the line.
 
-- The page has no CSP `<meta>`.
-- `md()` links allow plain `http://` as well as `https://`.
-- `openUrl` checks with `startsWith("https://")`, not a parsed scheme and host.
 - The `power_off` error in `guard` hard-codes a product name.
-- There are no page or Android tests.
 
 More tests and checks live in [Testing](../contributing/testing.md).

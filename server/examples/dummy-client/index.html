@@ -2,6 +2,9 @@
 <html lang="en" data-theme="system"><head><meta charset="utf-8"><title>Assistant</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<!-- The page reads the account token. Only its own inline script may run; no outside code, frames or form posts.
+     The Android app adds a stricter hash-based policy for its bundled copy. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <style>
 :root{--page:#fafafa;--card:#fff;--raised:#fff;--line:#e4e4e4;--text:#0a0a0a;--mute:#666;--ink:#0a0a0a;--on-ink:#fff;--accent:#0a0a0a;--on-accent:#fff;--accent-soft:#0a0a0a0f;--bubble:#ededed;--field:#f1f1f1;--ok:#157a42;--warn:#8a5d00;--bad:#b8291f;--code:#f4f4f4;--scrim:rgba(10,10,10,.32);--shadow:0 0 0 1px var(--line);--shadow-raised:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.08)}
 html[data-resolved=dark]{--page:#000;--card:#111;--raised:#1a1a1a;--line:#262626;--text:#ededed;--mute:#8f8f8f;--ink:#ededed;--on-ink:#0a0a0a;--accent:#ededed;--on-accent:#0a0a0a;--accent-soft:#ededed1a;--bubble:#1c1c1c;--field:#1a1a1a;--ok:#43c076;--warn:#e2a826;--bad:#ff6b63;--code:#0a0a0a;--scrim:rgba(0,0,0,.56);--shadow:none;--shadow-raised:0 0 0 1px var(--line)}
@@ -29,7 +32,7 @@ html[data-resolved=dark] #chatMenu{border:1px solid var(--line)}
 #chatMenu .menusep{height:1px;background:var(--line);margin:4px 0}
 #chatMenu .menuitem{background:none;border:0;text-align:left;font:inherit;padding:10px 6px;border-radius:10px;color:var(--text)}
 #chatMenu .menuitem:active{background:var(--field)}
-.iconbtn{background:none;border:0;border-radius:50%;width:42px;height:42px;display:grid;place-items:center;position:relative}
+.iconbtn{background:none;border:0;border-radius:50%;width:44px;height:44px;display:grid;place-items:center;position:relative}
 @media (hover:hover){.iconbtn:hover{background:var(--field)}}
 .iconbtn:active{background:var(--field)}
 .badge{position:absolute;top:8px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--bad);border:2px solid var(--page)}
@@ -668,6 +671,8 @@ details.more>summary{min-height:28px}
 .turn>summary{padding:9px 14px}
 .steps{padding:8px 14px 12px;gap:10px}
 .apr{padding:16px;margin:0 0 12px}
+.aprwhy{border-left:2px solid var(--line);padding-left:10px;margin-top:8px;font-style:normal}
+.apr .pill.solid{min-width:96px}
 #cards{padding:0 20px}
 .starts{gap:10px}.start{padding:14px 16px}
 #hello p{margin:0 0 24px}
@@ -677,6 +682,35 @@ details.more>summary{min-height:28px}
 #connect .cx-step{padding:12px 0}
 /* Notes under a card line up with the section labels, not the screen edge. */
 #subBody>p.sub,#subBody>div.sub{margin:4px 6px 16px}
+/* Quick actions on Home: four big, plain choices for what people do most. */
+.quickacts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 16px}
+.qa{display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;background:var(--card);border:0;border-radius:20px;padding:16px;box-shadow:var(--shadow);min-height:120px}
+html[data-resolved=dark] .qa{border:1px solid var(--line)}
+.qa b{font-size:16px}.qa small{color:var(--mute);line-height:1.4}
+.qa .chip{width:38px;height:38px}
+/* Needs you: approvals are the strongest card, but not a red alarm. */
+.needs{border-left:4px solid var(--warn)}
+.needs .t{font-weight:600}
+/* A plain safety card on Privacy. */
+.safeline{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.safeline:first-of-type{border-top:0}
+.safeline .chip{flex:none}
+.safeline .grow{flex:1;min-width:0}
+.safeline .t{font-weight:600}
+/* tour and what's new */
+#tour{position:fixed;inset:0;z-index:60}
+#tour .tspot{position:absolute;border-radius:16px;box-shadow:0 0 0 9999px var(--scrim),0 0 0 2px var(--ink);pointer-events:none}
+#tour.plain{background:var(--scrim)}
+#tour .tcard{position:absolute;left:16px;right:16px;max-width:460px;margin:0 auto;background:var(--raised);color:var(--text);border-radius:20px;padding:22px;box-shadow:var(--shadow-raised);display:flex;flex-direction:column;gap:12px}
+#tour .tcard h3{margin:0;font-size:20px}
+#tour .tcard p{margin:0;line-height:1.5;color:var(--mute)}
+#tour .tcard .tn{font-size:13px;color:var(--mute)}
+#tour .tcard .trow{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:6px}
+#tour .tcard .trow .grow{flex:1}
+#tour .tlog{display:flex;flex-direction:column;gap:14px;max-height:50vh;overflow:auto}
+#tour .tlog b{display:block;margin-bottom:2px}
+#tour .tlog div div{color:var(--mute);line-height:1.45;white-space:pre-wrap}
+@media (prefers-reduced-motion:no-preference){#tour .tspot{transition:all .3s var(--ease)}#tour .tcard{animation:rise .35s var(--ease) both}}
 </style></head>
 <body>
 <div id="app">
@@ -811,6 +845,8 @@ const ICONS = {
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
   box: '<rect x="4" y="4" width="16" height="16" rx="4"/>',
   tick: '<path d="M20 6 9 17l-5-5"/>',
+  minus: '<path d="M5 12h14"/>',
+  fit: '<path d="M3 9V5a2 2 0 0 1 2-2h4"/><path d="M15 3h4a2 2 0 0 1 2 2v4"/><path d="M21 15v4a2 2 0 0 1-2 2h-4"/><path d="M9 21H5a2 2 0 0 1-2-2v-4"/>',
 };
 function icon(name, size = 22) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1101,6 +1137,13 @@ async function renderHome() {
   // Everything Home shows is gathered first and swapped in once, so cards never pop in afterwards (issue #8).
   const pw = await api("GET", "/v1/power").catch(() => null);
   if (view !== "home") return;
+  // The few things that need a person, on the first screen instead of behind the bell. Approvals come first.
+  const needs = ins.length ? h("div", { class: "card needs" },
+    h("div", { class: "cardhead" }, icon("shield", 22), h("h3", { class: "grow", text: "Needs you" }), h("button", { class: "link", type: "button", onclick: () => openSub("Notifications", subInsights) }, ins.length > 2 ? "See all" : "Open", icon("chev", 16))),
+    ins.slice(0, 2).map(i => h("button", { class: "item", type: "button", onclick: () => openSub("Notifications", subInsights) },
+      h("span", { class: "chip" }, icon(i.kind === "approval" ? "shield" : i.kind === "weak" ? "brain" : "bell", 18)),
+      h("span", { class: "grow" }, h("div", { class: "t", text: i.text }), h("div", { class: "sub", text: i.kind === "approval" ? "Nothing happens until you allow it." : "Review and decide" })), icon("chev", 18)))) : null;
+  const setupSlot = h("div", { id: "setupSlot" });
   const off = pw && pw.on === false ? h("div", { class: "card", id: "offcard" }, h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: "AssistX is off" })),
     h("p", { class: "sub", style: "margin:0 0 14px", text: "Nothing is running. Alarms already set on this phone still ring." }),
     h("button", { class: "pill solid", type: "button", onclick: async () => { await api("PUT", "/v1/power", { on: true }); renderHome(); } }, "Turn on")) : null;
@@ -1110,6 +1153,7 @@ async function renderHome() {
     off,
     h("p", { class: "lead", text: "Here\u2019s your day at a glance." }),
     updCard(upd()),
+    needs,
     h("div", { class: "card" },
       h("div", { class: "cardhead" }, icon("check", 24), h("h3", { class: "grow", text: "Today\u2019s overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "View all", icon("chev", 16))),
       h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: total ? done + " of " + total : "0" }), h("div", { class: "sub", text: total ? "Tasks completed" : "Nothing scheduled today" })), ring)),
@@ -1118,8 +1162,16 @@ async function renderHome() {
       up.length ? up.map(upRow) : h("div", { class: "empty", text: "Nothing coming up." }),
       h("div", { class: "row", style: "margin-top:14px" },
         h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-event") }, icon("plus", 16), " Event"),
-        h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Alarm")))]);
-
+        h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Alarm"))),
+    h("div", { class: "sect", text: "Quick actions" }),
+    h("div", { class: "quickacts" },
+      h("button", { class: "qa", type: "button", onclick: () => show("chat") }, h("span", { class: "chip" }, icon("chat", 20)), h("b", { text: "Ask" }), h("small", { text: "Chat, or tell me something" })),
+      h("button", { class: "qa", type: "button", onclick: () => { show("chat"); const m = $("msg"); m.value = "Remind me "; m.oninput(); m.focus(); } }, h("span", { class: "chip" }, icon("clock", 20)), h("b", { text: "Remind me" }), h("small", { text: "Say what and when" })),
+      h("button", { class: "qa", type: "button", onclick: () => window.__open("lists") }, h("span", { class: "chip" }, icon("list", 20)), h("b", { text: "Add to a list" }), h("small", { text: "Shopping or to-dos" })),
+      h("button", { class: "qa", type: "button", onclick: () => openSub("Memory", subMemory) }, h("span", { class: "chip" }, icon("brain", 20)), h("b", { text: "Memory" }), h("small", { text: "What I remember" }))),
+    setupSlot]);
+  // Setup goes last and loads after the main content, so nothing moves under the user's finger.
+  setupCard().then(c => { if (view === "home") setupSlot.replaceChildren(...(c ? [c] : [])); }).catch(() => {});
 }
 $("bell").onclick = () => openSub("Notifications", subInsights);
 
@@ -1275,25 +1327,27 @@ function renderUpdBar() {
   const show = u && ["available", "downloading", "ready", "error"].includes(u.state);
   if (!show) { if (bar) bar.remove(); updOpen = false; return; }
   if (!bar) { bar = h("div", { id: "updbar", role: "status" }); $("app").prepend(bar); }
+  const latest = u.latest || {}, installed = u.installed || {};
   const ready = u.state === "ready", busy = u.state === "downloading";
-  const news = (u.history || []).filter(x => x.versionCode > u.installed.code);
-  const label = ready ? "Update app" : busy ? "Downloading\u2026" : u.state === "error" ? "Try again" : "Update app";
+  const news = (u.history || []).filter(x => x.versionCode > (installed.code || 0));
+  const label = ready ? "Update app" : busy ? "Downloading…" : u.state === "error" ? "Try again" : "Update app";
   bar.replaceChildren(
     h("div", { class: "ubrow" },
-      h("div", { class: "grow" }, h("b", { text: ready ? "Update ready" : busy ? "Downloading update" : u.state === "error" ? "Update problem" : "New version" }), h("span", { text: " " + (u.latest.name || "") })),
-      news.length || u.latest.notes ? h("button", { class: "ubtn", type: "button", onclick: () => { updOpen = !updOpen; renderUpdBar(); } }, updOpen ? "Hide" : "What's new") : null,
+      h("div", { class: "grow" }, h("b", { text: ready ? "Update ready" : busy ? "Downloading update" : u.state === "error" ? "Update problem" : "New version" }), h("span", { text: " " + (latest.name || "") })),
+      news.length || latest.notes ? h("button", { class: "ubtn", type: "button", onclick: () => { updOpen = !updOpen; renderUpdBar(); } }, updOpen ? "Hide" : "What's new") : null,
       h("button", { class: "ubtn solid", type: "button", disabled: busy, onclick: () => ready ? NA.installUpdate() : NA.checkUpdate() }, label)),
     u.message ? h("div", { class: "ubnote", text: u.message }) : null,
-    updOpen ? h("div", { class: "ublog" }, ...(news.length ? news : [{ versionName: u.latest.name, notes: u.latest.notes }]).map(x => h("div", { class: "ubitem" }, h("b", { text: x.versionName || "" }), h("div", { text: x.notes || "" })))) : null);
+    updOpen ? h("div", { class: "ublog" }, ...(news.length ? news : [{ versionName: latest.name, notes: latest.notes }]).map(x => h("div", { class: "ubitem" }, h("b", { text: x.versionName || "" }), h("div", { text: x.notes || "" })))) : null);
 }
 setTimeout(renderUpdBar, 0);
 const upd = () => { try { return NA && NA.updateInfo ? JSON.parse(NA.updateInfo()) : null; } catch (e) { return null; } };
 function updCard(u) {
-  if (!u || !["available", "downloading", "ready", "error"].includes(u.state)) return null;
+  if (!u || !u.latest || !["available", "downloading", "ready", "error"].includes(u.state)) return null;
   const ready = u.state === "ready";
+  const latest = u.latest || {};
   return h("div", { class: "card" },
-    h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: ready ? "Update ready" : u.state === "downloading" ? "Downloading update" : u.state === "error" ? "Update problem" : "Update available" }), h("span", { class: "sub", text: u.latest.name })),
-    u.latest.notes ? h("p", { class: "sub", style: "margin:0 0 14px", text: u.latest.notes }) : null,
+    h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: ready ? "Update ready" : u.state === "downloading" ? "Downloading update" : u.state === "error" ? "Update problem" : "Update available" }), h("span", { class: "sub", text: latest.name || "" })),
+    latest.notes ? h("p", { class: "sub", style: "margin:0 0 14px", text: latest.notes }) : null,
     u.message ? h("p", { class: "sub", style: "margin:0 0 14px", text: u.message }) : null,
     h("div", { class: "row" },
       ready ? h("button", { class: "pill solid", type: "button", onclick: () => NA.installUpdate() }, "Install and restart") : null,
@@ -1304,13 +1358,14 @@ function appUpdates(b) {
   const busy = ["checking", "downloading", "installing"].includes(u.state);
   const status = { idle: "Not checked yet", checking: "Checking\u2026", up_to_date: "Up to date", available: "Update available", downloading: "Downloading\u2026", ready: "Ready to install", installing: "Installing\u2026", error: "Problem" }[u.state] || u.state;
   let taps = 0;
+  const installed = u.installed || {}, latest = u.latest || {};
   const ver = h("button", { class: "kv tapkv", type: "button", onclick: () => {
     if (devOn()) return toast("Developer settings are already on.");
     if (++taps >= 7) { localStorage.setItem("devMode", "1"); hap("success"); toast("Developer settings are on."); renderSettings(); }
-    else if (taps >= 4) { hap("tick"); toast((7 - taps) + " more taps"); } } }, h("span", { text: "Version" }), h("span", { text: u.installed.name }));
+    else if (taps >= 4) { hap("tick"); toast((7 - taps) + " more taps"); } } }, h("span", { text: "Version" }), h("span", { text: installed.name || "" }));
   b.append(h("div", { class: "sect", text: "Updates" }), h("div", { class: "card" },
     toggle("Update automatically", null, u.auto, v => NA.setAutoUpdate(v)),
-    u.state === "ready" ? h("button", { class: "linkrow", type: "button", onclick: () => NA.installUpdate() }, "Install " + (u.latest.name || "update"))
+    u.state === "ready" ? h("button", { class: "linkrow", type: "button", onclick: () => NA.installUpdate() }, "Install " + (latest.name || "update"))
       : h("button", { class: "linkrow", type: "button", disabled: busy, onclick: () => NA.checkUpdate() }, busy ? status : "Check for updates"),
     ver));
 }
@@ -1345,10 +1400,16 @@ function subDeveloper(b) {
     h("div", { class: "kv" }, h("span", { text: "Account" }), h("span", { class: "mono", text: localStorage.getItem("lastUser") || "owner" })),
     health ? h("div", { class: "kv" }, h("span", { text: "Model" }), h("span", { class: "mono", text: String(health.model || "").replace("openai-compatible:", "") || "?" })) : null,
     health && health.version ? h("div", { class: "kv" }, h("span", { text: "Server version" }), h("span", { class: "mono", text: health.version })) : null));
-  if (u) b.append(h("div", { class: "sect", text: "App" }), h("div", { class: "card" },
-    h("div", { class: "kv" }, h("span", { text: "Installed" }), h("span", { class: "mono", text: u.installed.name + " (" + u.installed.code + ")" })),
-    h("div", { class: "kv" }, h("span", { text: "Update state" }), h("span", { class: "mono", text: u.state + (u.latest && u.latest.name ? " \u00b7 " + u.latest.name : "") })),
-    u.message ? h("div", { class: "kv" }, h("span", { text: "Message" }), h("span", { text: u.message })) : null));
+  if (u) {
+    const installed = u.installed || {}, latest = u.latest || {};
+    b.append(h("div", { class: "sect", text: "App" }), h("div", { class: "card" },
+      h("div", { class: "kv" }, h("span", { text: "Installed" }), h("span", { class: "mono", text: (installed.name || "") + " (" + (installed.code || 0) + ")" })),
+      h("div", { class: "kv" }, h("span", { text: "Update state" }), h("span", { class: "mono", text: u.state + (latest.name ? " · " + latest.name : "") })),
+      u.message ? h("div", { class: "kv" }, h("span", { text: "Message" }), h("span", { text: u.message })) : null));
+  }
+  b.append(h("div", { class: "sect", text: "Tour" }), h("div", { class: "card" },
+    h("div", { class: "kv" }, h("span", { text: "App tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Run tour")),
+    h("div", { class: "kv" }, h("span", { text: "Change log" }), h("button", { class: "pill", type: "button", onclick: async () => { const u = upd(), code = (u && u.installed && u.installed.code) || 0; const items = await newsSince(0, code || 1e9); if (items.length) { closeSubSoft(); showNews(items.slice(0, 5)); } else toast("No change log yet."); } }, "Show"))));
   b.append(h("div", { class: "sect", text: "Chat" }), h("div", { class: "card" },
     toggle("Show the steps", null, opt("showProcess", true), v => { setOpt("showProcess", v); applyOpts(); }),
     toggle("Open steps by default", null, opt("expand", false), v => setOpt("expand", v))));
@@ -1436,14 +1497,33 @@ async function subIntegrations(b) {
     const wanted = ((p.needs && p.needs.secrets) || []).filter(n => !prov || !n.startsWith(prov.toUpperCase() + "_"));
     if (wanted.length || prov) any = true;
     const tokens = wanted.length ? [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Access tokens" }), ...wanted.map(name => {
-      const input = h("input", { type: "password", placeholder: have.has(name) ? "Paste a new value to replace it" : "Paste the value", autocomplete: "off", "aria-label": name });
+      const isUrl = name.endsWith("_URL"); // an address, not a secret: show it as typed
+      const input = h("input", { type: isUrl ? "url" : "password", placeholder: isUrl ? "http://homeassistant.local:8123" : have.has(name) ? "Paste a new value to replace it" : "Paste the value", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": name });
       return h("div", { class: "field" },
         h("span", {}, h("b", { text: name }), "  ", have.has(name) ? "\u2713 set " + have.get(name).slice(0, 10) : "not set"),
         h("div", { class: "row" }, input,
           h("button", { class: "pill solid", type: "button", onclick: async () => { if (!input.value) return; const x = await api("PUT", "/v1/secrets/" + encodeURIComponent(name), { value: input.value }); if (x.error) return alert(x.error.message); input.value = ""; subRebuild(); } }, "Save"),
           have.has(name) ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!confirm("Remove " + name + "?")) return; await api("DELETE", "/v1/secrets/" + encodeURIComponent(name)); subRebuild(); } }, "Remove") : null));
     })] : [];
-    b.append(h("details", { class: "card", open: (wanted.length > 0 && wanted.some(n => !have.has(n))) }, h("summary", { style: "cursor:pointer;list-style:none" }, h("b", { text: p.id }), h("span", { class: "sub", text: " \u00b7 " + p.status + (wanted.length ? " \u00b7 needs " + wanted.length + " token" + (wanted.length > 1 ? "s" : "") : prov ? " \u00b7 sign in needed" : "") }), h("div", { class: "sub", text: p.summary })), connection, tokens, tools));
+    const test = p.id === "home-assistant" ? [(() => {
+      const out = h("div", { class: "sub", role: "status", style: "margin-top:8px" });
+      const btn = h("button", { class: "pill solid", type: "button", onclick: async () => {
+        btn.disabled = true; out.textContent = "Testing\u2026";
+        const x = await api("POST", "/v1/home-assistant/check");
+        btn.disabled = false;
+        out.textContent = x.error ? x.error.message : x.ok ? "\u2713 Connected" + (x.via === "integration" ? " through the integration" : "") + " to " + (x.name || "Home Assistant") + (x.version ? " " + x.version : "") + ", " + x.entities + " devices." : x.message;
+      } }, "Test connection");
+      const shown = h("div", {});
+      const mk = h("button", { class: "pill", type: "button", style: "margin-left:8px", onclick: async () => {
+        const x = await api("POST", "/v1/nodes", { name: "home-assistant" });
+        if (x.error) return alert(x.error.message + " (Settings, Devices, remove the old home-assistant link first.)");
+        shown.replaceChildren(h("p", { class: "sub", text: "In Home Assistant, add the AssistX integration and paste these two. The token is shown once." }),
+          h("div", { class: "secret", text: cfg.base }), h("div", { class: "secret", style: "margin-top:8px", text: x.token }),
+          h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => navigator.clipboard?.writeText(x.token) }, "Copy token"));
+      } }, "Connect with the Home Assistant integration");
+      return h("div", { style: "margin:16px 0" }, btn, mk, out, shown);
+    })()] : [];
+    b.append(h("details", { class: "card", open: (wanted.length > 0 && wanted.some(n => !have.has(n))) }, h("summary", { style: "cursor:pointer;list-style:none" }, h("b", { text: p.id }), h("span", { class: "sub", text: " \u00b7 " + p.status + (wanted.length ? " \u00b7 needs " + wanted.length + " token" + (wanted.length > 1 ? "s" : "") : prov ? " \u00b7 sign in needed" : "") }), h("div", { class: "sub", text: p.summary })), connection, tokens, test, tools));
   }
   b.append(h("p", { class: "sub", text: "auto runs on its own, ask waits for your yes, never blocks the tool." }));
   b.append(h("p", { class: "sub", text: "Tokens and sign-ins are kept on the server and used only by that plugin. The assistant never sees them." }));
@@ -1502,6 +1582,11 @@ async function subPrivacy(b) {
     h("div", { class: "kv" }, h("span", { text: "Picks to review" }), h("span", { text: String(st.picks?.pending ?? 0) })),
     h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: async () => { const r = await api("POST", "/v1/ambient/process"); alert(r.error ? r.error.message : "Started."); } }, "Process waiting text")));
   b.append(h("p", { class: "sub", style: "margin-top:14px", text: "Only text reaches your server. What other people say is never obeyed. Nothing becomes memory unless it matters." }));
+  b.append(h("div", { class: "sect", text: "Your safety" }), h("div", { class: "card" },
+    h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("phone", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "Audio stays on this phone" }), h("div", { class: "sub", text: "Speech is turned into text here. The recording is never sent." }))),
+    h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("shield", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "Your server, your data" }), h("div", { class: "sub", text: "Text and memories go to the server you chose. They are encrypted there." }))),
+    h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("check", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "Risky actions ask first" }), h("div", { class: "sub", text: "Sending, spending, sharing and deleting need your tap. You can read the exact action first." }))),
+    h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("folder", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "You are in charge" }), h("div", { class: "sub", text: "Read, change or delete memories. Delete heard text here. Export or erase your data." })))));
 }
 // Intelligence: which model, and when it may use the cloud. Keys and per-job models fold away; runs and stats are for developers.
 async function subIntelligence(b) {
@@ -1695,13 +1780,11 @@ function mindDraw(box, info, ns, ls) {
   svg.addEventListener("click", () => { if (!moved) clear(); });
   root.onclick = ev => { if (moved) return; ev.stopPropagation(); clear(); fit(320); };
 
-  const minus = '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>';
-  const fitIc = '<svg viewBox="0 0 24 24"><path d="M3 9V5a2 2 0 0 1 2-2h4"/><path d="M15 3h4a2 2 0 0 1 2 2v4"/><path d="M21 15v4a2 2 0 0 1-2 2h-4"/><path d="M9 21H5a2 2 0 0 1-2-2v-4"/></svg>';
-  const btn = (label, html, fn) => { const x = h("button", { type: "button", "aria-label": label, onclick: ev => { ev.stopPropagation(); fn(); } }); x.innerHTML = html; x.onpointerdown = ev => ev.stopPropagation(); return x; };
+  const btn = (label, iconName, fn) => { const x = h("button", { type: "button", "aria-label": label, onclick: ev => { ev.stopPropagation(); fn(); } }); x.append(icon(iconName, 16)); x.onpointerdown = ev => ev.stopPropagation(); return x; };
   wrap.append(h("div", { class: "ctl" },
-    btn("Zoom in", '<svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>', () => goTo(vb.x + vb.w / 2, vb.y + vb.h / 2, Math.max(260, vb.w / 1.4), 240)),
-    btn("Zoom out", minus, () => goTo(vb.x + vb.w / 2, vb.y + vb.h / 2, Math.min(6000, vb.w * 1.4), 240)),
-    btn("Fit all", fitIc, () => { clear(); fit(320); })));
+    btn("Zoom in", "plus", () => goTo(vb.x + vb.w / 2, vb.y + vb.h / 2, Math.max(260, vb.w / 1.4), 240)),
+    btn("Zoom out", "minus", () => goTo(vb.x + vb.w / 2, vb.y + vb.h / 2, Math.min(6000, vb.w * 1.4), 240)),
+    btn("Fit all", "fit", () => { clear(); fit(320); })));
 
   function clear() { wrap.classList.remove("focus"); gn.querySelectorAll(".sel,.lit").forEach(x => x.classList.remove("sel", "lit")); gl.querySelectorAll(".lit").forEach(x => x.classList.remove("lit")); gx.querySelectorAll(".lit").forEach(x => x.classList.remove("lit"));
     info.replaceChildren(h("div", { class: "sub", text: "Tap anything to see what it links to. Tap a branch to fold it." })); }
@@ -1912,8 +1995,11 @@ async function setupItems(light) {
   L.forEach(i => { i.skipped = !i.ok && i.optional && sk.has(i.id); i.done = i.ok || i.skipped; });
   return L;
 }
+let setupLight = { at: 0, items: null };
 async function setupCard() {
-  const L = await setupItems(true), done = L.filter(i => i.done).length;
+  // Home checks every minute; setup itself only needs a fresh look every five minutes.
+  if (!setupLight.items || Date.now() - setupLight.at > 300000) setupLight = { at: Date.now(), items: await setupItems(true) };
+  const L = setupLight.items, done = L.filter(i => i.done).length;
   if (done === L.length) return null;
   return h("div", { class: "card" }, h("div", { class: "cardhead" }, icon("check", 24), h("h3", { class: "grow", text: "Finish setting up" }), h("span", { class: "sub", text: done + " of " + L.length })),
     h("p", { class: "sub", style: "margin:0 0 14px", text: L.filter(i => !i.done && !i.optional).length ? "A few things need a tap so everything works properly." : "Only optional things are left." }),
@@ -1928,15 +2014,15 @@ async function subSetup(b) {
   const row = i => h("div", { class: "item" + (i.done ? " done" : "") }, h("span", { class: "chip" }, icon(i.done ? "check" : "clock", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: i.label }), h("div", { class: "sub", text: i.skipped ? "Skipped" : i.hint })),
     i.done ? null : h("span", { class: "row", style: "gap:10px" },
-      i.optional ? h("button", { class: "pill", type: "button", onclick: () => { const s = setupSkipped(); s.add(i.id); localStorage.setItem("setupSkipped", JSON.stringify([...s])); subRebuild(); } }, "Skip") : null,
-      h("button", { class: "pill solid", type: "button", onclick: async () => { await i.fix(); setTimeout(() => subRebuild(), 600); } }, i.fixText || "Fix")));
+      i.optional ? h("button", { class: "pill", type: "button", onclick: () => { const s = setupSkipped(); s.add(i.id); localStorage.setItem("setupSkipped", JSON.stringify([...s])); setupLight.at = 0; subRebuild(); } }, "Skip") : null,
+      h("button", { class: "pill solid", type: "button", onclick: async () => { await i.fix(); setupLight.at = 0; setTimeout(() => subRebuild(), 600); } }, i.fixText || "Fix")));
   const isPerm = i => PERMS.some(p => p.id === i.id);
   const grp = (name, list) => list.length ? [h("div", { class: "sect", text: name }), h("div", { class: "card list" }, list.map(row))] : [];
   b.append(...grp("Needed", L.filter(i => !i.optional && !isPerm(i))), ...grp("Allow permissions for AssistX to run", L.filter(i => !i.optional && isPerm(i))), ...grp("Optional", L.filter(i => i.optional)));
   b.append(h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
     h("button", { class: "pill", type: "button", onclick: () => openSub("Status", subStatus) }, "Status")));
 }
-window.__setupChanged = () => { if (window.__permsRefresh) window.__permsRefresh(); if (!$("subpage").hidden && $("subTitle").textContent === "Setup steps" && subRebuild) subRebuild(); };
+window.__setupChanged = () => { setupLight.at = 0; if (window.__permsRefresh) window.__permsRefresh(); if (!$("subpage").hidden && $("subTitle").textContent === "Setup steps" && subRebuild) subRebuild(); };
 
 /* ---------- alarms and sounds ---------- */
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -2493,8 +2579,9 @@ async function subInsights(b) {
   b.append(h("div", { class: "sect", text: "Noticed" }));
   if (!ins.length) b.append(h("div", { class: "card" }, h("div", { class: "empty", text: "Nothing needs your attention." })));
   for (const i of ins) {
-    if (i.kind === "approval") b.append(h("div", { class: "card" }, h("b", { text: i.a.question }), h("pre", { class: "pre", style: "white-space:pre-wrap;font-size:12px", text: short(i.a.details?.args ?? i.a.details, 400) }),
-      h("div", { class: "row" }, ["yes", "no"].map(ans => h("button", { class: "pill" + (ans === "yes" ? " solid" : ""), type: "button", onclick: async () => { await api("POST", "/v1/approvals/" + i.a.id, { answer: ans }); subRebuild(); } }, ans === "yes" ? "Allow" : "Deny")))));
+    if (i.kind === "approval") b.append(h("div", { class: "card" },
+      h("div", { class: "sect", style: "margin:0 0 8px", text: "Approval" }),
+      approvalCard(i.a, () => subRebuild())));
     else if (i.kind === "pick") b.append(h("div", { class: "card" }, h("div", { class: "sub", text: "Heard \u00b7 " + i.p.kind + " \u00b7 " + i.p.folder + (i.p.trust === "outside" ? " \u00b7 from other people" : "") }), h("p", { style: "margin:14px 0 10px", text: i.p.text + (i.p.due ? " (" + i.p.due + ")" : "") }),
       h("div", { class: "row" },
         h("button", { class: "pill solid", type: "button", onclick: async () => { await api("POST", "/v1/ambient/picks/" + i.p.id, { action: "keep" }); subRebuild(); } }, "Keep"),
@@ -2641,15 +2728,24 @@ async function loadMem(body) {
 }
 
 /* ---------- ASSISTANT: markdown, messages, process, streaming ---------- */
+// Model text can name a web address, but never makes the app open or load one. Only a complete https URL with
+// a host may be a link; the text stays plain if parsing fails. No http, credentials, or other schemes.
+function httpsUrl(raw) {
+  try {
+    const u = new URL(String(raw));
+    if (u.protocol !== "https:" || !u.hostname || u.username || u.password || /[\u0000-\u0020\\]/.test(raw)) return null;
+    return u.href;
+  } catch (e) { return null; }
+}
 function inline(parent, text) {
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\(https?:\/\/[^)\s]+\))|(\*[^*\n]+\*)/g;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\(https:\/\/[^)\s]+\))|(\*[^*\n]+\*)/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > last) parent.append(text.slice(last, m.index));
     const t = m[0];
     if (m[1]) parent.append(h("code", { text: t.slice(1, -1) }));
     else if (m[2]) parent.append(h("strong", { text: t.slice(2, -2) }));
-    else if (m[3]) { const [, label, url] = t.match(/\[([^\]]+)\]\(([^)]+)\)/); parent.append(h("a", { text: label, href: url, target: "_blank", rel: "noopener noreferrer" })); }
+    else if (m[3]) { const [, label, url] = t.match(/\[([^\]]+)\]\(([^)]+)\)/); const safe = httpsUrl(url); if (safe) parent.append(h("a", { text: label, href: safe, target: "_blank", rel: "noopener noreferrer" })); else parent.append(document.createTextNode(t)); }
     else parent.append(h("em", { text: t.slice(1, -1) }));
     last = m.index + t.length;
   }
@@ -2725,43 +2821,55 @@ async function showActions(id, tb) {
 }
 function card(a) {
   if (document.getElementById(a.id)) return;
+  const oldFocus = document.activeElement;
+  const d = approvalCard(a);
+  d.tabIndex = -1;
+  $("cards").append(d);
+  d.focus();
+  // Focus returns to where the person was when this card goes away.
+  new MutationObserver((_, o) => { if (!d.isConnected) { o.disconnect(); if (oldFocus && oldFocus.isConnected) oldFocus.focus(); } }).observe($("cards"), { childList: true });
+}
+// One approval card, used in Chat and in Needs you. Details come from the core's real call; the model's
+// reason is labelled. Deny is the main action, Allow is one tap.
+function approvalCard(a, onDone) {
   const danger = a.details && a.details.warning === "unrestricted";
+  const done = () => { const el = document.getElementById(a.id); if (el) el.remove(); if (onDone) onDone(); };
+  const reason = a.reason && a.reason.text ? h("div", { class: "sub aprwhy", text: "Assistant says: " + a.reason.text }) : null;
   if (danger) {
-    // Full command access: show the exact command big, warn in red, and make Allow take a second, deliberate tap.
     hap("heavy");
     let armed = false;
-    const allow = h("button", { class: "pill bad", type: "button", text: "Allow this command\u2026" });
+    const allow = h("button", { class: "pill bad", type: "button", text: "Allow this command…" });
     allow.onclick = async () => {
-      if (!armed) { armed = true; allow.textContent = "Tap again to run it"; setTimeout(() => { armed = false; allow.textContent = "Allow this command\u2026"; }, 4000); return; }
-      await api("POST", "/v1/approvals/" + a.id, { answer: "yes" }); d.remove();
+      if (!armed) { armed = true; allow.textContent = "Tap again to run it"; setTimeout(() => { armed = false; allow.textContent = "Allow this command…"; }, 4000); return; }
+      await api("POST", "/v1/approvals/" + a.id, { answer: "yes" }); done();
     };
-    const d = h("div", { class: "apr danger", id: a.id, role: "alertdialog", "aria-label": "Dangerous command" },
-      h("strong", { class: "warnhead", text: "\u26a0 Full command access" }),
+    return h("div", { class: "apr danger", id: a.id, role: "alertdialog", "aria-label": "Dangerous command" },
+      h("strong", { class: "warnhead", text: "⚠ Full command access" }),
       h("div", { class: "sub", text: "The assistant wants to run this exact command on your server:" }),
       h("pre", { class: "cmd", text: a.details.command || "" }),
       h("div", { class: "sub", text: "It runs as you, in your work folder. It can change or delete any file there, and it cannot be undone. Say yes only if you understand every part. If a page, mail or file suggested it, deny." }),
-      a.reason ? h("em", { text: "Assistant says: " + a.reason.text }) : null,
+      reason,
       h("div", { class: "row", style: "margin-top:12px" },
-        h("button", { class: "pill solid", type: "button", text: "Deny", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "no" }); d.remove(); } }), allow));
-    $("cards").append(d);
-    return;
+        h("button", { class: "pill solid", type: "button", text: "Deny", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "no" }); done(); } }), allow));
   }
   if (a.kind === "question") {
-    // The assistant asks you something: pick an option or type your own answer.
-    const reply = async t => { t = (t || "").trim(); if (!t) return; await api("POST", "/v1/approvals/" + a.id, { answer: "reply", text: t }); d.remove(); };
+    const reply = async t => { t = (t || "").trim(); if (!t) return; await api("POST", "/v1/approvals/" + a.id, { answer: "reply", text: t }); done(); };
     const box = h("input", { type: "text", placeholder: "Your answer", "aria-label": "Your answer", maxlength: "1000" });
     box.onkeydown = e => { if (e.key === "Enter") reply(box.value); };
-    const d = h("div", { class: "apr", id: a.id, role: "group", "aria-label": "Question from the assistant" }, h("strong", { text: a.question }),
-      h("div", { class: "row", style: "margin-top:12px" }, ((a.details && a.details.options) || []).map(o => h("button", { class: "pill", type: "button", text: o, onclick: () => reply(o) }))),
+    const d = h("div", { class: "apr", id: a.id, role: "group", "aria-label": "Question from the assistant" }, h("strong", { text: a.question }));
+    d.append(h("div", { class: "row", style: "margin-top:12px" }, ((a.details && a.details.options) || []).map(o => h("button", { class: "pill", type: "button", text: o, onclick: () => reply(o) }))),
       h("div", { class: "row", style: "margin-top:12px" }, box, h("button", { class: "pill solid", type: "button", text: "Send", onclick: () => reply(box.value) }),
-        h("button", { class: "pill", type: "button", text: "Skip", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "no" }); d.remove(); } })));
-    $("cards").append(d);
-    return;
+        h("button", { class: "pill", type: "button", text: "Skip", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "no" }); done(); } })));
+    return d;
   }
-  const d = h("div", { class: "apr", id: a.id }, h("strong", { text: a.question + " (risk: " + a.risk + ")" }), h("pre", { text: JSON.stringify(a.details.args ?? a.details, null, 2) }),
-    a.reason ? h("em", { text: "Assistant says: " + a.reason.text }) : null,
-    h("div", { class: "row", style: "margin-top:12px" }, ["yes", "no"].map(ans => h("button", { class: "pill" + (ans === "yes" ? " solid" : ""), type: "button", text: ans === "yes" ? "Allow" : "Deny", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: ans }); d.remove(); } }))));
-  $("cards").append(d);
+  return h("div", { class: "apr", id: a.id, role: "alertdialog", "aria-label": "Permission needed" },
+    h("strong", { text: a.question }),
+    h("div", { class: "sub", style: "margin-top:4px", text: "Risk: " + (a.risk === "high" ? "high. Check every part." : a.risk === "medium" ? "it changes something." : "read or low impact.") }),
+    h("pre", { text: JSON.stringify(a.details?.args ?? a.details ?? {}, null, 2) }),
+    reason,
+    h("div", { class: "row", style: "margin-top:12px" },
+      h("button", { class: "pill solid", type: "button", text: "Deny", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "no" }); done(); } }),
+      h("button", { class: "pill", type: "button", text: "Allow once", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "yes" }); done(); } })));
 }
 function handle(ev) {
   const id = ev.turn_id || ev.data?.turn_id, d = ev.data || {};
@@ -2815,7 +2923,13 @@ async function listen(my) {
   }
 }
 const niceTitle = t => { t = t.replace(/\s+/g, " ").trim(); return t.length > 40 ? t.slice(0, 40) + "\u2026" : t; };
-function setTitle(id, text) { if (titles[id]) return; titles[id] = niceTitle(text); localStorage.setItem("titles", JSON.stringify(titles)); }
+function setTitle(id, text) {
+  if (titles[id]) return;
+  titles[id] = niceTitle(text);
+  // Keep chat names the same on every device. The server stores a short, clean title.
+  if (cfg.tok) api("PATCH", "/v1/threads/" + encodeURIComponent(id), { title: titles[id] }).catch(() => {});
+  try { localStorage.setItem("titles", JSON.stringify(titles)); } catch (e) {}
+}
 // Follow next_cursor until the end (the server pages oldest first, 200 at a time).
 async function allPages(path, maxPages) {
   const items = []; let cursor = null;
@@ -2890,7 +3004,7 @@ async function subHistory(b) {
   // All pages, newest first; deleted (archived) chats and the assistant's own scheduled threads are left out.
   const list = (await allPages("/v1/threads", 50).catch(() => [])).filter(t => !t.archived && (t.kind || "user") === "user");
   b.append(h("div", { class: "card" }, list.length ? list.slice().reverse().map(t => h("div", { class: "item" },
-    h("button", { class: "grow", type: "button", style: "background:none;border:0;text-align:left;padding:0", onclick: () => { closeSub(); openThread(t.id); } }, h("div", { class: "t", text: titles[t.id] || (t.title === "chat" ? "Chat" : t.title) || "Chat" }), h("div", { class: "sub", text: (t.created || "").replace("T", " ").slice(0, 16) })),
+    h("button", { class: "grow", type: "button", style: "background:none;border:0;text-align:left;padding:0", onclick: () => { closeSub(); openThread(t.id); } }, h("div", { class: "t", text: titles[t.id] || (t.title && t.title !== "chat" ? t.title : "Chat") }), h("div", { class: "sub", text: (t.created || "").replace("T", " ").slice(0, 16) })),
     h("button", { class: "pill bad", type: "button", "aria-label": "Delete chat", onclick: async () => { if (!confirm("Delete this chat from the list?")) return; await api("DELETE", "/v1/threads/" + t.id); if (t.id === thread) { thread = null; stream++; localStorage.removeItem("thread"); $("log").textContent = ""; setChatState(); } subRebuild(); } }, "Delete"))) : h("div", { class: "empty", text: "No chats yet." })));
 }
 $("hist").onclick = () => openSub("Chats", subHistory);
@@ -3039,7 +3153,12 @@ let cxLeave = 0;
 function leaveConnect() {
   const c = $("connect"), v = $("views"); if (c.hidden) return;
   c.classList.add("cx-leave"); v.classList.remove("app-enter"); void v.offsetWidth; v.classList.add("app-enter");
-  clearTimeout(cxLeave); cxLeave = setTimeout(() => { c.hidden = true; c.classList.remove("cx-leave"); }, 480);
+  // A new account gets the permissions steps first. Everyone gets the tour offer once, after leaving the
+  // connect screens. Sign-in and account recovery never force the first-run flow.
+  clearTimeout(cxLeave); cxLeave = setTimeout(() => {
+    c.hidden = true; c.classList.remove("cx-leave");
+    if (cfg.tok && !localStorage.getItem("tourAsked")) setTimeout(tourWelcome, 700);
+  }, 480);
 }
 // The first thing a new phone sees: the logo draws itself, "Welcome to AssistX", then it fades into the connect screen.
 function splash(next) {
@@ -3083,11 +3202,20 @@ async function hello(base) {
 // Plain http only inside a private network (home Wi-Fi, Tailscale, this phone). Anywhere else it would show the
 // passphrase and tokens to the network, so only https is allowed there (security review #6).
 function privateHost(base) {
-  let h; try { h = new URL(base).hostname.replace(/^\[|\]$/g, "").toLowerCase(); } catch (e) { return false; }
+  let u; try { u = new URL(base); } catch (e) { return false; }
+  if (u.username || u.password) return false;
+  const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (h === "localhost" || h.endsWith(".local") || h.endsWith(".ts.net") || !h.includes(".") && !h.includes(":")) return true;
-  const m = h.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
-  if (m) { const a = +m[1], b = +m[2]; return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127); }
-  return h === "::1" || /^f[cd]/.test(h) || h.startsWith("fe80");
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (m) {
+    const p = m.slice(1).map(Number);
+    if (p.some(n => n > 255)) return false;
+    const a = p[0], b = p[1];
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254);
+  }
+  if (h === "::1" || h === "::") return true;
+  if (h.includes(":")) { const first = h.split(":")[0]; return /^f[cd]/.test(first) || first === "fe80" || first === "fe8" || /^fe[89ab]/.test(first); }
+  return false;
 }
 async function useServer(base, err, el) {
   err.textContent = "";
@@ -3098,7 +3226,7 @@ async function useServer(base, err, el) {
 }
 // Step 1: which server. Type an address, or pick one found on the phone's Wi-Fi.
 function showConnect(msg) {
-  srvTok = "";
+  srvTok = ""; welcomed = false;
   const def = /127\.0\.0\.1:8787$/.test(cfg.base) ? "" : cfg.base.replace(/^http:\/\//, "");
   const addr = h("input", { type: "url", placeholder: "Domain or address, e.g. 192.168.1.20", value: def, autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "done", inputmode: "url" });
   const err = errLine(); err.textContent = msg || "";
@@ -3145,12 +3273,13 @@ function showSac(msg) {
 function tabs(cur) {
   return h("div", { class: "seg", role: "group", style: "margin:0 0 14px" }, [["in", "Sign in"], ["new", "Create account"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(cur === k), text: t, onclick: () => showAccount(k) })));
 }
+// Set when a new account is made. The tour waits until the app is ready; signing in does not force it.
 async function finishLogin(x, user) {
   if (!x.ok) return why(x);
   try { if (x.data.device && NA && NA.saveDevice) NA.saveDevice(JSON.stringify(x.data.device)); } catch (e) { /* not in the app */ }
   cfg.tok = x.data.token; srvTok = ""; localStorage.setItem("lastUser", user); sessionStorage.setItem("base", cfg.base); sessionStorage.setItem("tok", cfg.tok);
   if (!(await connect())) return "Could not open your account.";
-  await welcome(user);
+  await signedInWelcome(user);
   return "";
 }
 // Step 3: sign in or create an account. Bottom left: how to get an account; bottom right: switch home server.
@@ -3189,7 +3318,7 @@ function showHowTo() {
     h("button", { class: "pill", type: "button", text: "Back", onclick: () => showAccount("in") })], [h("span", {}), switchServer()], 3);
 }
 // After signing in: a short "you're in" check, then (once, in the app) the permissions screen.
-function welcome(user) {
+function signedInWelcome(user) {
   const c = $("connect");
   const tick = h("div", { class: "cx-done", "aria-hidden": "true" });
   tick.innerHTML = '<svg viewBox="0 0 52 52" width="72" height="72"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l7 7 15-15" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -3273,9 +3402,105 @@ async function connect() {
 }
 
 window.__lost = st => showConnect(st === 423 ? "The server restarted, so your account is locked. Sign in again to unlock it." : "Please sign in again.");
+/* ---------- tour and what's new ---------- */
+// To teach a new feature, add one step here. Each step opens a tab, lights up one thing and says what it is for.
+const rowOf = name => () => [...document.querySelectorAll("#setBody .setrow")].find(x => x.textContent.includes(name));
+const TOUR = [
+  { view: "home", at: "#tabs", t: "Getting around", d: "Four tabs sit along the bottom: Home, Plan, Assistant and Settings. Tap one to switch. Home shows what matters today." },
+  { view: "chat", at: "#composer", t: "Talk to the assistant", d: "Type here or tap the mic. Ask a question, or say something to remember, like \u201cRemind me at 5 to call Mia\u201d. The clock icon at the top opens your past chats." },
+  { view: "settings", at: rowOf("Memory"), t: "Look at memories", d: "Open Settings, then Memory. You see the facts the assistant keeps about you. You can read, fix or delete any of them." },
+  { view: "settings", at: "#srch", t: "Change settings", d: "Settings are grouped by topic. Not sure where something is? Tap the search icon and type a word." },
+  { view: "plan", at: "#planSeg", t: "Set plans", d: "Plan holds your Calendar, Alarms and Lists. Tap the plus at the top to add an event or alarm. You can also just ask the assistant." },
+  { view: "settings", at: rowOf("Automation"), t: "Set automations", d: "Open Settings, then Automation. It lists reminders and what the assistant did on its own. To make a new one, tell the assistant what you want, like \u201cTell me when I get home\u201d." },
+];
+let tourEl = null;
+function tourEnd(done) {
+  if (tourEl) { if (tourEl._cleanup) tourEl._cleanup(); tourEl.remove(); tourEl = null; }
+  if (done) localStorage.setItem("tourDone", "1");
+}
+function tourShell(plain) {
+  tourEnd();
+  const root = tourEl = h("div", { id: "tour", class: plain ? "plain" : "", role: "dialog", "aria-modal": "true" });
+  $("app").append(tourEl);
+  const trap = e => {
+    if (e.key === "Escape") { tourEnd(true); return; }
+    if (e.key !== "Tab" || !tourEl) return;
+    const can = [...tourEl.querySelectorAll("button:not([disabled]),[href],input,select,textarea,[tabindex]:not([tabindex='-1'])")].filter(x => x.offsetParent !== null);
+    if (!can.length) return;
+    const first = can[0], last = can[can.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  root.addEventListener("keydown", trap);
+  root._cleanup = () => root.removeEventListener("keydown", trap);
+  return root;
+}
+const tourBtn = (text, fn, solid) => h("button", { class: "pill" + (solid ? " solid" : ""), type: "button", onclick: fn, text });
+async function tourStep(i) {
+  const s = TOUR[i]; if (!s) return tourEnd(true);
+  if (view !== s.view || !$("subpage").hidden) show(s.view);
+  const root = tourShell(false); root.setAttribute("aria-label", s.t);
+  let el = null;
+  for (let n = 0; n < 15 && !el; n++) {
+    const c = typeof s.at === "function" ? s.at() : document.querySelector(s.at);
+    if (c && c.getBoundingClientRect().width > 0) el = c; else await new Promise(z => setTimeout(z, 100));
+    if (tourEl !== root) return;
+  }
+  if (el) { try { el.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" }); } catch (e) {} await new Promise(z => setTimeout(z, calm() ? 0 : 60)); if (tourEl !== root) return; }
+  const r = el ? el.getBoundingClientRect() : null, last = i === TOUR.length - 1;
+  const card = h("div", { class: "tcard" },
+    h("div", { class: "tn", text: (i + 1) + " of " + TOUR.length }), h("h3", { text: s.t }), h("p", { text: s.d }),
+    h("div", { class: "trow" }, last ? null : h("button", { class: "link", type: "button", onclick: () => tourEnd(true), text: "Skip" }), h("span", { class: "grow" }),
+      i ? tourBtn("Back", () => tourStep(i - 1)) : null, tourBtn(last ? "Done" : "Next", () => last ? tourEnd(true) : tourStep(i + 1), true)));
+  if (r) {
+    root.append(h("div", { class: "tspot" }));
+    const spot = root.querySelector(".tspot");
+    spot.style.left = (r.left - 6) + "px"; spot.style.top = (r.top - 6) + "px";
+    spot.style.width = (r.width + 12) + "px"; spot.style.height = (r.height + 12) + "px";
+    card.style[r.top > innerHeight / 2 ? "top" : "bottom"] = r.top > innerHeight / 2 ? "calc(var(--sat,0px) + 16px)" : "calc(16px + var(--sab,0px))";
+  } else { root.classList.add("plain"); card.style.top = "30%"; }
+  root.append(card); const nb = card.querySelector(".pill.solid"); if (nb) nb.focus();
+}
+const startTour = () => tourStep(0);
+function askTour() {
+  localStorage.setItem("tourAsked", "1");
+  const root = tourShell(true), no = () => tourEnd(true);
+  root.setAttribute("aria-label", "Take a tour?");
+  root.append(h("div", { class: "tcard", style: "top:30%" }, h("h3", { text: "Want a quick tour?" }),
+    h("p", { text: "It shows you how to get around, see memories, change settings, chat, set plans and set automations. It takes about a minute. You can run it again later in Developer settings." }),
+    h("div", { class: "trow" }, tourBtn("Not now", no), tourBtn("Show me", startTour, true))));
+}
+function showNews(items) {
+  const root = tourShell(true), ok = () => tourEnd();
+  root.setAttribute("aria-label", "What's new");
+  root.append(h("div", { class: "tcard", style: "top:15%" }, h("h3", { text: "What's new" }),
+    h("div", { class: "tlog" }, ...items.map(x => h("div", {}, h("b", { text: x.versionName || "" }), h("div", { text: x.notes || "" })))),
+    h("div", { class: "trow" }, tourBtn("Got it", ok, true))));
+}
+// The changes since the version you last opened. Empty when there is nothing to show.
+async function newsSince(seen, code) {
+  try {
+    const r = await fetch(cfg.base + "/v1/app/version", { headers: hdr() }); if (!r.ok) return [];
+    const v = await r.json();
+    return (v.history || []).filter(x => x.versionCode > seen && x.versionCode <= code && x.notes);
+  } catch (e) { return []; }
+}
+let welcomed = false;
+async function tourWelcome() {
+  if (welcomed) return; welcomed = true;
+  for (let n = 0; n < 120 && !$("connect").hidden; n++) await new Promise(z => setTimeout(z, 500)); // wait out sign-in and permissions
+  if (!$("connect").hidden || tourEl) return;
+  const u = upd(), code = (u && u.installed && u.installed.code) || 0;
+  if (code) {
+    const seen = +localStorage.getItem("seenCode") || 0; localStorage.setItem("seenCode", String(code));
+    if (seen && seen < code) { const items = await newsSince(seen, code); if (items.length) return showNews(items); }
+  }
+  if (!localStorage.getItem("tourAsked")) askTour();
+}
 /* ---------- start ---------- */
 (function init() {
   applyTheme(); applyOpts();
+  if (cfg.tok && !localStorage.getItem("tourAsked")) localStorage.setItem("tourAsked", "1"); // already signed in before the tour existed: do not ask
   updateSend(); $("bell").append(icon("bell", 24));
   { const sv = localStorage.getItem("startView"); show(ORDER.includes(sv) ? sv : "home"); }
   if (cfg.tok) connect().then(ok => { if (ok) { oauthCheck(); restoreThread().catch(() => {}); } }); else splash(() => showConnect());

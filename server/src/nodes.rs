@@ -107,8 +107,17 @@ impl Hub {
     }
 }
 
-/// Every computer with a node token, and whether it is online now.
+/// The node name the Home Assistant integration connects as. It is not a computer: the `computers`
+/// plugin never lists it or sends it file work, and only `home-assistant` talks to it.
+pub const HA_NODE: &str = "home-assistant";
+
+/// Every computer with a node token, and whether it is online now (the Home Assistant link is not one).
 pub fn list(app: &App) -> Vec<Value> {
+    list_all(app).into_iter().filter(|n| !n["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(HA_NODE))).collect()
+}
+
+/// Every node token, the Home Assistant link included.
+pub fn list_all(app: &App) -> Vec<Value> {
     let rows: Vec<(String, String, Option<String>)> = {
         let c = app.db.lock();
         let mut st = c.prepare("SELECT id, label, created FROM tokens WHERE scope = 'node' AND revoked = 0 ORDER BY created").expect("prepare");
@@ -160,6 +169,26 @@ pub async fn call(app: &App, tool: &str, args: &Value) -> Result<Value, String> 
         Err(_) => {
             app.nodes.drop_job(&node, &id);
             Err(format!("{} did not answer in {ANSWER_SECS} seconds", d["name"].as_str().unwrap_or("The computer")))
+        }
+    }
+}
+
+/// The Home Assistant integration's node, when it has polled in the last 75 s.
+pub fn ha_online(app: &App) -> bool {
+    list_all(app).iter().any(|n| n["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(HA_NODE)) && n["online"] == true)
+}
+
+/// Run one tool on the Home Assistant integration and wait for its answer.
+pub async fn call_ha(app: &App, tool: &str, args: &Value) -> Result<Value, String> {
+    let node = list_all(app).into_iter().find(|n| n["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(HA_NODE)) && n["online"] == true)
+        .and_then(|n| n["id"].as_str().map(str::to_string)).ok_or("The Home Assistant integration is not connected.")?;
+    let (id, rx) = app.nodes.enqueue(&node, tool, args.clone());
+    match tokio::time::timeout(Duration::from_secs(ANSWER_SECS), rx).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err("Home Assistant dropped the job".into()),
+        Err(_) => {
+            app.nodes.drop_job(&node, &id);
+            Err(format!("Home Assistant did not answer in {ANSWER_SECS} seconds"))
         }
     }
 }

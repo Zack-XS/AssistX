@@ -53,6 +53,7 @@ pub mod sounds;
 pub mod spotify;
 pub mod google_health;
 pub mod hevy;
+pub mod home_assistant;
 pub mod email;
 pub mod schema;
 pub mod status;

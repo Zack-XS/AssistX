@@ -22,8 +22,26 @@ pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Seconds the test clock is ahead of (or behind) the real one. Zero unless test mode moved it.
+static CLOCK_SHIFT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// The one clock for the whole server. Test mode (`AGENT_TEST_MODE=1`, `src/testkit.rs`) can shift it.
 pub fn unix_now() -> i64 {
+    real_now() + CLOCK_SHIFT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The real wall clock, never shifted.
+pub fn real_now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+pub fn clock_shift() -> i64 {
+    CLOCK_SHIFT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Only `testkit` calls this, and only in test mode.
+pub fn set_clock_shift(secs: i64) {
+    CLOCK_SHIFT.store(secs, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// RFC 3339 UTC, second precision.

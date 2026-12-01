@@ -28,3 +28,4 @@ later: dreaming sorts notes into memory
 | [Dreaming](dreaming.md) | Sorting notes into memory |
 | [Scheduled checks](scheduled-checks.md) | Work it starts on its own |
 | [Approvals](approvals.md) | Cards, risk, autonomy, voice answers |
+| [Memory test system](memory-test.md) | A prompt and toolkit for agents: test accounts, fake time, chats, dreaming, forget |

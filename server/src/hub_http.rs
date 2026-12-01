@@ -41,6 +41,8 @@ pub fn router(hub: H) -> Router {
         .route("/v1/server/log", get(admin_log))
         .route("/v1/server/unlock", post(unlock_device))
         .route("/v1/server/unlock/forget", post(forget_device))
+        .route("/v1/server/test/clock", get(test_clock).post(test_clock))
+        .route("/v1/server/test/account", post(test_account).delete(test_account_drop))
         .route("/v1/server/admin/status", get(admin_status))
         .route("/v1/server/admin/setup", post(admin_setup))
         .route("/v1/server/admin/login", post(admin_login))
@@ -233,6 +235,17 @@ where
         },
         origin,
     )
+}
+
+/// Test mode only (`src/testkit.rs`): the server token is enough, no admin session. Each answers 400 when test mode is off.
+async fn test_clock(State(h): State<H>, req: Request) -> Response {
+    serve(h, req, |_, b| crate::testkit::clock(&b).map_err(invalid)).await
+}
+async fn test_account(State(h): State<H>, req: Request) -> Response {
+    serve(h, req, |h, b| crate::testkit::account(&h, &b).map_err(invalid)).await
+}
+async fn test_account_drop(State(h): State<H>, req: Request) -> Response {
+    serve(h, req, |h, b| crate::testkit::drop_account(&h, &b).map_err(invalid)).await
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {

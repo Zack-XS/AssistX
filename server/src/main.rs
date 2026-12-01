@@ -13,6 +13,7 @@ fn main() {
         Some("tool-run") if args.len() == 4 => std::process::exit(agent_core::plugins::tool_run_main(&args[2], &args[3])),
         Some("token") => std::process::exit(token_cli(&args[2..])),
         Some("eval") => std::process::exit(agent_core::eval::cli(&args[2..])),
+        Some("memtest") => std::process::exit(agent_core::memtest::cli(&args[2..])),
         Some("admin-password") => {
             // Two lines on stdin: the admin username, then the password. Not in a command line or the shell history.
             let mut user = String::new();

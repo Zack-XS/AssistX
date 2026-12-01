@@ -1,0 +1,16 @@
+{
+  "name": "chat saves a fact, dreaming tidies it, leaving a place, account leaves",
+  "about": "Needs a real model (not the mock). Tells the assistant a fact, asks for it back after a new chat, dreams, crosses a place, then deletes the account.",
+  "steps": [
+    { "do": "account", "name": "c" },
+    { "do": "say", "as": "c", "thread": "one", "text": "Remember that my sister Nora is allergic to peanuts.", "approve": true },
+    { "do": "memory", "note": "the fact was saved", "as": "c", "q": "peanuts", "min": 1, "expect": { "has": ["nora"] } },
+    { "do": "say", "as": "c", "thread": "two", "text": "What is my sister allergic to?", "expect_reply": { "has": ["peanut"] } },
+    { "do": "clock", "advance": "1d" },
+    { "do": "dream", "as": "c" },
+    { "do": "memory", "note": "still there after dreaming", "as": "c", "q": "peanuts", "min": 1 },
+    { "do": "place", "as": "c", "place": "Home", "what": "leave" },
+    { "do": "clock", "reset": true },
+    { "do": "drop_account", "name": "c" }
+  ]
+}

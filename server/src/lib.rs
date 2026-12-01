@@ -56,6 +56,8 @@ pub mod hevy;
 pub mod email;
 pub mod schema;
 pub mod status;
+pub mod testkit;
+pub mod memtest;
 pub mod store;
 pub mod summary;
 pub mod travel;

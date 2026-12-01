@@ -1,0 +1,19 @@
+{
+  "name": "store, find, forget, erase",
+  "about": "Needs no model. Adds facts directly, searches them, checks account separation, forgets one, erases one.",
+  "steps": [
+    { "do": "account", "name": "a" },
+    { "do": "account", "name": "b" },
+    { "do": "memory_add", "as": "a", "title": "Mia likes oolong tea", "summary": "Mia (a friend) drinks oolong tea every morning.", "folder": "People/mia", "save": { "tea_id": "/id" } },
+    { "do": "memory_add", "as": "a", "title": "Dentist visit", "summary": "Dentist on the 14th at 3pm.", "folder": "Things" },
+    { "do": "memory", "note": "a finds the tea fact", "as": "a", "q": "oolong", "min": 1, "expect": { "has": ["oolong"] } },
+    { "do": "memory", "note": "b cannot see a's memory", "as": "b", "q": "oolong", "count": 0 },
+    { "do": "http", "note": "forget the tea fact", "as": "a", "method": "POST", "path": "/v1/memory/${tea_id}/forget", "body": {} },
+    { "do": "memory", "note": "the tea fact is gone from search", "as": "a", "q": "oolong", "expect": { "lacks": ["oolong"] } },
+    { "do": "memory", "as": "a", "q": "dentist", "min": 1, "save": { "dentist_id": "/items/0/id" } },
+    { "do": "http", "note": "erase the dentist entry", "as": "a", "method": "DELETE", "path": "/v1/memory/${dentist_id}" },
+    { "do": "memory", "note": "nothing left to find", "as": "a", "q": "dentist", "count": 0 },
+    { "do": "drop_account", "name": "a" },
+    { "do": "drop_account", "name": "b" }
+  ]
+}

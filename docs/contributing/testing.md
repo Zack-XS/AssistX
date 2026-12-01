@@ -11,6 +11,7 @@ order: 4
 - `cargo test -j1 -- --test-threads=2` runs unit and golden tests. `tests/golden.rs` holds golden conversations, injection and auth tests; `tests/accounts.rs` the account tests; `tests/lists.rs` the lists tests.
 - `cargo test -j1 -p agent-node` tests the computer program.
 - Every change ships with a test.
+- Memory scenarios: `agent-core memtest server/evals/memory` against a throwaway test-mode server. How: [Memory test system](../agents/memory-test.md).
 
 ## Model tests and smoke test
 

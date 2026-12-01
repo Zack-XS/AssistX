@@ -100,7 +100,9 @@ POST   /v1/actions/{id}/undo                undo an action          (owner)
 ### Memory
 
 ```
-GET    /v1/memory?q=...                     search memory
+GET    /v1/memory?q=...&folder=&direct=&person=&kind=&source=&status=&since=&until=&min_confidence=&sort=&limit=&offset=
+                                            search and browse memory with labels (items, labels, total, next_offset)
+GET    /v1/memory/overview                  table of contents: counts by folder, kind, source, status; people; newest
 GET    /v1/memory/{id}                      one entry, with sources
 GET    /v1/memory/{id}/history              version history
 POST   /v1/memory                           add an entry by hand
@@ -237,6 +239,7 @@ These are in `server/src/api.rs` today.
 
 | Route | What it does |
 |---|---|
+| `GET /v1/memory/overview` | Counts by folder, kind, source and status, the people kept, the newest entries ([Memory queries](memory-queries.md)). |
 | `GET /v1/memory/graph` | People, places and things with their links, for the Mind map. |
 | `POST /v1/memory/clear` | Clear all memory (owner). |
 | `POST /v1/jobs/{id}/pause`, `/resume` | Pause or resume a job. |
@@ -303,7 +306,7 @@ The short list kept for contributors. It also covers routes from later docs.
 
 Threads, turns, events: `POST,GET /v1/threads` · `GET,PATCH,DELETE /v1/threads/{id}` (`{model}`: this chat's own model, [Models](models.md)) · `GET,POST /v1/threads/{id}/messages` · `POST /v1/threads/{id}/cancel` · `GET /v1/threads/{id}/events` · `GET /v1/events` · `GET /v1/turns/{id}`
 Approvals, actions: `GET /v1/approvals` · `GET,POST /v1/approvals/{id}` · `GET /v1/actions` · `GET /v1/actions/{id}` · `POST /v1/actions/{id}/undo`
-Memory: `GET,POST /v1/memory` · `GET,PATCH,DELETE /v1/memory/{id}` · `GET /v1/memory/{id}/history` · `POST /v1/memory/{id}/forget` · `GET /v1/memory/core` · `GET /v1/memory/index`
+Memory: `GET,POST /v1/memory` (GET takes the filters in [Memory queries](memory-queries.md)) · `GET /v1/memory/overview` · `GET,PATCH,DELETE /v1/memory/{id}` · `GET /v1/memory/{id}/history` · `POST /v1/memory/{id}/forget` · `GET /v1/memory/core` · `GET /v1/memory/index`
 Dreaming: `POST /v1/dreaming/run` · `GET /v1/dreaming/runs` · `GET /v1/dreaming/runs/{id}`
 Plugins: `GET /v1/plugins` · `GET,DELETE /v1/plugins/{id}` · `GET /v1/plugins/{id}/versions` · `GET /v1/plugins/{id}/diff` · `POST /v1/plugins/install` · `POST /v1/plugins/{id}/approve|reject|disable|rollback`
 Jobs, secrets, triggers: `GET,POST /v1/jobs` · `GET,PATCH,DELETE /v1/jobs/{id}` · `GET /v1/secrets` · `PUT,DELETE /v1/secrets/{name}` · `POST /v1/triggers/{source}`

@@ -107,7 +107,7 @@ POST /v1/location/transitions  {place, what: "arrive"|"leave", ts?}             
   - the first calendar event still to come today;
   - "Remember to bring": the texts of leave reminders waiting on Home plus the open items of a list called "Bring" (read softly from the `lists` tables).
 
-  At most once per 30 minutes, never between 23:00 and 05:00 local. The leave reminders still fire as their own notices.
+  At most once per 30 minutes, never between 23:00 and 05:00 local. The leave reminders waiting on Home (only those whose days and hours match now) are listed in this one notice and are not sent again on their own.
 - **Gym visits.** Every 2 minutes the timer looks at visits that ended 15 minutes to 3 hours ago, lasted 25 minutes or more, at a place whose name or OpenStreetMap kind looks like a gym (`fitness_centre`, "gym", "fitness", "crossfit", ...).
 
   Only when `HEVY_API_KEY` is saved: the core reads the latest Hevy workouts; if none touches the visit (15 minutes of slack each side), it opens a chat "Log workout" with the assistant's message (times, minutes, that day's Health Connect `exercise_min` if any, an example reply) and sends a notice "Log your workout?" that opens it.

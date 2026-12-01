@@ -68,10 +68,10 @@ pub fn kickoff(app: &App, run_id: &str) -> String {
     let notes = memory::pending_notes(&app.db, 1000).len();
     let after = last_run_mark(app);
     let new_msgs: i64 = app.db.lock().query_row("SELECT COUNT(*) FROM messages WHERE n > ?1 AND thread_id NOT LIKE 'system:%'", [after], |r| r.get(0)).unwrap_or(0);
-    let entries = memory::all_current(&app.db).len();
+    let entries = memory::count_current(&app.db);
     let heard = crate::ambient::waiting(&app.db);
     let heard_part = if heard > 0 { format!(" Phone capture: {heard} chunks of overheard text are waiting (dream_ambient_read).") } else { String::new() };
-    let flat: Vec<String> = memory::all_current(&app.db).into_iter().filter(|e| e.topic_path == "People").map(|e| e.title).take(15).collect();
+    let flat: Vec<String> = memory::entries_in_folder(&app.db, "People").into_iter().map(|e| e.title).take(15).collect();
     let flat_part = if flat.is_empty() { String::new() } else {
         format!(" These People entries are not in a person folder yet: {}. For each real person call dream_remember (one call per person; a group entry becomes one call per member, then dream_mark the old entry outdated).", flat.join("; "))
     };
@@ -302,6 +302,7 @@ pub fn tool(app: &Arc<App>, run_id: &str, dry: bool, thread: &str, turn: &str, n
                     Ok(json!({ "skipped": id, "why": "the user or a live turn changed it after this run started; their version wins. Try next run." }))
                 }
                 Err(memory::UpdateError::NotFound) => Err("no such entry".into()),
+                Err(memory::UpdateError::Db(e)) => Err(format!("could not save: {e}")),
             }
         }
         "dream_mark" => {
@@ -465,55 +466,83 @@ pub fn run_detail(app: &App, id: &str) -> Option<Value> {
 }
 
 /// "Forget" (docs/04): the one case where raw data is deleted. Cannot be undone.
+/// Other entries built only from the forgotten messages go too. An entry that also has other
+/// sources stays, loses the forgotten ones, and is marked `disputed` with the tag
+/// `review-after-forget`: it may still hold the forgotten fact, so it leaves the core facts until a
+/// person has looked. All deletes happen in one transaction: all of them or none.
 pub fn forget(app: &App, id: &str) -> Option<Value> {
     let e = memory::get(&app.db, id)?;
     let sources = e.sources.clone();
     let mut removed_entries = vec![id.to_string()];
-    // Other entries built from the same sources go too (v1: removed, not rewritten).
+    let mut review: Vec<String> = Vec::new();
     for other in memory::all(&app.db) {
-        if other.id != id && other.sources.iter().any(|s| sources.contains(s)) {
+        if other.id == id || !other.sources.iter().any(|s| sources.contains(s)) {
+            continue;
+        }
+        if other.sources.iter().all(|s| sources.contains(s)) {
             removed_entries.push(other.id.clone());
+        } else {
+            let mut tags = other.tags.clone();
+            if !tags.iter().any(|t| t == "review-after-forget") {
+                tags.push("review-after-forget".into());
+            }
+            let patch = json!({ "drop_sources": sources, "status": "disputed", "tags": tags });
+            match memory::update(&app.db, &other.id, &patch, "core", None, None) {
+                Ok(_) => review.push(other.id.clone()),
+                Err(_) => eprintln!("forget: could not mark {} for review", other.id),
+            }
         }
     }
     let turns: Vec<String> = {
         let c = app.db.lock();
         sources.iter().filter_map(|s| c.query_row("SELECT turn_id FROM messages WHERE id = ?1", [s], |r| r.get::<_, Option<String>>(0)).ok().flatten()).collect()
     };
-    {
-        let c = app.db.lock();
-        for rid in &removed_entries {
-            let _ = c.execute("DELETE FROM memory_fts WHERE entry_id = ?1", [rid]);
-            let _ = c.execute("DELETE FROM memory WHERE id = ?1", [rid]);
-            let _ = c.execute("DELETE FROM memory_history WHERE entry_id = ?1", [rid]);
-            let _ = c.execute("INSERT OR IGNORE INTO tombstones (id, created) VALUES (?1, ?2)", params![rid, util::now_iso()]);
-            let _ = c.execute("DELETE FROM memory_allow WHERE entry_id = ?1", [rid]);
-        }
-        for s in &sources {
-            let _ = c.execute("DELETE FROM messages WHERE id = ?1", [s]);
-            let _ = c.execute("INSERT OR IGNORE INTO erased_sources (message_id, created) VALUES (?1, ?2)", params![s, util::now_iso()]);
-            let _ = c.execute("DELETE FROM inbox WHERE sources LIKE ?1", [format!("%\"{s}\"%")]);
-        }
-        for t in &turns {
-            // The whole turn that held the fact goes: the user's words and the replies about them.
-            let _ = c.execute("DELETE FROM messages WHERE turn_id = ?1", [t]);
-            let _ = c.execute("UPDATE actions SET args = '{\"forgotten\":true}', result = NULL WHERE turn_id = ?1", [t]);
-            let _ = c.execute("DELETE FROM events WHERE turn_id = ?1", [t]);
-        }
-        // Dreaming transcripts that quote the fact.
-        for needle in [e.summary.as_str(), e.title.as_str()].into_iter().filter(|n| n.len() >= 8) {
-            let pat = format!("%{}%", needle.replace(['%', '_'], ""));
-            let _ = c.execute("DELETE FROM messages WHERE thread_id = 'system:dreaming' AND body LIKE ?1", [&pat]);
-            let _ = c.execute("DELETE FROM inbox WHERE text LIKE ?1", [&pat]);
-        }
+    let done = {
+        let mut c = app.db.lock();
+        (|| -> rusqlite::Result<()> {
+            let tx = c.transaction()?;
+            for rid in &removed_entries {
+                tx.execute("DELETE FROM memory_fts WHERE entry_id = ?1", [rid])?;
+                tx.execute("DELETE FROM memory_vectors WHERE entry_id = ?1 OR entry_id LIKE ?2", params![rid, format!("{rid}#%")])?;
+                tx.execute("DELETE FROM memory WHERE id = ?1", [rid])?;
+                tx.execute("DELETE FROM memory_history WHERE entry_id = ?1", [rid])?;
+                tx.execute("INSERT OR IGNORE INTO tombstones (id, created) VALUES (?1, ?2)", params![rid, util::now_iso()])?;
+                tx.execute("DELETE FROM memory_allow WHERE entry_id = ?1", [rid])?;
+            }
+            crate::embed::bump(&tx);
+            for s in &sources {
+                tx.execute("DELETE FROM messages WHERE id = ?1", [s])?;
+                tx.execute("INSERT OR IGNORE INTO erased_sources (message_id, created) VALUES (?1, ?2)", params![s, util::now_iso()])?;
+                tx.execute("DELETE FROM inbox WHERE sources LIKE ?1", [format!("%\"{s}\"%")])?;
+            }
+            for t in &turns {
+                // The whole turn that held the fact goes: the user's words and the replies about them.
+                tx.execute("DELETE FROM messages WHERE turn_id = ?1", [t])?;
+                tx.execute("UPDATE actions SET args = '{\"forgotten\":true}', result = NULL WHERE turn_id = ?1", [t])?;
+                tx.execute("DELETE FROM events WHERE turn_id = ?1", [t])?;
+            }
+            // Dreaming transcripts that quote the fact.
+            for needle in [e.summary.as_str(), e.title.as_str()].into_iter().filter(|n| n.len() >= 8) {
+                let pat = format!("%{}%", needle.replace(['%', '_'], ""));
+                tx.execute("DELETE FROM messages WHERE thread_id = 'system:dreaming' AND body LIKE ?1", [&pat])?;
+                tx.execute("DELETE FROM inbox WHERE text LIKE ?1", [&pat])?;
+            }
+            tx.commit()
+        })()
+    };
+    if let Err(err) = done {
+        eprintln!("forget: {id} failed, nothing was deleted: {err}");
+        return Some(json!({ "forgotten": [], "error": format!("Could not forget this: {err}. Nothing was deleted.") }));
     }
+    eprintln!("forget: removed {} entries and {} sources; {} kept for review", removed_entries.len(), sources.len(), review.len());
     for rid in &removed_entries {
         app.unload_everywhere(&format!("mem:{rid}"));
     }
     let _ = memory::write_core(&app.db, &build_core(app));
     app.force_index();
     Some(json!({
-        "forgotten": removed_entries, "raw_messages_removed": sources.len(),
-        "note": "Done. A model provider that already received this text in earlier prompts still has it. Exports you saved are not changed. Engine backups age out within 7 days."
+        "forgotten": removed_entries, "raw_messages_removed": sources.len(), "kept_for_review": review,
+        "note": "Done. A model provider that already received this text in earlier prompts still has it. Exports you saved are not changed. Engine backups age out within 7 days. Entries that also came from other messages were kept and marked disputed: check them."
     }))
 }
 
@@ -524,7 +553,7 @@ pub fn clear_all(app: &App) -> Value {
     let n = memory::all(&app.db).len();
     {
         let c = app.db.lock();
-        for t in ["memory_fts", "memory", "memory_history", "memory_folders", "memory_allow", "inbox"] {
+        for t in ["memory_fts", "memory", "memory_history", "memory_folders", "memory_allow", "memory_vectors", "inbox"] {
             let _ = c.execute(&format!("DELETE FROM {t}"), []);
         }
     }

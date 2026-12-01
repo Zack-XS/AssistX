@@ -24,6 +24,7 @@ In order. The roadmap page draws these as the road ahead.
 | 10 | PC control support | Run commands and drive apps on your own computers, with approvals ([Computers](../architecture/computers.md)). |
 | 11 | Improved secret storage | Secrets in the OS keychain, not only inside the database. |
 | 12 | Better storage reading | Faster, smarter reading of files and stored data. |
+| 13 | Memory follow-ups | The open items under "Memory follow-ups" below. |
 
 ## Gaps against the design
 
@@ -36,9 +37,9 @@ In order. The roadmap page draws these as the road ahead.
 
   The key file sits next to the DB, so this guards copies, backups and exports of the DB file, not a full copy of `data/`; set `AGENT_DB_KEY` from elsewhere for that. Secrets live inside the encrypted DB; the OS keychain (`keyring`) is still not used.
 - **OAuth** only for Spotify (`src/oauth.rs`, PKCE); **no install by URL**, **no signing**, **no MCP-wrapped plugins**.
-- **Forget** removes other entries built from the same sources instead of rewriting them.
+- **Forget** removes other entries built only from the forgotten messages; an entry with other sources stays, loses the forgotten ones and is marked `disputed` + `review-after-forget` for a person to check. No model rewrite yet.
 - Long chats are summed up (`src/summary.rs`, [Prompt system](../architecture/prompt-system.md)): past `AGENT_SUMMARY_AT_TOKENS` (default 12000) or 40 messages, the older part is folded into one stored summary by the turn's model; the newest 12 stay word for word.
-- Vectors are plain BLOBs scanned in Rust (no `sqlite-vec`); fine for thousands of entries.
+- Vectors are plain BLOBs scanned in Rust (no `sqlite-vec`). They are loaded once and cached until memory changes, and an entry is embedded again only when its version moves. Fine for tens of thousands of entries; see Memory follow-ups.
 - **No batches** of `low` approvals.
 - **No OpenAPI file** (`utoipa`).
 - **Multi-device** ([Multi-device](../architecture/multi-device.md)) is not started.
@@ -47,6 +48,19 @@ In order. The roadmap page draws these as the road ahead.
 - `serde_yaml` is archived upstream.
 - **Android build in CI:** the APK still builds from the Mac with `assistantx-app-release`. Moving it to the `production` release needs the signing key as a CI secret ([Branches](../contributing/branches.md)).
 - **No license file** yet. Pick one before asking outside people to contribute.
+
+## Memory follow-ups
+
+Memory is never pruned or capped. What is left is about speed at a very large size, and a few smarter queries. Built so far: [Memory queries](../architecture/memory-queries.md).
+
+- **Run the 26 `mem-*` model tests** (`agent-core eval`) on each model and keep the scores, so changes to the tools and cue words can be judged by numbers.
+- **Still reads everything:** the mind map graph (`links::graph`), export, dreaming's "not linked" list, and the index build (cached a few minutes). Make them incremental or SQL.
+- **`sqlite-vec`** for vectors, when memory is far past tens of thousands of entries.
+- **Forget** keeps entries with other sources and marks them for review; a model could rewrite them without the fact.
+- **Smarter words:** "Mia's mom" (a relation to someone else), time words like "last week" as date filters, nicknames stored on profiles.
+- **Merge near-duplicates:** propose a merge when two vectors are almost the same.
+- **Tap a person in the app** to open their `about` view.
+- **Smoke test for accounts mode:** `assistantx-smoke` needs an owner token file; the main server runs with accounts, so it cannot read one.
 
 ## Project home page: not built yet
 

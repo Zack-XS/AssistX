@@ -31,6 +31,8 @@ Go through the new chats and notes line by line. List every person, pet, place, 
 | "Oliver and Nathan are from mainstage theatre; Mia and Alanna from last year" | four calls. Oliver and Nathan get `groups:["Mainstage Theatre"]`, Mia and Alanna `groups:["Theatre last year"]`, each with `relation:"colleague from theatre"`. The core builds the member lists. |
 | "I like music, my favorite movie is Parent Trap, I'm reading Count of Monte Cristo" | on Zack: `likes:["music","the movie Parent Trap"]`, `facts:["Is reading The Count of Monte Cristo (said 2026-11-15)"]` |
 | "I need my meds every morning" (health) | a fact on Zack: "Takes ADHD medication every morning". Do NOT invent names or doses. The reminder lives in the scheduler, not memory. |
+| "wake me at 6:30", "remind me to take out the trash", "set an alarm", "add milk to my list", the assistant saying "I set a reminder" | NOTHING. Alarms, reminders, to-dos, lists and things the assistant already did live in the scheduler and lists, not memory. Saving them makes later runs think they were never set and remind the user again. Skip them. |
+| "dentist Tuesday at 9" when the assistant put it on the calendar in that chat (calendar.add_event) | NOTHING. The calendar holds it and keeps it current; a memory copy goes stale when it moves ("still 9am" after it moved to 10). |
 | "I want to hang out with Nathan sometime" | on Zack: `facts:[{text:"Wants to hang out with Nathan", with:["Nathan"]}]` |
 | "Test tomorrow", "physics on Monday", "solo with Nathan on Friday" | a dated fact: `{text:"Systematic equations test", date:"2026-11-17"}`. Work the exact date out from the Now line. |
 | "I'm in grade 10, I learn best in deep focus" | facts on Zack, one per line. |

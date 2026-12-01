@@ -21,6 +21,27 @@ order: 1
 
 Also built since: phone capture, location, computers, models, audit, the mind, accounts. See the [Architecture](../architecture/README.md) pages; each opens with its status.
 
+## Memory: safe writes and smart queries (Dec 2026)
+
+Built and deployed to the main server on 2026-12-01. Memory may grow very large and is never pruned or capped, so the work made it safe to write and easy to reach. Details: [Memory](../architecture/memory.md), [Memory queries](../architecture/memory-queries.md).
+
+| Area | What changed |
+|---|---|
+| Safe writes | `create`, `update` and `erase` are one transaction each. `update` reads, checks and writes under one lock, so two writers cannot overwrite each other. Refused writes are logged and returned (`UpdateError::Db`). History keeps the newest 20 versions. |
+| Erase and forget | Erase also removes vectors and allow rows at once. Forget is one transaction. An entry that also has other sources is kept, loses the forgotten ones, and is marked `disputed` + `review-after-forget`. |
+| Search by meaning | Work is found by entry version in one query. Long entries get up to 4 pieces. A failed batch is skipped. Vectors are cached until they change. Facts used lately add a small vote. |
+| Labels | Every entry has `kind`, `folder`, `about`, `said_by`, `sure`, `status`, `updated`. |
+| Tools | `search_memory` filters (`folder`, `person`, `kind`, `source`, `status`, `since`, `until`, `min_confidence`), `sort`, `limit`, `offset`; browsing with no words; `memory_overview`; `about`. |
+| "My mom" | Swapped for the name from the profile's `Relation:` line, in `about` and `search_memory`. |
+| Scale | Per-message hint, prompt dates, folder counts and weakest facts read only the rows they need. Links are cached. |
+| Health | `GET /v1/status` has a `memory` block: entries to review, doubtful, unused, search health, and a hit rate per cue word. |
+| API | `GET /v1/memory` takes the filters and pages; new `GET /v1/memory/overview`. |
+| Page and app | Memory screen: server search, Filters, "What it remembers" chips, folders that load when opened, labels on every row, "Where this came from". |
+| Cues | Removed weak cue words (`again`, `before`, `always`, `like to`, `plans`); repeated cues are dropped before the limit of 3. |
+| Tests | 19 new unit tests, 6 new golden tests, 26 `mem-*` model test cases. Full suite on the server: 163 unit, 145 golden, 13 other, all passing. |
+
+Checked after deploy: the service restarted and `/v1/health` answered. Not checked: the smoke script (`assistantx-smoke`) needs an owner token file, and the server runs with accounts on, so it stops at "cannot read owner token". The `mem-*` model tests and the page in a browser have not been run yet.
+
 ## App page (Nov 2026)
 
 What changed in the page (`server/examples/dummy-client/index.html`, copied into the app). Details: [Screens](../design/screens.md), [Components](../design/components.md), [Motion](../design/motion.md).

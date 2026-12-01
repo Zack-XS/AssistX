@@ -56,7 +56,10 @@ fn item_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
 
 /// Compare names loosely: lower case, letters and digits only, no trailing "list".
 fn norm(name: &str) -> String {
-    let s: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    // "my to-do list", "the shopping list": the owner word is not part of the name.
+    let lower = name.trim().to_lowercase();
+    let lower = lower.strip_prefix("my ").or_else(|| lower.strip_prefix("the ")).unwrap_or(&lower);
+    let s: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
     match s.strip_suffix("list") {
         Some(rest) if !rest.is_empty() => rest.to_string(),
         _ => s,
@@ -233,7 +236,13 @@ fn keys(a: &Value) -> Vec<String> {
 fn need_list(app: &App, a: &Value) -> Result<List, String> {
     let key = a["list"].as_str().or(a["id"].as_str()).or(a["list_id"].as_str()).or(a["name"].as_str()).unwrap_or_default();
     if key.trim().is_empty() {
-        return Err("say which list, e.g. {\"list\": \"shopping\"}".into());
+        // Small models leave the name out ("what's on my to-do list?"). One list: that one.
+        let all = active_lists(app);
+        if let [only] = all.as_slice() {
+            return Ok(only.clone());
+        }
+        let names: Vec<String> = all.into_iter().map(|l| l.name).collect();
+        return Err(if names.is_empty() { "there are no lists yet".into() } else { format!("say which list with {{\"list\": \"<name>\"}}; the lists are: {}", names.join(", ")) });
     }
     find(app, key).ok_or_else(|| {
         let names: Vec<String> = active_lists(app).into_iter().map(|l| l.name).collect();

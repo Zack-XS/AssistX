@@ -38,7 +38,7 @@ The index shows the next 24 hours of events, if any. For anything else, use the 
 | "what's on tomorrow?" | `list_events {from: "<tomorrow>", to: "<tomorrow>"}` |
 | "when is my dentist appointment?" | `find_events {query: "dentist"}` |
 | "add lunch with Sam Friday at 12" | `add_event {title: "Lunch with Sam", start: "<Friday date> 12:00"}` |
-| "move it to 3" | `find_events` to get the `event_id`, then `update_event {id, start}` |
+| "move book club to 8pm" / "move it to 3" | `update_event {title: "book club", start: "<its date> 20:00"}` (a title finds the event; or `find_events` first for the id). Do not ask the user to confirm; just move it and say the new time |
 | "remind me 10 minutes before" | add `remind: [10]` to `add_event` / `update_event` |
 
 After a tool: read the `[core] RESULT:` line. Only say it was added or changed when it says DONE, and say the date and time back from the result.

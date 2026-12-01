@@ -78,13 +78,17 @@ fn schema_params(m: &Manifest, tool: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn system_prompt(p: &Prompts, index: &str, loaded: &[String]) -> String {
+pub fn system_prompt(p: &Prompts, basic: &str, index: &str, loaded: &[String]) -> String {
     let mut s = String::new();
     s.push_str(p.personality.trim());
     s.push_str("\n\n# Turn rules\n\n");
     s.push_str(p.turn_rules.trim());
-    // Nothing about the user is handed over up front. The index below is a directory of short
-    // descriptions; the model reads more only by loading an item or searching.
+    // Only the basic facts are handed over up front (src/recall.rs: the short profile, user-said and
+    // not sensitive, plus the next dates). Everything else is found by searching or loading.
+    if !basic.trim().is_empty() {
+        s.push_str("\n\n# Basic facts (always here; search memory for anything else)\n\n");
+        s.push_str(basic.trim());
+    }
     s.push_str("\n\n# Index (a directory of short descriptions; call load with the id in brackets to read more)\n\n");
     s.push_str(index.trim());
     s.push_str("\n\n# Loaded items\n\n");
@@ -122,12 +126,30 @@ pub fn core_tools() -> Vec<Value> {
         f("load", "Bring an item from the index into the prompt: plugin:<id>, mem:<id>, or dir:<path> to open a folder.",
           obj(json!({ "id": { "type": "string" } }), &["id"])),
         f("unload", "Drop a loaded item to free space.", obj(json!({ "id": { "type": "string" } }), &["id"])),
-        f("search_memory", "Find memory entries not obvious from the index. Newer facts beat older ones; each result has a date.", obj(json!({ "query": { "type": "string" } }), &["query"])),
+        f("search_memory", "Search memory. Use it before answering anything about a person, pet, place, thing, date, plan, like or past event, even if you think you know. Give `query`, or `queries` with up to 3 searches at once (e.g. [\"Mia\", \"Mia birthday\"]). Narrow or browse with labels: `folder` (People, People/mia, Places...), `person`, `kind`, `source` (you / assistant / outside), `status`, `since` and `until` (YYYY-MM-DD), `min_confidence`. With labels and no words it lists everything that fits, newest first. Each result says its kind, folder, who said it, how sure, and its date; newer facts beat older ones. `total` and `next_offset` tell you when there is more: repeat the call with `offset`. Not sure where to look? Call memory_overview first.",
+          json!({ "type": "object", "properties": {
+              "query": { "type": "string" },
+              "queries": { "type": "array", "items": { "type": "string" }, "maxItems": 3 },
+              "folder": { "type": "string", "description": "A folder and everything under it, like People or People/mia." },
+              "person": { "type": "string", "description": "Entries about this person (name)." },
+              "kind": { "type": "string", "enum": ["profile", "timeline", "group", "question", "fact"] },
+              "source": { "type": "string", "enum": ["you", "assistant", "outside"], "description": "Who it came from: the user, the assistant's own guess, or an outside source." },
+              "status": { "type": "string", "enum": ["current", "disputed", "outdated", "any"], "description": "Default: current and disputed." },
+              "since": { "type": "string", "description": "YYYY-MM-DD: changed on or after this day." },
+              "until": { "type": "string", "description": "YYYY-MM-DD: changed on or before this day." },
+              "min_confidence": { "type": "number" },
+              "sort": { "type": "string", "enum": ["relevance", "newest", "oldest", "importance", "doubtful"] },
+              "limit": { "type": "integer", "description": "Results per page, 1 to 50 (default 15)." },
+              "offset": { "type": "integer", "description": "Skip this many results (to read the next page)." } } })),
+        f("about", "Everything memory holds about ONE person, place or thing in a single answer: profile facts, the newest timeline lines, other files, who or what it links to, dates coming up, and notes that only mention it. `name` can be a name (Mia) or a relation (my mom). Use it for \"tell me about X\", \"when is X's birthday\", \"what does X like\" before several searches.",
+          obj(json!({ "name": { "type": "string" } }), &["name"])),
+        f("memory_overview", "The table of contents of memory: how many entries there are by folder, kind, source and status, which people are kept, and the newest entries. Each line says which search_memory filter reaches it. Use it when you do not know where something is, or the user asks what you remember.",
+          json!({ "type": "object", "properties": {} })),
         f("update_note", "Fix one of your own unsorted notes (id starts with note_). Not for sorted memory.",
           obj(json!({ "id": { "type": "string" }, "text": { "type": "string" } }), &["id", "text"])),
         f("forget_note", "Drop one of your own unsorted notes (id starts with note_), for example when the user says it was wrong.",
           obj(json!({ "id": { "type": "string" } }), &["id"])),
-        f("save_note", "Put a fact worth remembering in the inbox. It is sorted into memory later. Not for reminders or to-dos: set those now with the scheduler.",
+        f("save_note", "Put a fact worth remembering in the inbox. It is sorted into memory later. Write about the user as \"The user\" (\"The user works as a cook at X\"), never by their name. One call per fact; never save the same fact twice. Not for reminders or to-dos: set those now with the scheduler.",
           obj(json!({ "text": { "type": "string" }, "topic": { "type": "string" }, "importance": { "type": "number" },
                       "people": { "type": "array", "items": { "type": "string" } } }), &["text"])),
         f("ask_user", "Ask the user one short question when you cannot go on without their answer (which person, which time, a choice only they can make). Give 2 to 6 short options when the answer is a choice; they can always type something else. Do not ask what you can look up, and do not ask for approval of a tool call: the core does that itself. Only works when the user is here.",

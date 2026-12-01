@@ -235,9 +235,52 @@ pub fn find_place(app: &App, q: &str) -> Result<(String, String), String> {
     if let Some(p) = get_place(app, q) {
         return Ok((q.to_string(), p["name"].as_str().unwrap_or("this place").to_string()));
     }
+    // "my work", "the office", "my house": small models rarely use the exact name.
+    let lower = q.to_lowercase();
+    let bare = lower.trim_start_matches("my ").trim_start_matches("the ").trim();
+    let alias = match bare {
+        "house" | "place" | "home" | "apartment" | "flat" => Some("home"),
+        "work" | "job" | "office" | "workplace" | "work place" => Some("work"),
+        "gym" | "the gym" | "fitness" => Some("gym"),
+        _ => None,
+    };
+    // Memory may know the real name ("Harrison Hot Springs Resort: where the user works") while the
+    // map place is called Work. A memory place whose profile says work, home or gym maps to it.
+    let alias = alias.or_else(|| {
+        if places(app, Some(q)).iter().any(|p| p["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(q))) {
+            return None;
+        }
+        let e = crate::memory::all_current(&app.db).into_iter().find(|e| {
+            e.topic_path.starts_with("Places/") && e.source_trust != "outside" && e.title.to_lowercase().trim_end_matches(" profile").trim() == bare
+        })?;
+        let words = format!(" {} {} ", e.summary, e.detail).to_lowercase();
+        let has = |w: &str| words.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
+        if has("works") || has("work") || has("job") || has("workplace") || has("office") {
+            Some("work")
+        } else if has("lives") || has("home") || has("house") {
+            Some("home")
+        } else if has("gym") || has("workout") {
+            Some("gym")
+        } else {
+            None
+        }
+    });
+    let q = if let Some(a) = alias {
+        places(app, None).iter().find(|p| p["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(a))).and_then(|p| p["name"].as_str().map(String::from)).unwrap_or_else(|| q.to_string())
+    } else {
+        q.to_string()
+    };
+    let q = q.as_str();
     let found = places(app, Some(q));
     match found.len() {
-        0 => Err(format!("I do not know a place called '{q}'. The user can name where they are with name_place (while there), or you can name a spot with its lat and lon.")),
+        0 => {
+            let known: Vec<String> = places(app, None).iter().filter_map(|p| p["name"].as_str().map(String::from)).filter(|n| !n.trim().is_empty()).take(15).collect();
+            if known.is_empty() {
+                Err(format!("I do not know a place called '{q}', and no places are named yet. Ask the user to name the spot with name_place while they are there."))
+            } else {
+                Err(format!("I do not know a place called '{q}'. Known places: {}. If one of these is what the user means (Work for their job, Home for their house), call again with that exact name. Otherwise ask the user to name the spot with name_place while they are there.", known.join(", ")))
+            }
+        }
         1 => Ok((found[0]["id"].as_str().unwrap_or_default().to_string(), found[0]["name"].as_str().unwrap_or(q).to_string())),
         _ => {
             if let Some(p) = found.iter().find(|p| p["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(q))) {

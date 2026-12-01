@@ -38,7 +38,9 @@ read message
 |---|---|
 | `load(id)` | Bring a plugin or memory entry into the prompt |
 | `unload(id)` | Drop a loaded item to free budget |
-| `search_memory(query)` | Find entries not obvious from the index |
+| `search_memory(query?, filters?)` | Find entries not obvious from the index, by words, labels (`folder`, `person`, `kind`, `source`, `status`, `since`, `until`) or both; pages with `offset` ([Memory queries](../architecture/memory-queries.md)) |
+| `memory_overview()` | The table of contents of memory: counts and the filter that reaches each |
+| `about(name)` | Everything about one person, place or thing (a name or "my mom") in one answer |
 | `save_note(text, topic?, importance?, people?)` | Put something in the inbox for dreaming. Extra fields are hints. |
 | `ask_user(question, options?)` | Ask the user one short question on a card (kind `question`) and wait for the reply. Up to 6 options; the user may type anything. Up to 3 per turn; not in scheduled or trigger turns. Tool approvals are raised by the core, not by this. |
 | `notify(text, title?, silent?, priority?)` | Send the user a notification they did not ask for. Silent or normal; urgent only for what cannot wait. Max 5 per turn. |

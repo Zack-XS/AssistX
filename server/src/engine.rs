@@ -59,6 +59,21 @@ struct Turn {
     choice: String,
     /// Running an `outside` recipe: every step asks for a yes, whatever its level (src/recipes.rs).
     force_ask: bool,
+    /// The memory hint for this chat message (src/recall.rs), when it looks like a memory question.
+    memory_hint: Option<String>,
+    /// The message asks something, so answering it without a search gets one retry.
+    memory_question: bool,
+    /// The cue phrases that made the hint, and how many entries and notes the searches found (for the hit rate).
+    memory_cues: Vec<String>,
+    search_hits: usize,
+    /// `search_memory` ran in this turn.
+    searched: bool,
+    /// The core already asked once to search before answering.
+    search_retried: bool,
+    /// Model steps taken so far in this turn.
+    steps: u32,
+    /// A task run whose report the user will read: it must end with words, like an attended turn.
+    wants_report: bool,
 }
 
 // ---------------- persistence helpers ----------------
@@ -150,10 +165,9 @@ fn build_request(app: &App, thread: &str, mode: &Mode, live: bool, mind: bool) -
     match mode {
         Mode::Normal => {
             let mut mem_index = app.memory_index();
-            if app.cfg.memory_core && !memory::read_core(&app.db).trim().is_empty() {
-                // The basic facts are one directory entry, not part of the prompt.
-                mem_index = format!("- core: basic facts about the user (load: core)\n{mem_index}");
-            }
+            // The basic facts (short profile + next dates) are in every prompt; the rest is searched
+            // (src/recall.rs). `AGENT_MEMORY_CORE=off` leaves them out.
+            let basic = if app.cfg.memory_core { crate::recall::base_memory(app) } else { String::new() };
             if app.cfg.memory_recent {
                 let n = memory::recent_chats(&app.db, thread, 14, 6).len();
                 if n > 0 {
@@ -194,7 +208,7 @@ fn build_request(app: &App, thread: &str, mode: &Mode, live: bool, mind: bool) -
                     }
                 })
                 .collect();
-            let mut system = prompt::system_prompt(&app.prompts, &index, &loaded);
+            let mut system = prompt::system_prompt(&app.prompts, &basic, &index, &loaded);
             let mut tools = prompt::core_tools();
             if mind {
                 system.push_str("\n\n# The mind\n\n");
@@ -363,7 +377,27 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         profile,
         choice,
         force_ask: false,
+        memory_hint: None,
+        memory_question: false,
+        memory_cues: Vec::new(),
+        search_hits: 0,
+        searched: false,
+        search_retried: false,
+        steps: 0,
+        wants_report: false,
     };
+    if source == "schedule" && input["job"]["kind"] == "task" && !t.mind {
+        let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
+        t.wants_report = !quiet;
+    }
+    // A chat message that names someone known or asks "when is", "last time", ... gets a hint to
+    // search memory first. Only the user's own words (never shared text), only a person waiting.
+    if source == "message" && matches!(t.mode, Mode::Normal) && !t.mind {
+        let own = crate::phone::split_shared(input["text"].as_str().unwrap_or_default()).0;
+        t.memory_hint = crate::recall::hint(&app, &own);
+        t.memory_question = t.memory_hint.is_some() && crate::recall::is_question(&own);
+        t.memory_cues = crate::recall::cues_in(&own);
+    }
     if matches!(t.mode, Mode::Normal) {
         t.fold_history().await;
     }
@@ -371,6 +405,10 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         t.preload(&crate::phone::split_shared(input["text"].as_str().unwrap_or_default()).0).await; // never from shared text
     }
     let result = t.run().await;
+    if t.memory_hint.is_some() {
+        // For the review pack: how often a memory question really searched.
+        crate::audit::event(&app, "memory.search_check", json!({ "turn": turn_id, "searched": t.searched, "retried": t.search_retried, "cues": t.memory_cues, "hits": t.search_hits }));
+    }
     if let (Err(stop), Mode::Normal, false) = (&result, &t.mode, t.unattended) {
         say_cut_short(&app, thread, turn_id, stop);
     }
@@ -407,8 +445,17 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
             // A quiet task (`quiet: true`, for frequent checks) keeps its report on the job and sends
             // nothing by itself; it speaks only when it calls notify.
             let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
-            if let Some(text) = t.last_text.as_ref().filter(|_| !quiet) {
-                scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Report ready"), text, silent: true, thread: Some(thread) });
+            // A task started by a place or a notification ("when I get to the gym, tell me ...")
+            // is something the user wants to hear then: its report is a normal notice with sound,
+            // unless the run already told them with notify.
+            let at_place = input["job"]["event"].is_object(); // started by a place or a phone notification
+            if let Some(text) = t.last_text.as_ref().filter(|s| !s.trim().is_empty()).filter(|_| !quiet) {
+                if at_place && t.notified == 0 {
+                    let name = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).and_then(|j| j["name"].as_str().map(String::from));
+                    scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: name.as_deref().or(Some("Task")), text, silent: false, thread: Some(thread) });
+                } else if t.notified == 0 { // a run that already told the user (reports always do) needs no second pointer
+                    scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: Some("Report ready"), text, silent: true, thread: Some(thread) });
+                }
             }
             // The morning brief: its reply goes out as the brief; with no reply the core writes it.
             if input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| crate::signals::is_brief_job(&j["schedule"])) {
@@ -517,6 +564,16 @@ impl Turn {
                 self.cloud_tokens += reply.tokens;
             }
             let _ = self.app.db.lock().execute("UPDATE turns SET tokens_used = ?1, cloud_tokens = ?2 WHERE id = ?3", params![self.tokens as i64, self.cloud_tokens as i64, self.id]);
+            self.steps += 1;
+            // A memory question answered without searching: drop that answer (it was held back, not
+            // shown) and ask once to search first. Never more than once per turn.
+            if reply.tool_calls.is_empty() && !streamed && reply.text.is_some() && self.memory_question && self.tool_calls == 0 && !self.searched && !self.search_retried {
+                self.search_retried = true;
+                crate::audit::event(&self.app, "memory.search_retry", json!({ "turn": self.id }));
+                insert_message(&self.app, &self.thread, Some(&self.id), "user", "core", &json!({ "role": "user", "content":
+                    "[core] You answered without searching memory. Call search_memory first (up to 3 queries: the name and the thing asked), review what you find, then answer. If nothing is found, say so and ask." }));
+                continue;
+            }
             let msg = model::reply_to_message(&reply);
             if let Some(th) = &reply.thinking {
                 self.emit("thinking", json!({ "text": th.chars().take(4000).collect::<String>() }));
@@ -539,7 +596,7 @@ impl Turn {
             }
             if reply.tool_calls.is_empty() {
                 // A turn the user is waiting on always ends with words to the user, not silence after tool work.
-                if reply.text.is_none() && !self.unattended && matches!(self.mode, Mode::Normal) {
+                if reply.text.as_deref().is_none_or(|t| t.trim().is_empty()) && (!self.unattended || self.wants_report) && matches!(self.mode, Mode::Normal) {
                     // Still silent after a nudge: hand the turn to the next bigger model on this
                     // server (no question needed) before giving up.
                     if self.nudges >= 1
@@ -581,6 +638,15 @@ impl Turn {
 
     async fn ask_model(&self) -> Result<(Reply, bool, String), Stop> {
         let mut req = build_request(&self.app, &self.thread, &self.mode, self.live, self.mind);
+        // The memory hint rides after the user's message on the first step only (not stored).
+        if self.steps == 0
+            && let Some(h) = &self.memory_hint
+        {
+            req.messages.push(json!({ "role": "user", "content": h }));
+        }
+        // While a search retry could still happen, hold the text back instead of streaming it, so
+        // an answer given without searching can be dropped and asked again (shown whole after).
+        let hold = self.memory_question && self.tool_calls == 0 && !self.searched && !self.search_retried;
         req.purpose = match (&self.mode, self.unattended) {
             (Mode::Dreaming { .. }, _) => crate::model::Purpose::Deep,
             (_, false) => crate::model::Purpose::Chat,
@@ -608,6 +674,9 @@ impl Turn {
             let mut on_text = |t: &str| -> bool {
                 if cancel.is_cancelled() {
                     return false;
+                }
+                if hold {
+                    return true;
                 }
                 streamed2.store(true, std::sync::atomic::Ordering::Relaxed);
                 let mut b = buf.lock().unwrap();
@@ -710,34 +779,94 @@ impl Turn {
                 }
             }
             "search_memory" => {
-                let q = call.args["query"].as_str().unwrap_or_default();
-                let hits = { let (a, qq) = (self.app.clone(), q.to_string()); tokio::task::spawn_blocking(move || crate::embed::search(&a, &qq, 10)).await.unwrap_or_default() };
+                // Words (`query` / `queries`, up to 3), label filters, or both. With no words it browses.
+                let query = match crate::memory_query::from_args(&call.args) {
+                    Ok(q) => q,
+                    Err(e) => return Ok((format!("{e} Call search_memory again."), "core")),
+                };
+                let qs = query.words.clone();
+                self.searched = true;
+                let q = qs.join(" ");
+                let (hits, page_info): (Vec<memory::Entry>, Value) = {
+                    let (a, qq) = (self.app.clone(), query.clone());
+                    tokio::task::spawn_blocking(move || {
+                        let p = crate::memory_query::run(&a, &qq);
+                        let info = crate::memory_query::answer(&qq, &p);
+                        (p.items, info)
+                    }).await.unwrap_or_default()
+                };
+                let q = q.as_str();
+                crate::audit::event(&self.app, "memory.search", json!({ "turn": self.id, "queries": qs.len(), "hits": hits.len() }));
                 // Each hit says what it links to, so one search reaches the people around it.
-                let trusted: Vec<memory::Entry> = memory::all_current(&self.app.db).into_iter().filter(|x| x.source_trust != "outside").collect();
-                let labels = crate::links::labels(&trusted);
+                let labels = { let a = self.app.clone(); tokio::task::spawn_blocking(move || a.link_labels()).await.unwrap_or_default() };
                 let lines: Vec<Value> = hits.iter().map(|e| {
-                    let mut v = json!({
-                        "id": format!("mem:{}", e.id), "topic": e.topic_path,
-                        "summary": if e.sensitive() { "personal notes (sensitive)".to_string() } else { e.summary.clone() },
-                        "trust": e.source_trust, "status": e.status, "updated": util::iso(e.updated).get(..10).unwrap_or("") });
+                    let mut v = crate::memory_query::label(e);
                     if let Some(l) = crate::links::folder_key(&e.topic_path).and_then(|k| labels.get(&k)).filter(|l| !l.is_empty()) {
                         v["linked"] = json!(l.iter().take(8).collect::<Vec<_>>());
                     }
                     v
                 }).collect();
                 // Notes not yet sorted by dreaming are not in the index; include them so a fresh fact is not "forgotten".
-                let pending = memory::search_pending_notes(&self.app.db, q, 5);
+                let pending = if qs.is_empty() { Vec::new() } else { memory::search_pending_notes(&self.app.db, q, 5) };
+                self.search_hits += hits.len() + pending.len();
                 let mut lines = lines;
                 lines.extend(pending.iter().map(|n| json!({
                     "id": n.id, "topic": n.topic, "summary": n.text, "trust": n.trust, "status": "unsorted note", "updated": n.created.get(..10).unwrap_or("") })));
-                let text = json!({ "results": lines, "note": "Call load with an id to read the full entry. Unsorted notes are already complete." }).to_string();
+                let mut body = page_info;
+                body["results"] = json!(lines);
+                body["note"] = json!("Call load with an id to read the full entry. Unsorted notes are already complete. When next_offset is a number there are more: call search_memory again with the same filters and that offset. To narrow, add folder, person, kind, source, since or until.");
+                let mut text = body.to_string();
                 // Summaries of outside-trust entries are still outside content.
-                if hits.iter().any(|e| e.source_trust == "outside") || pending.iter().any(|n| n.trust == "outside") { Ok((util::wrap_outside("memory:search", &text), "outside")) } else { Ok((text, "core")) }
+                let mut outside = hits.iter().any(|e| e.source_trust == "outside") || pending.iter().any(|n| n.trust == "outside");
+                if outside {
+                    text = util::wrap_outside("memory:search", &text);
+                }
+                // Plans live in the calendar, not in memory: "anything on Tuesday?" finds the dentist
+                // too. Event titles may come from mail, so they are outside content.
+                let cal = if !qs.is_empty() && self.app.plugin_usable("calendar") { crate::recall::calendar_hits(&self.app, &qs) } else { Vec::new() };
+                if !cal.is_empty() {
+                    outside = true;
+                    text.push_str(&format!("\n[core] Calendar events that match ({}):\n", cal.len()));
+                    text.push_str(&util::wrap_outside("calendar:search", &json!({ "events": cal }).to_string()));
+                }
+                // A weekly thing told as a reminder ("swim practice every Tuesday") lives in the scheduler.
+                let jobs = if qs.is_empty() { Vec::new() } else { crate::recall::job_hits(&self.app, &qs) };
+                if !jobs.is_empty() {
+                    outside = true;
+                    text.push_str(&format!("\n[core] Reminders and alarms that match ({}):\n", jobs.len()));
+                    text.push_str(&util::wrap_outside("scheduler:search", &json!({ "jobs": jobs }).to_string()));
+                }
+                Ok((text, if outside { "outside" } else { "core" }))
+            }
+            "about" => {
+                // Everything about one person, place or thing in one answer; "my mom" works.
+                let name = call.args["name"].as_str().unwrap_or_default().trim().to_string();
+                if name.is_empty() {
+                    return Ok(("Give `name`: a person, place or thing, or something like \"my mom\".".into(), "core"));
+                }
+                self.searched = true;
+                let a = self.app.clone();
+                let n = name.clone();
+                let (v, outside) = tokio::task::spawn_blocking(move || crate::memory_query::about(&a, &n)).await.unwrap_or_default();
+                crate::audit::event(&self.app, "memory.about", json!({ "turn": self.id, "name": name, "found": v["found"] }));
+                let text = v.to_string();
+                Ok(if outside { (util::wrap_outside("memory:about", &text), "outside") } else { (text, "core") })
+            }
+            "memory_overview" => {
+                // The table of contents: counts by folder, kind, source and status, people, newest.
+                let app = self.app.clone();
+                let v = tokio::task::spawn_blocking(move || crate::memory_query::overview(&app.db)).await.unwrap_or_default();
+                Ok((v.to_string(), "core"))
             }
             "save_note" => {
                 let text = call.args["text"].as_str().unwrap_or_default();
                 if text.trim().is_empty() {
                     return Ok(("Nothing to save.".into(), "core"));
+                }
+                // The same note twice (small models repeat a call) is saved once.
+                let same = |a: &str| a.trim().to_lowercase() == text.trim().to_lowercase();
+                if let Some(n) = memory::pending_notes(&self.app.db, 50).into_iter().find(|n| same(&n.text)) {
+                    return Ok((format!("Already saved as {}. Do not save it again; answer the user.", n.id), "core"));
                 }
                 let people: Vec<String> = call.args["people"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).take(10).collect();
                 let sources = self.turn_message_ids(&["user", "outside"]);
@@ -789,7 +918,23 @@ impl Turn {
                 let name = call.args["name"].as_str().unwrap_or_default();
                 Ok((if crate::recipes::delete(&self.app, name) { format!("[core] RESULT: DONE. Recipe \"{name}\" is deleted.") } else { format!("[core] RESULT: FAILED. No recipe \"{name}\".") }, "core"))
             }
-            other => Ok((format!("Unknown tool '{other}'. Use load, unload, search_memory, save_note, update_note, forget_note, ask_user, notify, listen_for_reply (live mode only), run_recipe, list_recipes, forget_recipe or run_plugin_tool."), "core")),
+            other => {
+                // Small models call a plugin's tool by its own name ("run_task_at_place {...}")
+                // instead of through run_plugin_tool, and then repeat it. When exactly one usable
+                // plugin has that tool, run it the normal way (same gate, same approvals) and say how.
+                // route_tool also maps made-up names ("create_event" -> calendar.add_event).
+                let (plugin, real) = route_tool(&self.app, String::new(), other.to_string());
+                let plugin = &plugin;
+                let other = real.as_str();
+                if !plugin.is_empty() {
+                    let args = if call.args["args"].is_object() && call.args.as_object().is_some_and(|o| o.len() <= 3) { call.args["args"].clone() } else { call.args.clone() };
+                    let routed = ToolCall { name: "run_plugin_tool".into(), args: json!({ "plugin": plugin, "tool": other, "args": args }), ..call.clone() };
+                    crate::audit::event(&self.app, "tool.routed", json!({ "turn": self.id, "plugin": plugin, "tool": other }));
+                    let (out, trust) = self.run_plugin_tool(&routed).await?;
+                    return Ok((format!("[core] Note: {other} belongs to plugin {plugin}. It was run for you; next time call run_plugin_tool {{plugin: \"{plugin}\", tool: \"{other}\", args}}.\n{out}"), trust));
+                }
+                Ok((format!("Unknown tool '{other}'. Use load, unload, search_memory, memory_overview, about, save_note, update_note, forget_note, ask_user, notify, listen_for_reply (live mode only), run_recipe, list_recipes, forget_recipe or run_plugin_tool. A plugin's tools are called as run_plugin_tool {{plugin, tool, args}}."), "core"))
+            }
         }
     }
 
@@ -891,6 +1036,12 @@ impl Turn {
         }
         if self.notified >= 5 {
             return ("[core] You have sent enough notifications in this turn. Put the rest in your reply.".into(), "core");
+        }
+        // The same words twice (small models repeat a call) are sent once: no notice repeats one
+        // that went out in the last 30 minutes.
+        let dup: bool = self.app.db.lock().query_row("SELECT COUNT(*) FROM notices WHERE text = ?1 AND ts > ?2", params![text, util::unix_now() - 1800], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0;
+        if dup {
+            return ("[core] RESULT: DONE. That exact notification was already sent; it was not sent again. Do not send it again.".into(), "core");
         }
         let mut priority = if call.args["priority"].as_str() == Some("urgent") { "urgent" } else { "normal" };
         let mut note = "";
@@ -1103,6 +1254,12 @@ impl Turn {
         let args = call.args.get("args").cloned().unwrap_or(json!({}));
         // Small models make up likely names ("play_artist", "resume"). Map the common ones.
         let (tool, args) = if plugin == "spotify" { crate::spotify::alias(&tool, args) } else { (tool, args) };
+        // A tool under the wrong plugin ("scheduler.create_event") or a likely made-up name goes to
+        // the plugin that really has it, when exactly one does.
+        let orig_plugin = plugin.clone();
+        let orig_tool = tool.clone();
+        let (plugin, tool) = route_tool(&self.app, plugin, tool);
+        let rerouted = plugin != orig_plugin || tool != orig_tool;
         let reason = call.args["reason"].as_str().map(|s| util::clean_line(s, 40));
         // Small models often call a tool before loading its plugin, then stop after the refusal. If the
         // plugin is active and has this tool, the core loads it and goes on: the gate still decides as usual.
@@ -1116,8 +1273,16 @@ impl Turn {
             autoloaded = true;
         }
         let (text, trust) = self.run_loaded_tool(&plugin, &tool, args, reason).await?;
+        let reroute_note = if rerouted {
+            format!("\n[core] Note: '{orig_plugin}.{orig_tool}' was routed to '{plugin}.{tool}'.")
+        } else {
+            String::new()
+        };
         if autoloaded {
-            return Ok((format!("{text}\n[core] Note: plugin:{plugin} was loaded for you first. Its guide is now in your prompt."), trust));
+            return Ok((format!("{text}\n[core] Note: plugin:{plugin} was loaded for you first. Its guide is now in your prompt.{reroute_note}"), trust));
+        }
+        if rerouted {
+            return Ok((format!("{text}{reroute_note}"), trust));
         }
         Ok((text, trust))
     }
@@ -1205,7 +1370,10 @@ impl Turn {
         // an id and a time. Without this, the first alarm of a turn marked every later alarm or reminder in that
         // turn as "outside" (refused or never ringing).
         let ack = (m.id == "memory-tools" && matches!(tool, "make_folder" | "move_entry" | "move_folder" | "set_confidence" | "write_entry" | "remember" | "list_folders"))
-            || (m.id == "scheduler" && matches!(tool, "create_reminder" | "create_alarm" | "create_alarms" | "create_recurring" | "remind_at_place" | "update_job" | "cancel_job" | "skip_day" | "snooze_alarm" | "dismiss_alarm" | "pause_task" | "resume_task"))
+            || (m.id == "scheduler" && matches!(tool, "create_reminder" | "create_alarm" | "create_alarms" | "create_recurring" | "remind_at_place" | "update_job" | "cancel_job" | "skip_day" | "snooze_alarm" | "dismiss_alarm" | "pause_task" | "resume_task"
+                // A fixed list in the code: looking up an app's package name must not stop the
+                // notification task the user asked for in the same turn.
+                | "known_apps"))
             || (m.id == "calendar" && matches!(tool, "add_event" | "update_event" | "delete_event" | "skip_occurrence" | "unskip_occurrence"))
             || (m.id == "lists" && matches!(tool, "add_items" | "rename_list"))
             || (m.id == "phone" && matches!(tool, "open_app" | "set_timer" | "set_phone_alarm" | "navigate_to"));
@@ -1349,7 +1517,7 @@ fn usage(plugin: &str, tool: &str) -> Option<&'static str> {
     Some(match (plugin, tool) {
         ("scheduler", "create_alarm") => r#"create_alarm {"time":"07:00","label":"Wake up"} | on certain days only: {"time":"07:00","dates":["2026-11-20","2026-11-27"],"label":"Wake up"} | weekly: {"time":"07:00","days":[1,3,5]} (0=Sunday) | several times: {"times":["06:30","07:00"],"dates":[...]}"#,
         ("scheduler", "create_alarms") => r#"create_alarms {"alarms":[{"time":"06:00","days":[1],"label":"Mon"},{"time":"08:00","dates":["2026-11-20"],"label":"Fri"}]} (up to 30; each item is a create_alarm call)"#,
-        ("scheduler", "create_reminder") => r#"create_reminder {"text":"Remind the user to call Sam.","in_minutes":30} or {"text":"...","at":"2026-11-20 15:00"} or on several days {"text":"...","at":"08:00","dates":["2026-11-20","2026-11-27"]}"#,
+        ("scheduler", "create_reminder") => r#"create_reminder {"text":"Call Sam","in_minutes":30} or {"text":"...","at":"2026-11-20 15:00"} or on several days {"text":"...","at":"08:00","dates":["2026-11-20","2026-11-27"]}"#,
         ("scheduler", "update_job") => r#"update_job {"id":"job_...","at":"17:00"} (get the id from list_jobs)"#,
         ("email", "send") => r#"send {"to":"sam@example.com","subject":"Lunch","body":"See you at noon."} (add "reply_to_id":"<message id>" to answer a mail)"#,
         ("email", "reply_draft") => r#"reply_draft {"id":"<message id from inbox or search>","body":"Thanks, see you then."}"#,
@@ -1395,11 +1563,40 @@ fn record_tool_result(app: &App, thread: &str, turn: Option<&str>, action_id: &s
 }
 
 /// A wrong tool name gets the real list back (and the closest name), so a small model can fix it.
+/// Where a tool call really belongs. Common made-up calendar names map to the real ones; a tool the
+/// named plugin lacks moves to the one usable plugin that has it. Anything else is left as it was.
+fn route_tool(app: &App, plugin: String, tool: String) -> (String, String) {
+    let t = tool.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    let cal = match t.as_str() {
+        "create_event" | "new_event" | "schedule_event" | "add_appointment" | "create_appointment" | "add_calendar_event" => Some("add_event"),
+        "edit_event" | "move_event" | "reschedule_event" | "change_event" => Some("update_event"),
+        "remove_event" | "cancel_event" => Some("delete_event"),
+        "get_events" | "show_events" | "events" => Some("list_events"),
+        _ => None,
+    };
+    let has = |p: &str, t: &str| app.plugin_usable(p) && app.manifest(p).is_some_and(|m| m.tool(t).is_some());
+    if let Some(c) = cal.filter(|c| !has(&plugin, &t) && has("calendar", c)) {
+        return ("calendar".into(), c.into());
+    }
+    if !t.is_empty() && !has(&plugin, &t) {
+        let owners: Vec<String> = app.manifests().keys().filter(|p| has(p, &t)).cloned().collect();
+        if let [one] = owners.as_slice() {
+            return (one.clone(), t);
+        }
+    }
+    (plugin, tool)
+}
+
 fn no_such_tool(m: &crate::manifest::Manifest, tool: &str) -> String {
     // Undo-only tools are not for the model to call.
     let undo: Vec<&str> = m.tools.iter().filter_map(|t| t.undo.as_deref()).collect();
     let names: Vec<&str> = m.tools.iter().map(|t| t.name.as_str()).filter(|n| !undo.contains(n) || ["play", "pause", "previous"].contains(n)).collect();
     let want: String = tool.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if want.is_empty() {
+        // Small models send the plugin and forget the tool. Say exactly what to send.
+        let first = names.first().copied().unwrap_or("list");
+        return format!("[core] RESULT: FAILED. Nothing ran: `tool` is missing. Call run_plugin_tool again with the tool's name, for example {{plugin: \"{}\", tool: \"{first}\", args: {{}}}}. {}'s tools are: {}.", m.id, m.id, names.join(", "));
+    }
     let close = names.iter().filter(|n| { let n: String = n.chars().filter(|c| c.is_ascii_alphanumeric()).collect(); !want.is_empty() && n.len() * 2 >= want.len() && (n.contains(&want) || want.contains(&n)) }).max_by_key(|n| n.len());
     format!("[core] RESULT: FAILED. Nothing ran: {} has no tool '{tool}'.{} Its tools are: {}. Check the guide for the right one and its arguments.",
         m.id, close.map(|c| format!(" Did you mean '{c}'?")).unwrap_or_default(), names.join(", "))

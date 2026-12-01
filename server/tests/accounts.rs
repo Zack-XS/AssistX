@@ -538,3 +538,15 @@ async fn the_admin_login_can_ask_for_an_authenticator_code() {
     Hub::set_admin_password(&t.dir, "boss", "the boss password").unwrap();
     assert_eq!(login(String::new()).await.0, StatusCode::OK);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_made_inside_an_account_names_that_account_and_works() {
+    let t = T::new("newtoken");
+    let (owner, _) = t.make("tia", "a long enough passphrase 1").await;
+    let (c, v) = t.call("POST", "/v1/tokens", Some(&owner), Some(json!({ "scope": "owner", "label": "eval" }))).await;
+    assert_eq!(c, StatusCode::CREATED, "{v}");
+    let made = v["token"].as_str().unwrap().to_string();
+    assert_eq!(made.split_once('.').map(|x| x.0), owner.split_once('.').map(|x| x.0), "the new token starts with the account id");
+    let (c, v) = t.call("GET", "/v1/jobs", Some(&made), None).await;
+    assert_eq!(c, StatusCode::OK, "the new token reaches its account: {v}");
+}

@@ -50,7 +50,7 @@ A job keeps its own text. If it was made in a turn that held outside content, th
 
 The app rings with that sound until the user snoozes or dismisses it (on any device: `alarm.stopped` tells the others), or until 10 minutes pass; then it is `missed` and one urgent notice says so.
 
-An alarm more than 30 minutes late (the server was off) only sends that notice. A reminder sends `reminder.due` at once (the phone can show it right away), rings too if `ring` is set, and then the model's turn may add a notice with the same job.
+An alarm more than 30 minutes late (the server was off) only sends that notice. A reminder sends `reminder.due` at once (the phone can show it right away), rings too if `ring` is set, and sends the reminder's own words as a notice that carries the job (Snooze and Done on the phone). No model turn runs for a reminder or a repeating reminder: a small model read "Check the oven" as an order to itself. Reminder text is tidied when saved ("Remind the user to take my vitamins" becomes "Take your vitamins"); a reminder given a date and no time is set for 09:00.
 
 Alarms ring in quiet hours and do not count toward the daily notice cap: the user set them.
 
@@ -61,7 +61,11 @@ Alarms ring in quiet hours and do not count toward the daily notice cap: the use
 - Alarms and reminders on chosen dates: `create_alarm {time|times, dates|days, label}` (dates never repeat, days repeat weekly, not both), `create_alarms {alarms:[...]}` up to 30; each date is its own job; undo cancels the batch (`result.ids`).
 - A held notice (quiet hours, daily cap) is replaced by a new delivered row when released, so a phone whose cursor already passed it still gets it. The phone keeps a posted-list so the page and the background check never show one twice.
 - Jobs can be paused, resumed, run now or skipped for one day (`/v1/jobs/{id}/pause|resume|run|skip`). Scheduler tools: `pause_task`, `resume_task`, `run_task_now`, `skip_day`, `unskip_day`.
-- A task can start on a phone notification: `run_task_on_notification` (asks first). The phone forwards only watched apps (`GET /v1/automations/watch`, `POST /v1/automations/notify`).
+- A task can start on a phone notification: `run_task_on_notification` (asks first). `app` is a package name; an app name from `known_apps` ("WhatsApp") is turned into its package. A task started by a place or a notification sends its result as a normal notice (not the quiet "Report ready"). The phone forwards only watched apps (`GET /v1/automations/watch`, `POST /v1/automations/notify`).
 - Defaults in code: quiet hours `22:00-07:00` (`AGENT_QUIET_HOURS`), 10 notices a day (`AGENT_NOTICES_PER_DAY`).
 
 Phone side: how alarms ring and notices show is in [Talking to the server](../android/talking-to-server.md). Place reminders are in [Location](location.md).
+
+**Jobs in words.** `list_jobs` and new jobs carry `when_text` ("next Sat Nov 28, 06:30, once", "repeats every Monday"); place jobs carry `place_name` and a line like "when you arrive at Save-On-Foods, after 17:00". Small models read these out instead of misreading dates or inventing places.
+
+**Small-model help.** A plugin tool called by its own name (`run_task_at_place {...}`) is run as `run_plugin_tool` when one usable plugin has it (same gate; audit event `tool.routed`). Place names accept "my work", "the office", and a memory place that is the user's job; an unknown place lists the known ones.

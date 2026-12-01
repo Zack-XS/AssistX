@@ -79,6 +79,19 @@ fn local_secs(s: &str) -> Option<i64> {
     if s.len() == 10 { scheduler::parse_local(&format!("{s} 00:00")) } else { scheduler::parse_local(s) }
 }
 
+/// "Thu Dec 3, 2:00 PM to 3:00 PM" (or "Thu Dec 3, all day"): words a small model can copy
+/// without getting the weekday or the hour wrong.
+pub fn when_words(l: i64, len: i64, all_day: bool) -> String {
+    let (_, m, d, s) = tz::civil(l);
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m as usize).clamp(1, 12) - 1];
+    let wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(l.div_euclid(86_400) + 4).rem_euclid(7) as usize];
+    if all_day {
+        return format!("{wd} {month} {d}, all day");
+    }
+    let clock = |s: i64| { let (h, mi) = (s / 3600 % 24, s % 3600 / 60); format!("{}:{mi:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" }) };
+    if len > 0 { format!("{wd} {month} {d}, {} to {}", clock(s), clock((s + len).rem_euclid(86_400))) } else { format!("{wd} {month} {d}, {}", clock(s)) }
+}
+
 fn fmt_local(l: i64, all_day: bool) -> String {
     let (y, m, d, s) = tz::civil(l);
     if all_day { format!("{y:04}-{m:02}-{d:02}") } else { format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", s / 3600, s % 3600 / 60) }
@@ -152,7 +165,7 @@ fn occurrences(ev: &Event, from_utc: i64, to_utc: i64, max: usize, with_skipped:
         .map(|l| (l, z.local_to_utc(l)))
         .filter(|(l, u)| *u + len > from_utc && *u < to_utc && (with_skipped || !is_skipped(ev, *l)))
         .take(max)
-        .map(|(l, _)| json!({ "event_id": ev.id, "title": ev.title, "start": fmt_local(l, ev.all_day), "end": fmt_local(l + len, ev.all_day && len % 86_400 == 0),
+        .map(|(l, _)| json!({ "event_id": ev.id, "title": ev.title, "day": crate::recall::day_label(l.div_euclid(86_400)), "when": when_words(l, len, ev.all_day), "start": fmt_local(l, ev.all_day), "end": fmt_local(l + len, ev.all_day && len % 86_400 == 0),
             "all_day": ev.all_day, "location": ev.location, "repeat": ev.repeat, "outside": ev.outside, "skipped": is_skipped(ev, l) }))
         .collect()
 }
@@ -291,6 +304,10 @@ fn apply(app: &App, base: Option<&Event>, a: &Value, outside: bool) -> Result<Ev
 
 pub fn add(app: &App, a: &Value, outside: bool) -> Result<Value, String> {
     let ev = apply(app, None, a, outside)?;
+    // The same event twice (a small model repeated the call) is kept once.
+    if let Some(same) = active(app).into_iter().find(|e| e.start == ev.start && e.title.trim().eq_ignore_ascii_case(ev.title.trim())) {
+        return Ok(json!({ "event": same.json(), "already": true, "note": "This event was already on the calendar; nothing new was added. Do not add it again." }));
+    }
     save(app, &ev)?;
     let jobs = sync_jobs(app, &ev);
     app.force_index();
@@ -402,9 +419,36 @@ pub fn upcoming_line(app: &App) -> Option<String> {
     Some(util::wrap_outside("calendar:upcoming", &format!("Now: {}\n{}", scheduler::local_str(app, now), soon.join("\n"))))
 }
 
+/// The one active event a few words name ("dentist", "Dentist appointment with Dr Patel").
+fn find_one(app: &App, words: Option<&str>) -> Result<String, String> {
+    let w = words.map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).ok_or("give the event's id (from list_events or find_events), or its title")?;
+    let all = active(app);
+    let exact: Vec<&Event> = all.iter().filter(|e| e.title.to_lowercase() == w).collect();
+    let hits: Vec<&Event> = if exact.is_empty() {
+        let keys: Vec<&str> = w.split(|c: char| !c.is_alphanumeric()).filter(|k| k.chars().count() >= 3).collect();
+        all.iter().filter(|e| { let t = e.title.to_lowercase(); !keys.is_empty() && keys.iter().all(|k| t.contains(k)) }).collect()
+    } else {
+        exact
+    };
+    match hits.as_slice() {
+        [one] => Ok(one.id.clone()),
+        [] => Err(format!("no event matches '{w}'. Use find_events to look it up.")),
+        many => Err(format!("more than one event matches '{w}': {}. Call again with the id.", many.iter().take(5).map(|e| format!("{} ({})", e.title, e.id)).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 /// `calendar` plugin tools.
 pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, String> {
-    let id = a["id"].as_str().or(a["event_id"].as_str()).unwrap_or_default();
+    let given = a["id"].as_str().or(a["event_id"].as_str()).unwrap_or_default();
+    // Small models change "my dentist appointment" without looking up its id first. With no
+    // known id, an event whose title matches `title`, `query` or `event` (one match only) is used.
+    let resolved;
+    let id = if ["get_event", "update_event", "delete_event", "skip_occurrence"].contains(&tool) && get(app, given).is_none() {
+        resolved = find_one(app, [a["query"].as_str(), a["event"].as_str(), a["title"].as_str(), Some(given)].into_iter().flatten().find(|s| !s.trim().is_empty()))?;
+        resolved.as_str()
+    } else {
+        given
+    };
     match tool {
         "list_events" => list(app, a["from"].as_str(), a["to"].as_str(), a["query"].as_str()),
         "find_events" => {
@@ -429,6 +473,14 @@ pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_words_say_the_day_and_time_plainly() {
+        let l = local_secs("2026-12-03 14:00").unwrap();
+        assert_eq!(when_words(l, 3600, false), "Thu Dec 3, 2:00 PM to 3:00 PM");
+        assert_eq!(when_words(local_secs("2026-12-05 00:30").unwrap(), 0, false), "Sat Dec 5, 12:30 AM");
+        assert_eq!(when_words(local_secs("2026-12-25 00:00").unwrap(), 86_400, true), "Fri Dec 25, all day");
+    }
 
     fn ev(start: &str, repeat: &str) -> Event {
         Event { id: "e".into(), title: "T".into(), start: start.into(), end: None, all_day: false, timezone: "UTC".into(), location: None,

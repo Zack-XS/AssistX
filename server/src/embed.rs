@@ -13,12 +13,13 @@ use crate::util;
 use rusqlite::params;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS memory_vectors (
-  entry_id TEXT PRIMARY KEY, model TEXT NOT NULL, dim INTEGER NOT NULL, vec BLOB NOT NULL, text_hash TEXT NOT NULL
+  entry_id TEXT PRIMARY KEY, model TEXT NOT NULL, dim INTEGER NOT NULL, vec BLOB NOT NULL, text_hash TEXT NOT NULL,
+  ver INTEGER NOT NULL DEFAULT 0
 );
 "#;
 
@@ -137,70 +138,171 @@ pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
     if na == 0.0 || nb == 0.0 { 0.0 } else { dot / (na.sqrt() * nb.sqrt()) }
 }
 
-/// What gets embedded for an entry. Sensitive entries too: the vector stays on this computer.
-fn entry_text(e: &Entry) -> String {
-    let detail: String = e.detail.chars().take(1500).collect();
-    format!("{}\n{}\n{}\n{} {}", e.title, e.summary, detail, e.topic_path, e.tags.join(" "))
+/// Characters of an entry in one embedded piece (about 750 tokens; the model reads 2048).
+const PIECE_CHARS: usize = 3000;
+/// Pieces per entry. A very long entry is cut after this many.
+const MAX_PIECES: usize = 4;
+
+/// What gets embedded for an entry: piece 0 under the entry's own id, the rest as `<id>#<n>`.
+/// Sensitive entries too: the vector stays on this computer.
+fn pieces_of(e: &Entry) -> Vec<(String, String)> {
+    let chars: Vec<char> = e.detail.chars().collect();
+    let first: String = chars.iter().take(PIECE_CHARS).collect();
+    let mut out = vec![(e.id.clone(), format!("{}\n{}\n{}\n{} {}", e.title, e.summary, first, e.topic_path, e.tags.join(" ")))];
+    for (n, part) in chars.chunks(PIECE_CHARS).enumerate().skip(1).take(MAX_PIECES - 1) {
+        out.push((format!("{}#{n}", e.id), format!("{}\n{}", e.title, part.iter().collect::<String>())));
+    }
+    out
+}
+
+/// The entry a vector row belongs to (`m_1#2` -> `m_1`).
+fn base_id(id: &str) -> &str {
+    id.split('#').next().unwrap_or(id)
 }
 
 fn text_hash(text: &str) -> String {
     util::sha256_hex(text.as_bytes())[..16].to_string()
 }
 
-/// Entries whose vector is missing, from another model, or older than their text.
-pub fn stale(db: &Db, model: &str, limit: usize) -> Vec<(Entry, String)> {
-    let have: HashMap<String, (String, String)> = {
-        let c = db.lock();
-        c.prepare("SELECT entry_id, model, text_hash FROM memory_vectors")
-            .and_then(|mut st| st.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, String>(2)?)))).map(|x| x.flatten().collect()))
-            .unwrap_or_default()
-    };
-    memory::all_current(db)
-        .into_iter()
-        .filter_map(|e| {
-            let text = entry_text(&e);
-            let h = text_hash(&text);
-            match have.get(&e.id) {
-                Some((m, old)) if m == model && *old == h => None,
-                _ => Some((e, text)),
-            }
-        })
-        .take(limit)
-        .collect()
+/// Something about the vectors changed: searches must reload them. Call inside the same
+/// transaction (or lock) as the change.
+pub fn bump(c: &rusqlite::Connection) {
+    let r = c.execute("INSERT INTO meta (key, value) VALUES ('embed_gen', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1", []);
+    if let Err(e) = r {
+        eprintln!("embed: could not note a vector change: {e}");
+    }
 }
 
-/// Embed up to one pass worth of stale entries. Returns how many were stored.
+/// Entries whose vector is missing, from another model, or older than the entry (its version moved).
+/// One query: no entry is read or hashed unless it needs work.
+pub fn stale(db: &Db, model: &str, limit: usize) -> Vec<Entry> {
+    memory::needing_vectors(db, model, limit)
+}
+
+/// Embed up to one pass worth of stale entries. Returns how many entries were stored.
+/// A batch that fails is skipped; its entries stay stale for the next pass.
 pub fn embed_pending(db: &Db, emb: &dyn Embedder) -> Result<usize, String> {
     let model = emb.model();
-    // Vectors of entries that no longer exist (erased, forgotten) go.
-    let _ = db.lock().execute("DELETE FROM memory_vectors WHERE entry_id NOT IN (SELECT id FROM memory)", []);
-    let todo = stale(db, &model, BATCH * BATCHES_PER_PASS);
-    let mut done = 0;
-    for chunk in todo.chunks(BATCH) {
-        let texts: Vec<String> = chunk.iter().map(|(_, t)| t.clone()).collect();
-        let vecs = emb.embed(&texts, false)?;
+    {
+        // Vectors of entries that no longer exist (erased, forgotten) go.
         let c = db.lock();
-        for ((e, t), v) in chunk.iter().zip(vecs) {
-            let _ = c.execute(
-                "INSERT OR REPLACE INTO memory_vectors (entry_id, model, dim, vec, text_hash) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![e.id, model, v.len() as i64, to_blob(&v), text_hash(t)],
-            );
-            done += 1;
+        let n = c.execute("DELETE FROM memory_vectors WHERE (CASE WHEN instr(entry_id, '#') > 0 THEN substr(entry_id, 1, instr(entry_id, '#') - 1) ELSE entry_id END) NOT IN (SELECT id FROM memory)", []);
+        match n {
+            Ok(0) => {}
+            Ok(_) => bump(&c),
+            Err(e) => eprintln!("embed: cleanup failed: {e}"),
         }
     }
-    Ok(done)
+    let todo = stale(db, &model, BATCH * BATCHES_PER_PASS);
+    // (entry index, vector id, text)
+    let pieces: Vec<(usize, String, String)> = todo.iter().enumerate().flat_map(|(i, e)| pieces_of(e).into_iter().map(move |(id, t)| (i, id, t))).collect();
+    let mut vecs: Vec<Option<Vec<f32>>> = vec![None; pieces.len()];
+    let mut last_err: Option<String> = None;
+    for (k, chunk) in pieces.chunks(BATCH).enumerate() {
+        let texts: Vec<String> = chunk.iter().map(|p| p.2.clone()).collect();
+        // One bad batch must not stop the rest of the pass.
+        match emb.embed(&texts, false) {
+            Ok(v) if v.len() == chunk.len() => {
+                for (j, x) in v.into_iter().enumerate() {
+                    vecs[k * BATCH + j] = Some(x);
+                }
+            }
+            Ok(v) => {
+                eprintln!("embed: asked for {} vectors, got {}", chunk.len(), v.len());
+                last_err = Some("wrong number of vectors".into());
+            }
+            Err(e) => {
+                eprintln!("embed: batch of {} failed: {e}", chunk.len());
+                last_err = Some(e);
+            }
+        }
+    }
+    let mut done = 0;
+    let mut c = db.lock();
+    for (i, e) in todo.iter().enumerate() {
+        let mine: Vec<usize> = (0..pieces.len()).filter(|k| pieces[*k].0 == i).collect();
+        if mine.iter().any(|k| vecs[*k].is_none()) {
+            continue; // a piece failed: keep the old vectors and try the entry again next pass
+        }
+        let r = (|| -> rusqlite::Result<()> {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM memory_vectors WHERE entry_id = ?1 OR entry_id LIKE ?2", params![e.id, format!("{}#%", e.id)])?;
+            for k in &mine {
+                let v = vecs[*k].as_ref().unwrap();
+                tx.execute(
+                    "INSERT INTO memory_vectors (entry_id, model, dim, vec, text_hash, ver) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![pieces[*k].1, model, v.len() as i64, to_blob(v), text_hash(&pieces[*k].2), e.version],
+                )?;
+            }
+            bump(&tx);
+            tx.commit()
+        })();
+        match r {
+            Ok(()) => done += 1,
+            Err(err) => eprintln!("embed: could not store vectors for {}: {err}", e.id),
+        }
+    }
+    match last_err {
+        Some(e) if done == 0 => Err(e),
+        _ => Ok(done),
+    }
+}
+
+/// Vectors kept in memory between searches, one set per database, reloaded when `embed_gen` moves.
+struct Cached {
+    generation: String,
+    model: String,
+    rows: Vec<(String, Vec<f32>)>,
+}
+
+fn cache() -> &'static Mutex<HashMap<String, Cached>> {
+    static C: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
+    C.get_or_init(Default::default)
 }
 
 /// Entries ranked by cosine to the query vector (only vectors of the current model).
+/// The vectors are read from the database once and kept until they change.
 pub fn nearest(db: &Db, model: &str, q: &[f32], limit: usize) -> Vec<(String, f32)> {
-    let rows: Vec<(String, Vec<u8>)> = {
+    let (db_id, generation, allowed): (String, String, std::collections::HashSet<String>) = {
         let c = db.lock();
-        c.prepare("SELECT v.entry_id, v.vec FROM memory_vectors v JOIN memory m ON m.id = v.entry_id WHERE v.model = ?1 AND v.dim = ?2 AND m.status IN ('current', 'disputed')")
-            .and_then(|mut st| st.query_map(params![model, q.len() as i64], |r| Ok((r.get(0)?, r.get(1)?))).map(|x| x.flatten().collect()))
-            .unwrap_or_default()
+        let _ = c.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('embed_cache_id', ?1)", [util::new_id("ec")]);
+        let _ = c.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('embed_gen', '1')", []);
+        let get = |k: &str| c.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
+        let allowed = c.prepare("SELECT id FROM memory WHERE status IN ('current', 'disputed')")
+            .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect()))
+            .unwrap_or_default();
+        (get("embed_cache_id"), get("embed_gen"), allowed)
     };
-    let mut scored: Vec<(String, f32)> = rows.into_iter().map(|(id, b)| (id, cosine(q, &from_blob(&b)))).filter(|(_, s)| *s >= MIN_COSINE).collect();
-    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    let mut map = cache().lock().unwrap_or_else(|e| e.into_inner());
+    let fresh = map.get(&db_id).is_some_and(|c| c.generation == generation && c.model == model);
+    if !fresh {
+        let rows: Vec<(String, Vec<f32>)> = {
+            let c = db.lock();
+            c.prepare("SELECT entry_id, vec FROM memory_vectors WHERE model = ?1")
+                .and_then(|mut st| st.query_map([model], |r| Ok((r.get::<_, String>(0)?, from_blob(&r.get::<_, Vec<u8>>(1)?)))).map(|x| x.flatten().collect()))
+                .unwrap_or_else(|e| {
+                    eprintln!("embed: could not load vectors: {e}");
+                    vec![]
+                })
+        };
+        map.insert(db_id.clone(), Cached { generation, model: model.to_string(), rows });
+    }
+    let rows = &map[&db_id].rows;
+    // The best piece of each entry counts.
+    let mut best: HashMap<&str, f32> = HashMap::new();
+    for (id, v) in rows {
+        let base = base_id(id);
+        if !allowed.contains(base) || v.len() != q.len() {
+            continue;
+        }
+        let s = cosine(q, v);
+        if s >= MIN_COSINE {
+            let e = best.entry(base).or_insert(s);
+            if s > *e { *e = s; }
+        }
+    }
+    let mut scored: Vec<(String, f32)> = best.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
     scored.truncate(limit);
     scored
 }
@@ -235,8 +337,19 @@ pub fn hybrid(db: &Db, emb: Option<&dyn Embedder>, query: &str, limit: i64) -> R
     };
     let near = nearest(db, &emb.model(), &q, (limit * 3) as usize);
     let mut by_id: HashMap<String, Entry> = fts.iter().map(|e| (e.id.clone(), e.clone())).collect();
-    let fused = rrf(&[fts.iter().map(|e| e.id.clone()).collect(), near.iter().map(|n| n.0.clone()).collect()], limit as usize);
-    Ok(fused.into_iter().filter_map(|id| by_id.remove(&id).or_else(|| memory::get(db, &id))).filter(|e| e.status != "outdated").collect())
+    let missing: Vec<String> = near.iter().map(|n| n.0.clone()).filter(|id| !by_id.contains_key(id)).collect();
+    for e in memory::get_many(db, &missing) {
+        by_id.insert(e.id.clone(), e);
+    }
+    let mut lists = vec![fts.iter().map(|e| e.id.clone()).collect::<Vec<_>>(), near.iter().map(|n| n.0.clone()).collect()];
+    // A third, small vote: facts the assistant loaded or used lately rank a little higher.
+    let mut used: Vec<(&String, i64)> = by_id.iter().filter_map(|(id, e)| e.last_used.map(|t| (id, t))).collect();
+    if used.len() >= 2 {
+        used.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        lists.push(used.into_iter().map(|(id, _)| id.clone()).collect());
+    }
+    let fused = rrf(&lists, limit as usize);
+    Ok(fused.into_iter().filter_map(|id| by_id.remove(&id)).filter(|e| e.status != "outdated").collect())
 }
 
 // ---------------- in the app ----------------
@@ -386,5 +499,96 @@ mod tests {
         let (hits, _) = hybrid(&db, Some(&down as &dyn Embedder), "piano", 5).err().unwrap();
         assert_eq!(hits[0].id, e.id);
         assert_eq!(hybrid(&db, None, "piano", 5).ok().unwrap()[0].id, e.id);
+    }
+    /// Fails any batch that holds the word "poison", until `heal` is set.
+    struct Flaky {
+        inner: Fake,
+        heal: std::sync::atomic::AtomicBool,
+    }
+
+    impl Embedder for Flaky {
+        fn model(&self) -> String {
+            self.inner.model()
+        }
+        fn embed(&self, texts: &[String], q: bool) -> Result<Vec<Vec<f32>>, String> {
+            if !self.heal.load(std::sync::atomic::Ordering::SeqCst) && texts.iter().any(|t| t.contains("poison")) {
+                return Err("bad batch".into());
+            }
+            self.inner.embed(texts, q)
+        }
+    }
+
+    #[test]
+    fn one_failing_batch_is_skipped_and_retried_on_the_next_pass() {
+        let db = Db::open_memory().unwrap();
+        for i in 0..BATCH {
+            entry(&db, &format!("Car {i}"), "A vehicle");
+        }
+        let bad = entry(&db, "Poison", "poison goes here");
+        let f = Flaky { inner: Fake::new("f"), heal: false.into() };
+        assert_eq!(embed_pending(&db, &f).unwrap(), BATCH, "the good batch is stored although the last one failed");
+        assert_eq!(stale(&db, "f", 10).iter().map(|e| e.id.clone()).collect::<Vec<_>>(), vec![bad.id.clone()]);
+        f.heal.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(embed_pending(&db, &f).unwrap(), 1);
+        assert!(stale(&db, "f", 10).is_empty());
+    }
+
+    #[test]
+    fn an_unchanged_entry_is_never_embedded_twice() {
+        let db = Db::open_memory().unwrap();
+        let e = entry(&db, "Rex", "Their puppy");
+        let fake = Fake::new("once");
+        assert_eq!(embed_pending(&db, &fake).unwrap(), 1);
+        let calls = *fake.calls.lock().unwrap();
+        for _ in 0..3 {
+            assert_eq!(embed_pending(&db, &fake).unwrap(), 0);
+        }
+        assert_eq!(*fake.calls.lock().unwrap(), calls, "no entry was read and sent again");
+        memory::update(&db, &e.id, &json!({ "detail": "now bigger" }), "user", None, None).ok().unwrap();
+        assert_eq!(stale(&db, "once", 10).len(), 1, "a new version needs a new vector");
+    }
+
+    #[test]
+    fn a_long_entry_is_found_by_its_last_part() {
+        let db = Db::open_memory().unwrap();
+        let mut e = entry(&db, "Long notes", "Things written over time");
+        let detail = format!("{} I practise piano every day.", "filler ".repeat(700)); // about 4900 chars: the piano line is in piece 1
+        e = memory::update(&db, &e.id, &json!({ "detail": detail }), "user", None, None).ok().unwrap();
+        let fake = Fake::new("long");
+        embed_pending(&db, &fake).unwrap();
+        let n: i64 = db.lock().query_row("SELECT COUNT(*) FROM memory_vectors", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2, "two pieces");
+        let q = fake.embed(&["music".to_string()], true).unwrap().remove(0);
+        assert_eq!(nearest(&db, "long", &q, 5).first().map(|x| x.0.clone()), Some(e.id.clone()), "found through piece 1, reported once under the entry id");
+        assert_eq!(nearest(&db, "long", &q, 5).len(), 1);
+        memory::erase(&db, &e.id);
+        let n: i64 = db.lock().query_row("SELECT COUNT(*) FROM memory_vectors", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "erase removes every piece");
+    }
+
+    #[test]
+    fn the_vector_cache_follows_erase_and_new_entries() {
+        let db = Db::open_memory().unwrap();
+        let car = entry(&db, "Red hatchback", "A red car");
+        let fake = Fake::new("cache");
+        embed_pending(&db, &fake).unwrap();
+        let q = fake.embed(&["vehicle".to_string()], true).unwrap().remove(0);
+        assert_eq!(nearest(&db, "cache", &q, 5).len(), 1);
+        memory::erase(&db, &car.id);
+        assert!(nearest(&db, "cache", &q, 5).is_empty(), "an erased entry is gone from the cached vectors at once");
+        let van = entry(&db, "White van", "A vehicle for work");
+        embed_pending(&db, &fake).unwrap();
+        assert_eq!(nearest(&db, "cache", &q, 5).first().map(|x| x.0.clone()), Some(van.id.clone()), "a new vector shows up in the next search");
+    }
+
+    #[test]
+    fn two_databases_do_not_share_cached_vectors() {
+        let (a, b) = (Db::open_memory().unwrap(), Db::open_memory().unwrap());
+        entry(&a, "Red hatchback", "A red car");
+        let fake = Fake::new("two");
+        embed_pending(&a, &fake).unwrap();
+        let q = fake.embed(&["vehicle".to_string()], true).unwrap().remove(0);
+        assert_eq!(nearest(&a, "two", &q, 5).len(), 1);
+        assert!(nearest(&b, "two", &q, 5).is_empty());
     }
 }

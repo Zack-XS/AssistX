@@ -59,6 +59,7 @@ src/sandbox.rs           sandbox per run: macOS profile, Linux bubblewrap argume
 src/proxy.rs             per-run allowlist proxy; own DNS, refuses private addresses
 src/store.rs             plugin lifecycle: state, hash, drafts, cards, approve, rollback, install, secrets, build fetch
 src/memory.rs            inbox, entries, history, FTS5 search, trust, core facts, index lines
+src/memory_query.rs      smart queries: labels on every entry, filters (folder, person, kind, source, status, dates, confidence), sort, paging, `memory_overview`
 src/dreaming.rs          dreaming run, memory-only tools, core-built core facts, forget
 src/status.rs            health watch and GET /v1/status
 src/usage.rs             model_usage + power_samples, GET /v1/usage, GET /v1/security
@@ -103,7 +104,7 @@ tests/golden.rs          golden conversations, injection and auth tests
 
 Threads, turns, events: `POST,GET /v1/threads` · `GET,PATCH,DELETE /v1/threads/{id}` (`{model}`: this chat's own model, docs/12) · `GET,POST /v1/threads/{id}/messages` · `POST /v1/threads/{id}/cancel` · `GET /v1/threads/{id}/events` · `GET /v1/events` · `GET /v1/turns/{id}`
 Approvals, actions: `GET /v1/approvals` · `GET,POST /v1/approvals/{id}` · `GET /v1/actions` · `GET /v1/actions/{id}` · `POST /v1/actions/{id}/undo`
-Memory: `GET,POST /v1/memory` · `GET,PATCH,DELETE /v1/memory/{id}` · `GET /v1/memory/{id}/history` · `POST /v1/memory/{id}/forget` · `GET /v1/memory/core` · `GET /v1/memory/index`
+Memory: `GET,POST /v1/memory` (GET takes `q, folder, person, kind, source, status, since, until, min_confidence, sort, limit, offset`; answers `items`, `labels`, `total`, `next_offset`) · `GET /v1/memory/overview` · `GET,PATCH,DELETE /v1/memory/{id}` · `GET /v1/memory/{id}/history` · `POST /v1/memory/{id}/forget` · `GET /v1/memory/core` · `GET /v1/memory/index`
 Dreaming: `POST /v1/dreaming/run` · `GET /v1/dreaming/runs` · `GET /v1/dreaming/runs/{id}`
 Plugins: `GET /v1/plugins` · `GET,DELETE /v1/plugins/{id}` · `GET /v1/plugins/{id}/versions` · `GET /v1/plugins/{id}/diff` · `POST /v1/plugins/install` · `POST /v1/plugins/{id}/approve|reject|disable|rollback`
 Jobs, secrets, triggers: `GET,POST /v1/jobs` · `GET,PATCH,DELETE /v1/jobs/{id}` · `GET /v1/secrets` · `PUT,DELETE /v1/secrets/{name}` · `POST /v1/triggers/{source}`
@@ -157,9 +158,9 @@ Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,PO
 - **HTTPS through the proxy** is checked by host only (CONNECT), so build-mode "GET only" holds for plain HTTP, not inside TLS.
 - **The DB is encrypted** with SQLCipher (`src/db.rs`). Key: `AGENT_DB_KEY` (a passphrase) or else `data/db.key` (made on first run, 0600). A plain DB from an older version is encrypted at start and the plain copy kept as `data/core.db.plain-backup` (delete it by hand). The key file sits next to the DB, so this guards copies, backups and exports of the DB file, not a full copy of `data/`; set `AGENT_DB_KEY` from elsewhere for that. Secrets live inside the encrypted DB; the OS keychain (`keyring`) is still not used.
 - **OAuth** only for Spotify (`src/oauth.rs`, PKCE); **no install by URL**, **no signing**, **no MCP-wrapped plugins**.
-- **Forget** removes other entries built from the same sources instead of rewriting them.
+- **Forget** removes other entries built only from the forgotten messages. An entry with other sources stays, loses the forgotten ones, and is marked `disputed` + tag `review-after-forget` (it may still hold the fact; Status > memory counts them). It is not rewritten by a model.
 - Long chats are summed up (`src/summary.rs`, docs/02): past `AGENT_SUMMARY_AT_TOKENS` (default 12000) or 40 messages, the older part is folded into one stored summary by the turn's model; the newest 12 stay word for word.
-- Vectors are plain BLOBs scanned in Rust (no `sqlite-vec`); fine for thousands of entries.
+- Vectors are plain BLOBs scanned in Rust (no `sqlite-vec`); fine for thousands of entries. They are loaded once and kept in memory until `meta.embed_gen` moves (every vector write, erase or forget). An entry is re-embedded only when its `version` moves (`memory_vectors.ver`). Long entries are cut into up to 4 pieces of 3000 characters (`<id>#<n>`).
 - **No batches** of `low` approvals.
 - **No OpenAPI file** (`utoipa`).
 - **Multi-device** (`docs/07`) is not started.
@@ -224,3 +225,16 @@ The code runs all day on a Debian server, `ssh your-server`, at `http://your-ser
 
 - `src/embed.rs`: `AGENT_EMBED_MODEL` (server: `nomic-embed-text`) + `AGENT_EMBED_URL` (default local Ollama, loopback only). Vectors in `memory_vectors`, embedded in the background by the core timer (new, changed, backfill, model change); `search_memory` = FTS5 + vectors merged by RRF; falls back to FTS5 when the embedder is off or down.
 - `src/recipes.rs`: after an attended turn with 3+ successful plugin calls, one low-risk `question` card offers to save the steps as a recipe (typed values become `{{placeholders}}`). Core tools `list_recipes`, `run_recipe {name, inputs}`, `forget_recipe`; index line `recipes`; Settings > Recipes in the page. An `outside` recipe asks before every step.
+
+## Memory care (added Dec 2026)
+
+- `memory::update`, `create`, `erase` and `dreaming::forget` each run in one transaction; `update` reads, checks `expect_updated` and writes under one lock. A failed write is logged (`memory: ... failed`) and `update` returns `UpdateError::Db`.
+- `memory_history` keeps the newest 20 versions per entry (`HISTORY_KEEP`).
+- Search by meaning (`src/embed.rs`): one query finds entries needing a vector (`memory::needing_vectors`); a failed batch is skipped; vectors are cached in memory per database; `last_used` adds a small third vote in `hybrid`.
+- `GET /v1/status` has a `memory` block (`status::memory_health`): entries, disputed, `review-after-forget`, doubtful, unused 180 days, notes waiting, search by meaning, and per-cue hit rates from the audit event `memory.search_check {searched, retried, cues, hits}` over 30 days.
+- The page shows "Where this came from" (source messages with dates) when a memory row is opened.
+- Memory is meant to grow large and stay easy to reach: nothing prunes or caps it. Every entry has plain labels (`kind`, `folder`, `about`, `said_by`, `sure`, `status`, `updated`). Core tools `search_memory` (words and/or label filters, `sort`, `limit`, `offset`; no words = browse in SQL) and `memory_overview` (the table of contents, each count with the filter that reaches it) are in `src/memory_query.rs`; the API has the same filters on `GET /v1/memory` and `GET /v1/memory/overview`.
+- `about {name}` (core tool): everything about one person, place or thing in one answer (profile facts, newest timeline lines, other files, links, dates coming up, notes that only mention it). `name` may be "my mom": `memory_query::resolve_relations` finds the profile whose `Relation:` line says mom/mum/mother (a relation to someone else, like "mother of Mia", does not count). `search_memory` does the same swap and reports it in `resolved`.
+- Hot paths read only what they need: names for the per-message hint (`memory::known_name_entries`), dates for the prompt (`dated_entries`), folder counts (`folder_stats`), weakest entries (`weakest`), one folder (`entries_in_folder`). Links between people are cached (`App::link_labels`) until memory changes. The page opens one folder at a time (`GET /v1/memory?folder=&direct=1&limit=40&offset=`), so memory can be any size.
+- Memory page: search box, Filters (folder, kind, who said it, status, order), "What it remembers" chips (kind, source, not sure) and People, then About you and Folders. Every row shows `kind · who said it · how sure · date`; opening a row shows where it came from.
+- `evals/cases.json` has 26 memory cases (`mem-*`): the right tool for a memory question is `search_memory`, `about` or `memory_overview`; math and thanks need no tool.

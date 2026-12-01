@@ -38,7 +38,8 @@ How the server is built, part by part.
 - [Events](architecture/events.md): The event stream: format, replay and every event type.
 - [Turn engine](architecture/turn-engine.md): How one turn runs: threads, queues, the Safety Gate, limits and endings.
 - [Prompt system](architecture/prompt-system.md): The layers of the prompt, the index, outside content and the budget.
-- [Memory](architecture/memory.md): Memory stores, entries, trust, folders, profiles, links, search and forget.
+- [Memory](architecture/memory.md): Memory stores, entries, trust, folders, profiles, links, search, safe writes, forget and health.
+- [Memory queries](architecture/memory-queries.md): Reach any fact in a very large memory: labels, filters, paging, the overview, the about tool and the API.
 - [Recipes](architecture/recipes.md): Saved multi-step tool runs the user can replay.
 - [Plugin format](architecture/plugins.md): Plugin folders, plugin.yaml, tags, tools, sandbox and sharing.
 - [Scheduler and notices](architecture/scheduler-and-notices.md): Jobs, alarms, reminders, tasks, sounds and unasked notices.

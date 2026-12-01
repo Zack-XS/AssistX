@@ -156,6 +156,9 @@ pub fn refresh_dates(app: &App) -> usize {
         if let Some(name) = e.title.strip_suffix(" timeline") {
             summary = timeline_summary(name, &detail, t);
             detail = sort_timeline(&detail);
+        } else if let Some(name) = e.title.strip_suffix(" profile").filter(|_| crate::links::folder_key(&e.topic_path).is_some()) {
+            // Profiles written before summaries listed the facts get the new summary too.
+            summary = profile_summary(name, &detail);
         }
         if summary != e.summary || detail != e.detail {
             let _ = memory::update(&app.db, &e.id, &json!({ "summary": summary, "detail": detail }), "core", None, None);
@@ -215,6 +218,13 @@ fn slot_of(f: &str) -> Option<&'static str> {
         }
         if w == "grade" && (num(prev) || num(next)) {
             return Some("grade");
+        }
+        // "lives in", "moved to", "based in", "living in", "now in", "relocated to", "staying in"
+        // all describe a current home city — only one can be true at a time.
+        if ["lives", "moved", "based", "living", "relocated", "staying", "resides", "settled"].contains(&w.as_str())
+            && ["in", "to", "at"].contains(&next)
+        {
+            return Some("location");
         }
     }
     None
@@ -396,9 +406,19 @@ fn profile_summary(name: &str, detail: &str) -> String {
     if let Some(l) = get("Likes") {
         s.push_str(&format!(" Likes {l}."));
     }
-    let n = crate::links::facts_of(detail).len();
-    if n > 0 {
-        s.push_str(&format!(" {n} {}.", if n == 1 { "fact" } else { "facts" }));
+    if let Some(d) = get("Dislikes") {
+        s.push_str(&format!(" Dislikes {d}."));
+    }
+    // The facts themselves, not "1 fact": search results show only this summary, and a small
+    // model answered "I don't know" to "can Leo eat peanut butter?" because "allergic to peanuts"
+    // sat behind a count it never loaded.
+    let facts = crate::links::facts_of(detail);
+    if !facts.is_empty() {
+        let shown: Vec<String> = facts.iter().take(4).map(|f| util::clean_line(f.trim_end_matches('.'), 14)).collect();
+        s.push_str(&format!(" {}.", shown.join("; ")));
+        if facts.len() > 4 {
+            s.push_str(&format!(" (+{} more: load it)", facts.len() - 4));
+        }
     }
     s
 }
@@ -463,6 +483,36 @@ fn old_detail(app: &App, folder: &str, title: &str) -> String {
 /// Remember something about one person, place or thing. `a`:
 /// `kind` (person | place | thing, default person), `name`, `relation`, `birthday`, `likes`, `dislikes`,
 /// `groups`, `facts` (each a text, or `{text, date?, with?}`), `confidence`.
+/// Text that is about something happening on a day: a time, or words like today, tonight,
+/// appointment, party. "Allergic to chicken" is not.
+pub fn happens_today(text: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "today", "tonight", "this morning", "this afternoon", "this evening", "noon", "appointment", "meeting", "party",
+        "dinner", "lunch", "breakfast", "visit", "game", "show", "class", "lesson", "trip", "flight", "match", "concert",
+        "went", "met", "saw", "had", "started", "finished", "won", "lost", "moved", "born", "died", "married", "birthday",
+    ];
+    let t = text.to_lowercase();
+    let time = t.split(|c: char| c.is_whitespace()).any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
+        (w.contains(':') && w.chars().any(|c| c.is_ascii_digit())) || ((w.ends_with("am") || w.ends_with("pm")) && w.chars().next().is_some_and(|c| c.is_ascii_digit()))
+    });
+    let padded = format!(" {} ", t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    time || WORDS.iter().any(|k| padded.contains(&format!(" {k} ")))
+}
+
+#[cfg(test)]
+mod today_tests {
+    #[test]
+    fn plain_facts_are_not_events() {
+        assert!(!super::happens_today("Allergic to chicken"));
+        assert!(!super::happens_today("Full name: Sam"));
+        assert!(!super::happens_today("Likes shadows")); // "had" only as a word
+        assert!(super::happens_today("Dentist appointment"));
+        assert!(super::happens_today("Lunch with Kim at 1pm"));
+        assert!(super::happens_today("Call at 9:30"));
+    }
+}
+
 /// A fact with `date` (`2026-11-20`) goes to the timeline with its exact weekday and status; `with`
 /// names other people who get the same line on their own timeline (and a folder if they have none).
 pub fn remember(app: &App, a: &Value, sources: &[String], trust: Trust, by: &str) -> Result<Value, String> {
@@ -504,7 +554,13 @@ pub fn remember(app: &App, a: &Value, sources: &[String], trust: Trust, by: &str
         match date.filter(|d| !d.trim().is_empty()) {
             Some(d) => {
                 let day = day_of(d.trim()).ok_or_else(|| format!("date '{d}' must look like 2026-11-20 (work it out from the Now line)"))?;
-                dated.push((text, day, with));
+                // Small models put today's date on plain facts ("allergic to chicken"). A fact dated
+                // today that says nothing about today is a plain fact, not a timeline event.
+                if day == t && !happens_today(&text) {
+                    plain.push(annotate_at(text.trim(), t));
+                } else {
+                    dated.push((text, day, with));
+                }
             }
             None => plain.push(annotate_at(text.trim(), t)),
         }
@@ -660,7 +716,22 @@ mod tests {
         assert!(crate::links::facts_of(&c).iter().all(|f| !f.contains("Monte Cristo")), "{c}");
         assert!(crate::links::facts_of(&c).iter().any(|f| f.starts_with("Now: reading Dune")), "{c}");
         assert_eq!(facts(&c, &[], &[], None, d("2027-03-04")), c, "merging nothing changes nothing");
-        assert_eq!(profile_summary("Max", "Facts:\n- One\nBefore:\n- Old (until 2027-01-01)"), "Max. 1 fact.");
+        assert_eq!(profile_summary("Max", "Facts:\n- One\nBefore:\n- Old (until 2027-01-01)"), "Max. One.", "facts are shown, old ones are not");
+        assert_eq!(profile_summary("Leo", "Relation: son\nFacts:\n- Allergic to peanuts"), "Leo: son. Allergic to peanuts.");
+    }
+
+    #[test]
+    fn location_slot_replaces_old_city() {
+        let t = d("2026-11-30");
+        let a = facts("", &["Lives in Kelowna"], &[], None, t);
+        assert!(a.contains("- Lives in Kelowna"), "{a}");
+        let t2 = d("2026-12-01");
+        let b = facts(&a, &["Moved to Vancouver"], &[], None, t2);
+        // old city should be in Before, new city in Facts
+        let active: Vec<String> = crate::links::facts_of(&b).into_iter().filter(|f| !f.contains("until")).collect();
+        assert!(active.iter().any(|f| f.contains("Vancouver")), "Vancouver not in active facts: {b}");
+        assert!(!active.iter().any(|f| f.contains("Kelowna")), "Kelowna still in active facts: {b}");
+        assert!(b.contains("Before:") && b.contains("Kelowna"), "Kelowna not retired: {b}");
     }
 
     #[test]

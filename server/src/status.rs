@@ -80,6 +80,59 @@ pub fn overview(app: &App) -> Value {
     })
 }
 
+/// The state of memory in numbers: what needs a look, whether search by meaning keeps up, and how
+/// often each cue phrase led to a real find (last 30 days). Shown on the Status screen.
+pub fn memory_health(app: &App) -> Value {
+    use crate::util::unix_now;
+    let now = unix_now();
+    let day = 86_400;
+    let (entries, disputed, review, doubtful, unused, waiting, checks) = {
+        let c = app.db.lock();
+        let n = |sql: &str, p: &[&dyn rusqlite::ToSql]| c.query_row(sql, p, |r| r.get::<_, i64>(0)).unwrap_or(0);
+        let checks: Vec<String> = c.prepare("SELECT detail FROM audit_events WHERE kind = 'memory.search_check' AND ts > ?1 ORDER BY n DESC LIMIT 5000")
+            .and_then(|mut st| st.query_map([now - 30 * day], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect()))
+            .unwrap_or_default();
+        (
+            n("SELECT COUNT(*) FROM memory WHERE status IN ('current', 'disputed')", &[]),
+            n("SELECT COUNT(*) FROM memory WHERE status = 'disputed'", &[]),
+            n("SELECT COUNT(*) FROM memory WHERE tags LIKE '%review-after-forget%'", &[]),
+            n("SELECT COUNT(*) FROM memory WHERE status = 'current' AND confidence < 0.4", &[]),
+            n("SELECT COUNT(*) FROM memory WHERE status = 'current' AND updated < ?1 AND (last_used IS NULL OR last_used < ?1)", &[&(now - 180 * day)]),
+            n("SELECT COUNT(*) FROM inbox WHERE status = 'pending'", &[]),
+            checks,
+        )
+    };
+    // cue -> (turns, searched, found)
+    let mut by_cue: std::collections::BTreeMap<String, (i64, i64, i64)> = Default::default();
+    let (mut turns, mut found_turns) = (0i64, 0i64);
+    for d in &checks {
+        let Ok(v) = serde_json::from_str::<Value>(d) else { continue };
+        let found = v["hits"].as_i64().unwrap_or(0) > 0;
+        turns += 1;
+        found_turns += found as i64;
+        for cue in v["cues"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let e = by_cue.entry(cue.to_string()).or_default();
+            e.0 += 1;
+            e.1 += (v["searched"] == true) as i64;
+            e.2 += found as i64;
+        }
+    }
+    let mut cues: Vec<Value> = by_cue.into_iter().map(|(cue, (t, s, f))| json!({ "cue": cue, "turns": t, "searched": s, "found": f })).collect();
+    cues.sort_by(|a, b| b["turns"].as_i64().cmp(&a["turns"].as_i64()));
+    cues.truncate(20);
+    let search = crate::embed::status(app);
+    let mut problems: Vec<String> = Vec::new();
+    if review > 0 { problems.push(format!("{review} facts kept after a forget need a look")); }
+    if search["on"] == true && search["waiting"].as_i64().unwrap_or(0) > 50 { problems.push("many facts are waiting for search by meaning".into()); }
+    if search["backing_off"] == true { problems.push("search by meaning is paused after an error".into()); }
+    json!({
+        "entries": entries, "disputed": disputed, "needs_review_after_forget": review, "doubtful": doubtful,
+        "unused_180_days": unused, "notes_waiting": waiting, "search_by_meaning": search,
+        "memory_questions_30_days": { "turns": turns, "found_something": found_turns, "cues": cues },
+        "problems": problems,
+    })
+}
+
 /// From the core timer: at most every 5 minutes, in the background, never blocking the timer.
 pub fn maybe_watch(app: &std::sync::Arc<App>) {
     let now = crate::util::unix_now();

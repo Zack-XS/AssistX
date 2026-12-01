@@ -103,8 +103,43 @@ pub fn now_line(app: &App) -> String {
     let (h, m) = ((secs / 3600) as i64, ((secs % 3600) / 60) as i64);
     let (h12, ampm) = (if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" });
     let sign = if off < 0 { '-' } else { '+' };
-    format!("Now: {} {} {} {}, {}:{:02} {} ({}), UTC{}{:02}:{:02}. Use this for today, tonight and any time you say; never guess the time.",
-        DAYS[(local.div_euclid(86_400) + 4).rem_euclid(7) as usize], d, MONTHS[(mo as usize).saturating_sub(1).min(11)], y, h12, m, ampm, app.cfg.timezone, sign, off.abs() / 3600, (off.abs() % 3600) / 60)
+    // The next days with their dates: small models put "Wednesday" on the wrong date when they
+    // count weekdays themselves (a Wednesday meeting landed on Thursday Dec 3).
+    let today = local.div_euclid(86_400);
+    let week: Vec<String> = (0..8).map(|i| {
+        let day = today + i;
+        let label = match i { 0 => "today".to_string(), 1 => "tomorrow".to_string(), _ => DAYS[(day + 4).rem_euclid(7) as usize].to_string() };
+        format!("{label} = {}", crate::recall::iso_day(day))
+    }).collect();
+    format!("Now: {} {} {} {}, {}:{:02} {} ({}), UTC{}{:02}:{:02}. Use this for today, tonight and any time you say; never guess the time.\nDays: {}. A day name means the next one in this list; use its date as written.",
+        DAYS[(today + 4).rem_euclid(7) as usize], d, MONTHS[(mo as usize).saturating_sub(1).min(11)], y, h12, m, ampm, app.cfg.timezone, sign, off.abs() / 3600, (off.abs() % 3600) / 60, week.join(", "))
+}
+
+/// Reminder text as the user should read it. Small models write "Remind the user to take my
+/// vitamins."; this gives "Take your vitamins". Drops a leading "remind me/the user to", turns
+/// "my/me/I" into "your/you", starts with a capital and drops the end full stop.
+pub fn reminder_words(text: &str) -> String {
+    let mut t = text.trim().to_string();
+    for lead in ["remind the user to ", "remind user to ", "remind me to ", "remind the user that ", "remind me that ", "remind the user about ", "remind me about ", "reminder to ", "reminder: ", "the user should ", "user should "] {
+        if t.to_lowercase().starts_with(lead) {
+            t = t[lead.len()..].to_string();
+            break;
+        }
+    }
+    let swapped: Vec<String> = t.split(' ').map(|w| {
+        let core = w.trim_end_matches(['.', ',', '!', '?', ';', ':']);
+        let tail = &w[core.len()..];
+        let new = match core {
+            "my" => "your", "My" => "Your", "me" => "you", "I" => "you", "I'm" => "you're", "mine" => "yours", "myself" => "yourself",
+            "the user's" => "your", _ => core,
+        };
+        format!("{new}{tail}")
+    }).collect();
+    let mut t = swapped.join(" ").trim().trim_end_matches('.').trim().to_string();
+    if let Some(c) = t.chars().next() {
+        t = c.to_uppercase().collect::<String>() + &t[c.len_utf8()..];
+    }
+    if t.is_empty() { text.trim().to_string() } else { t }
 }
 
 pub fn local_str(app: &App, utc: i64) -> String {
@@ -263,6 +298,9 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
         crate::sounds::check(app, s)?;
     }
     let id = util::new_id("job");
+    // Reminders are read by the user: "Remind the user to take my vitamins" becomes "Take your vitamins".
+    let tidy = if kind == "task" { text.to_string() } else { reminder_words(text) };
+    let text = tidy.as_str();
     // Something from outside content may remind, but never ring (no 3 a.m. alarms from a web page).
     let ring = x.ring && !outside;
     app.db.lock().execute(
@@ -272,7 +310,11 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
     if on_event && schedule["on"] == "place" {
         fences_changed(app);
     }
-    Ok(json!({ "id": id, "kind": kind, "name": x.name, "next_run": next.map(util::iso), "next_run_local": next.map(|n| local_str(app, n)), "timezone": tzname, "outside": outside, "ring": ring, "sound": x.sound, "schedule": schedule }))
+    // `when_text` says plainly whether it repeats, so the reply to the user does too.
+    let when_text = next.map(|n| when_words(&local_str(app, n), &repeat_words(&schedule)));
+    Ok(json!({ "id": id, "kind": kind, "name": x.name, "next_run": next.map(util::iso), "next_run_local": next.map(|n| local_str(app, n)), "when_text": when_text,
+        "note": if when_text.as_deref().is_some_and(|w| w.contains("repeats")) { Some("Tell the user it repeats (see when_text). If they meant one day only, cancel it and use dates instead of days.") } else { None },
+        "timezone": tzname, "outside": outside, "ring": ring, "sound": x.sound, "schedule": schedule }))
 }
 
 fn job_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
@@ -301,11 +343,94 @@ pub fn list_jobs(app: &App, include_system: bool) -> Vec<Value> {
     drop(c);
     for j in &mut out {
         if let Some(n) = j["next_run_ts"].as_i64() {
-            j["next_run_local"] = json!(local_str(app, n));
+            let local = local_str(app, n);
+            j["next_run_local"] = json!(local);
+            // Words a small model can repeat without misreading a date ("Sat Nov 28, 06:30, once").
+            let repeat = repeat_words(&j["schedule"]);
+            j["when_text"] = json!(when_words(&local, &repeat));
         }
         j.as_object_mut().map(|o| o.remove("next_run_ts"));
+        // Place jobs carry only a place id; give the name and a plain line, so a small model does
+        // not make up a street ("when you arrive at Save-On-Foods, after 17:00").
+        if j["schedule"]["on"] == "place" {
+            let s = j["schedule"].clone();
+            let name = s["place"].as_str().and_then(|p| crate::location::get_place(app, p)).and_then(|p| p["name"].as_str().map(String::from)).unwrap_or_else(|| "a place".into());
+            let mut line = format!("when you {} {name}", if s["when"] == "leave" { "leave" } else { "arrive at" });
+            if let Some(a) = s["after"].as_str() { line.push_str(&format!(", after {a}")); }
+            if let Some(b) = s["before"].as_str() { line.push_str(&format!(", before {b}")); }
+            if s["days"].is_array() { line.push_str(&format!(", on {}", days_words(&s["days"]))); }
+            if s["once"] == false { line.push_str(", every time"); }
+            j["place_name"] = json!(name);
+            j["when_text"] = json!(line);
+        }
     }
     out
+}
+
+/// Alarms, reminders and tasks that fired in the last 24 hours, in local time.
+pub fn recent_runs(app: &App) -> Vec<Value> {
+    let since = util::unix_now() - 86_400;
+    let rows: Vec<(String, String, i64, String)> = {
+        let c = app.db.lock();
+        c.prepare("SELECT kind, COALESCE(NULLIF(name, ''), text), last_run, status FROM jobs WHERE last_run > ?1 AND kind != 'system' ORDER BY last_run DESC LIMIT 15")
+            .and_then(|mut st| st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|x| x.flatten().collect()))
+            .unwrap_or_default()
+    };
+    rows.into_iter().map(|(kind, what, at, status)| json!({ "kind": kind, "what": what, "at_local": local_str(app, at), "finished": status == "done" })).collect()
+}
+
+/// Reminder text that is really a job to do when it fires: tell what is on a list, check the
+/// weather, play music, look something up. Plain things to remember ("Buy milk") are not.
+pub fn needs_work(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    const STARTS: &[&str] = &["tell me what", "tell me how", "tell me if", "tell me my", "tell the user what", "tell the user how", "what's on", "what is on",
+        "check ", "look up", "find out", "show me", "read me", "read out", "list my", "play ", "turn on", "turn off", "start my", "summarize", "how many"];
+    const HAS: &[&str] = &["to-do list", "todo list", "shopping list", "weather", "my calendar", "workout plan", "what's on", "what is on", "how many"];
+    STARTS.iter().any(|s| t.starts_with(s)) || (t.starts_with("tell me") && HAS.iter().any(|h| t.contains(h)))
+}
+
+/// "once", "repeats weekdays", "repeats every Monday", ... from a time schedule.
+fn repeat_words(s: &Value) -> String {
+    const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    if s["days"].is_array() {
+        let d: Vec<i64> = s["days"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+        if let [one] = d.as_slice() {
+            return format!("repeats every {}", NAMES.get(*one as usize).unwrap_or(&"week"));
+        }
+        return format!("repeats {}", days_words(&s["days"]));
+    }
+    if s["every_minutes"].is_number() {
+        return format!("repeats every {} minutes", s["every_minutes"]);
+    }
+    match s["every"].as_str() {
+        Some("day" | "days") => "repeats every day".to_string(),
+        Some("week") => format!("repeats every {}", s["weekday"].as_i64().and_then(|w| NAMES.get(w as usize)).unwrap_or(&"week")),
+        Some(o) => format!("repeats every {o}"),
+        None => "once".to_string(),
+    }
+}
+
+/// `2026-11-28 06:30` + "once" -> "next Sat Nov 28, 06:30, once": words a small model repeats
+/// without misreading the date.
+fn when_words(local: &str, repeat: &str) -> String {
+    let day = crate::remember::day_of(local.get(..10).unwrap_or("")).unwrap_or(0);
+    let (_, m, d, _) = tz::civil(day * 86_400);
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m as usize).clamp(1, 12) - 1];
+    let wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(day + 4).rem_euclid(7) as usize];
+    format!("next {wd} {month} {d}, {}, {repeat}", local.get(11..16).unwrap_or(""))
+}
+
+/// `[1,2,3,4,5]` -> "weekdays", `[0,6]` -> "weekends", else short day names.
+fn days_words(days: &Value) -> String {
+    let mut d: Vec<i64> = days.as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+    d.sort();
+    d.dedup();
+    match d.as_slice() {
+        [1, 2, 3, 4, 5] => "weekdays".into(),
+        [0, 6] => "weekends".into(),
+        [0, 1, 2, 3, 4, 5, 6] => "every day".into(),
+        _ => d.iter().filter_map(|i| ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].get(*i as usize)).copied().collect::<Vec<_>>().join(", "),
+    }
 }
 
 pub fn cancel_job(app: &App, id: &str) -> bool {
@@ -415,7 +540,7 @@ pub fn notification(app: &Arc<App>, b: &Value) -> Result<Value, String> {
     let hay = format!("{title}\n{text}").to_lowercase();
     let mut started = vec![];
     for (id, task, sched, fired) in jobs {
-        if sched["on"] != "notification" || sched["app"].as_str() != Some(pkg) {
+        if sched["on"] != "notification" || !sched["app"].as_str().is_some_and(|a| a == pkg || a.eq_ignore_ascii_case(&label)) {
             continue;
         }
         if let Some(word) = sched["contains"].as_str().filter(|w| !w.is_empty())
@@ -454,7 +579,8 @@ pub(crate) fn in_window(app: &App, sched: &Value, now: i64) -> bool {
 /// The user arrived at or left a place. Starts every matching job (reminder: a notice; task: a run).
 /// At most once every 10 minutes each; a job with `once` is finished after it fires.
 pub fn place_event(app: &Arc<App>, place: &str, what: &str) {
-    crate::detect::on_place(app, place, what); // leaving home (docs/10, Noticing)
+    // Leaving home (docs/10, Noticing): its one notice lists the leave reminders waiting on Home.
+    let gathered = crate::detect::on_place(app, place, what);
     let now = util::unix_now();
     let jobs: Vec<(String, String, String, Value, Option<i64>, bool)> = {
         let c = app.db.lock();
@@ -479,8 +605,10 @@ pub fn place_event(app: &Arc<App>, place: &str, what: &str) {
         crate::audit::event(app, "place.job", json!({ "job": id, "kind": kind, "place": label, "what": what, "once": once }));
         let _ = app.db.lock().execute(
             "UPDATE jobs SET fired_at = ?1, last_run = ?1, runs = runs + 1, status = CASE WHEN ?2 THEN 'done' ELSE status END WHERE id = ?3", params![now, once, id]);
-        if kind == "reminder" {
-            notice_for_job(app, "urgent", &text, &id);
+        if kind == "reminder" && gathered && what == "leave" {
+            // Already in the "Leaving home" notice: one notice, not two.
+        } else if kind == "reminder" {
+            notice_for_job(app, if outside { "normal" } else { "urgent" }, &text, &id);
         } else {
             let ev = json!({ "what": "place", "when": what, "place": label, "package": format!("place:{place}") });
             start_task(app, &id, &text, outside, false, Some(ev));
@@ -672,6 +800,10 @@ fn make_timed(app: &App, kind: &str, a: &Value, outside: bool, created_by: &str,
         times.push(t.trim().to_string());
     }
     times.dedup();
+    // A reminder on given dates with no time: 09:00 (an alarm always needs its time).
+    if times.is_empty() && !alarm && !a["dates"].is_null() {
+        times.push("09:00".into());
+    }
     if times.is_empty() {
         return Err("time is required, e.g. time \"07:00\" or times [\"06:30\",\"07:00\"]".into());
     }
@@ -722,7 +854,7 @@ fn make_timed(app: &App, kind: &str, a: &Value, outside: bool, created_by: &str,
     let ids: Vec<Value> = made.iter().map(|j| j["id"].clone()).collect();
     Ok(json!({
         "id": ids[0], "ids": ids, "created": made.len(), "skipped": skipped,
-        "items": made.iter().map(|j| json!({ "id": j["id"], "next_run_local": j["next_run_local"] })).collect::<Vec<_>>(),
+        "items": made.iter().map(|j| json!({ "id": j["id"], "next_run_local": j["next_run_local"], "when_text": j["when_text"] })).collect::<Vec<_>>(),
     }))
 }
 
@@ -864,10 +996,23 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             if text.trim().is_empty() {
                 return Err("text is required".into());
             }
+            // Small models "remind" in 0 minutes to tell the user something now; that is notify.
+            if a["in_minutes"].as_f64().is_some_and(|m| m < 1.0) {
+                return Err("A reminder is for later (in_minutes 1 or more). To tell the user something now, call the built-in tool notify {text} instead.".into());
+            }
             let sched = if let Some(m) = a["in_minutes"].as_i64() {
                 in_minutes_schedule(app, m)
             } else {
-                let at = a["at"].as_str().ok_or("give at (2026-11-14 15:00 or 15:00) or in_minutes")?;
+                // Small models give a day without a time ("2 days before the bill": dates
+                // ["2026-12-03"]). A day alone means 09:00 that day.
+                let day = a["date"].as_str().or_else(|| a["dates"].as_array().and_then(|d| d.first()).and_then(|d| d.as_str())).or(a["dates"].as_str()).map(str::trim);
+                let clock = a["time"].as_str().or(a["at"].as_str().filter(|t| t.trim().len() <= 5)).unwrap_or("09:00").trim();
+                let joined;
+                let at = match (a["at"].as_str().filter(|t| t.trim().len() > 5), day) {
+                    (Some(full), _) => full,
+                    (None, Some(d)) if d.len() == 10 => { joined = format!("{d} {clock}"); joined.as_str() }
+                    _ => a["at"].as_str().or(a["time"].as_str()).ok_or("give at (2026-11-14 15:00 or 15:00), a date (2026-11-14, 09:00 is used), or in_minutes")?,
+                };
                 json!({ "at": next_clock_time(app, at)?, "timezone": a["timezone"] })
             };
             let ring = a["ring"].as_bool().unwrap_or(false);
@@ -921,7 +1066,15 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             if text.trim().is_empty() {
                 return Err("text is required: say what to do each time the notification comes".into());
             }
-            let app_id = a["app"].as_str().map(str::trim).filter(|x| !x.is_empty()).ok_or("app is required: the app's package name, e.g. com.google.android.gm for Gmail (see known_apps)")?;
+            let given = a["app"].as_str().map(str::trim).filter(|x| !x.is_empty()).ok_or("app is required: the app's package name, e.g. com.google.android.gm for Gmail (see known_apps)")?;
+            // Small models give the app's name ("WhatsApp"); the phone sends package names.
+            let app_id = if given.contains('.') {
+                given
+            } else {
+                let g = given.to_lowercase();
+                KNOWN_APPS.iter().find(|(_, n)| n.to_lowercase() == g || n.to_lowercase().split(' ').next() == Some(g.as_str())).map(|(p, _)| *p)
+                    .ok_or_else(|| format!("'{given}' is not a package name. Call known_apps and use its `app` value (WhatsApp is com.whatsapp)."))?
+            };
             if !app_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_') {
                 return Err("app must be a package name like com.google.android.gm".into());
             }
@@ -937,6 +1090,12 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             }
             if text.trim().is_empty() {
                 return Err("text is required".into());
+            }
+            // A reminder only shows its words. "Tell me what's on my to-do list" needs a look-up when
+            // it fires, so it is a task (which asks the user first): say so instead of saving words
+            // that would only read "Tell me what's on my to-do list" at the door.
+            if tool == "remind_at_place" && needs_work(text) {
+                return Err(format!("\"{}\" needs something looked up or done when it fires, so a reminder cannot do it. Call run_task_at_place with the same place and text instead.", util::clean_line(text, 12)));
             }
             let mut sched = place_schedule(app, a)?;
             if tool == "run_task_at_place" {
@@ -956,7 +1115,8 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
         "unskip_day" => skip_job_day(app, a["result"]["id"].as_str().or(a["id"].as_str()).unwrap_or_default(), a["result"]["date"].as_str().or(a["date"].as_str()).unwrap_or_default(), true),
         "update_job" => update_job(app, a["id"].as_str().unwrap_or_default(), a, outside),
         "restore_job" => restore_job(app, &a["result"]["previous"]),
-        "list_jobs" => Ok(json!({ "jobs": list_jobs(app, false), "ringing": ringing(app) })),
+        "list_jobs" => Ok(json!({ "jobs": list_jobs(app, false), "ringing": ringing(app), "already_happened": recent_runs(app),
+            "note": "already_happened lists what rang, was sent or ran in the last 24 hours: it is done, not missing. Never set it again or remind about it." })),
         "list_sounds" => Ok(json!({ "sounds": crate::sounds::list(app) })),
         "snooze_alarm" => snooze(app, a["id"].as_str(), a["minutes"].as_i64()),
         "dismiss_alarm" => dismiss(app, a["id"].as_str()),
@@ -1047,7 +1207,7 @@ pub fn tick(app: &Arc<App>) {
             continue;
         }
         // Reminders and calendar reminders reach the phone at once, without waiting for the model.
-        if matches!(kind.as_str(), "reminder" | "event") {
+        if matches!(kind.as_str(), "reminder" | "event" | "recurring") {
             let text = if kind == "event" { crate::calendar::reminder_text(app, &schedule).unwrap_or(text.clone()) } else { text.clone() };
             app.feed.emit(None, None, "reminder.due", json!({
                 "job_id": id, "text": text, "event_id": event_id, "late": late, "outside": outside != 0,
@@ -1059,6 +1219,12 @@ pub fn tick(app: &Arc<App>) {
             if kind == "event" {
                 continue;
             }
+            // A reminder is the user's own words, sent as they are. No model turn: a small model
+            // read "Check the oven" as an order to itself and sent confused notices. The notice
+            // carries the job, so the phone offers Snooze and Done.
+            let shown = if late { format!("{text} (late)") } else { text.clone() };
+            notice_for_job(app, if kind == "reminder" && outside == 0 { "urgent" } else { "normal" }, &shown, &id);
+            continue;
         }
         if kind == "task" {
             start_task(app, &id, &text, outside != 0, late, None);
@@ -1186,6 +1352,26 @@ fn deliver_held(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminders_that_need_work_are_told_apart() {
+        assert!(needs_work("Tell me what's on my to-do list"));
+        assert!(needs_work("check the weather"));
+        assert!(needs_work("play my workout playlist"));
+        assert!(!needs_work("Buy milk"));
+        assert!(!needs_work("Take out the recycling"));
+        assert!(!needs_work("Tell Jordan happy birthday"));
+    }
+
+    #[test]
+    fn reminder_text_reads_as_said_to_the_user() {
+        assert_eq!(reminder_words("Remind the user to take my vitamins."), "Take your vitamins");
+        assert_eq!(reminder_words("Grab my badge"), "Grab your badge");
+        assert_eq!(reminder_words("remind me to call Mia"), "Call Mia");
+        assert_eq!(reminder_words("get eggs"), "Get eggs");
+        assert_eq!(reminder_words("Call mom, I promised"), "Call mom, you promised");
+        assert_eq!(reminder_words("  "), "");
+    }
 
     #[test]
     fn daily_job_keeps_local_time_across_dst() {

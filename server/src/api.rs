@@ -164,6 +164,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/config", get(get_config).patch(patch_config))
         .route("/v1/tokens", get(list_tokens).post(create_token))
         .route("/v1/tokens/{id}", axum::routing::delete(revoke_token))
+        .route("/v1/test/tick", post(test_tick))
         .merge(crate::lists::routes())
         .merge(crate::detect::routes())
         .merge(crate::signals::router())
@@ -931,6 +932,18 @@ struct DreamRun {
 }
 
 /// Dry runs are open to clients; real runs need the owner (docs/01 Scopes).
+/// Test mode only (`src/testkit.rs`): run the core timer now, so due jobs, dreaming and date flips happen at the fake time.
+async fn test_tick(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    if !crate::testkit::enabled() {
+        return Err(ApiError::not_found("Route"));
+    }
+    let a = app.clone();
+    tokio::task::spawn_blocking(move || crate::scheduler::tick(&a)).await.map_err(|e| ApiError::invalid(e.to_string()))?;
+    eprintln!("testkit: tick at {}", util::now_iso());
+    ok(json!({ "ticked": true, "now": util::now_iso() }))
+}
+
 async fn run_dreaming(State(app): State<AppState>, Extension(c): Extension<Caller>, body: Option<Json<DreamRun>>) -> ApiResult {
     let dry = body.map(|b| b.dry_run).unwrap_or(false);
     if !dry {

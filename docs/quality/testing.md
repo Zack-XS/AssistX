@@ -13,6 +13,7 @@ Every change ships with a test. The commands and test sets are in [Testing](../c
 | You changed | Add |
 |---|---|
 | A route | A test in `tests/golden.rs`: the happy path, a missing token, a wrong scope |
+| Memory (saving, finding, dates, forgetting, dreaming) | A scenario in `server/evals/memory/` ([Memory test system](../agents/memory-test.md)) |
 | Something per account | A test in `tests/accounts.rs` that account B cannot see account A's data |
 | A tool or plugin | A case in the plugin's `tests/*.json`, and a golden test if the gate is involved |
 | A risky tag or the gate | A golden test that the act waits for approval |

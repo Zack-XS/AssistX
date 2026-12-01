@@ -1,0 +1,14 @@
+{
+  "name": "fake time: upcoming turns into done",
+  "about": "Needs no model. A dated line says 'upcoming'; moving the clock past the date and running the timer flips it to 'done'.",
+  "steps": [
+    { "do": "clock", "set": "2026-03-01T09:00:00Z" },
+    { "do": "account", "name": "t" },
+    { "do": "memory_add", "as": "t", "title": "Sam birthday party", "summary": "Sam's party (Sun 2026-03-08, upcoming) at the park.", "folder": "People/sam" },
+    { "do": "memory", "note": "before the date", "as": "t", "q": "party", "min": 1, "expect": { "has": ["upcoming"] } },
+    { "do": "clock", "advance": "10d" },
+    { "do": "tick", "as": "t", "times": 3 },
+    { "do": "memory", "note": "after the date it reads done", "as": "t", "q": "party", "min": 1, "expect": { "has": ["done"], "lacks": ["upcoming"] } },
+    { "do": "clock", "reset": true }
+  ]
+}

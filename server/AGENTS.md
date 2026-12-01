@@ -78,6 +78,8 @@ src/lumo.rs              Proton Lumo through a loopback browser bridge (AGENT_LU
 node/                    agent-node, the program a computer runs (macOS, Windows, Linux)
 src/tz.rs                time zones from the system tz database (DST-safe schedules)
 src/export.rs            export zip, undo
+src/testkit.rs           test mode (AGENT_TEST_MODE=1): fake clock, one-call test accounts, timer tick (docs/agents/memory-test.md)
+src/memtest.rs           `agent-core memtest`: runs scenarios from evals/memory/ against a test-mode server
 src/schema.rs            JSON Schema subset for tool input/output
 src/ambient.rs        phone capture: text chunks in, controls, retention, picks (docs/08)
 src/folders.rs        memory folder tree: index lines, confidence report, disk copy
@@ -127,6 +129,7 @@ Usage panel: `GET /v1/usage?days=30` (owner: models used, estimated cloud money 
 Status: `GET /v1/status` (owner; each local model, the voice and the sandbox: ok or the problem in plain words)
 Morning and travel (docs/14, docs/10): `POST,GET /v1/signals` (`{kind: "woke", at, source}`; POST also device scope) · `GET,PATCH /v1/brief` · `POST /v1/brief/run` · `GET,PATCH /v1/travel`
 Recipes: `GET /v1/recipes` · `DELETE /v1/recipes/{id}`
+Test mode only (`AGENT_TEST_MODE=1`, else 400/404; `docs/agents/memory-test.md`): `GET,POST /v1/server/test/clock` · `POST,DELETE /v1/server/test/account` (server token; names `t-...`) · `POST /v1/test/tick` (owner). Never on a server with real data.
 Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,POST /v1/tokens` · `DELETE /v1/tokens/{id}`
 
 ## Plugins we ship

@@ -550,3 +550,19 @@ async fn a_token_made_inside_an_account_names_that_account_and_works() {
     let (c, v) = t.call("GET", "/v1/jobs", Some(&made), None).await;
     assert_eq!(c, StatusCode::OK, "the new token reaches its account: {v}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_routes_are_shut_unless_test_mode_is_on() {
+    // Test mode (src/testkit.rs) lets anyone with the server token make accounts and move the clock; it is off by default.
+    let t = T::new("testmode");
+    for (m, p) in [("GET", "/v1/server/test/clock"), ("POST", "/v1/server/test/clock"), ("POST", "/v1/server/test/account"), ("DELETE", "/v1/server/test/account")] {
+        let (c, v) = t.call(m, p, Some(&t.server), Some(json!({ "username": "t-alice", "advance": "1d" }))).await;
+        assert_eq!(c, StatusCode::BAD_REQUEST, "{m} {p}: {v}");
+        assert!(v["error"]["message"].as_str().unwrap().contains("test mode is off"), "{v}");
+        assert_eq!(t.call(m, p, None, None).await.0, StatusCode::UNAUTHORIZED, "{m} {p} needs the server token");
+    }
+    let (_, who) = t.srv("/v1/server/accounts", json!({ "username": "someone" })).await;
+    assert!(who["id"].is_string());
+    let (_, h) = t.call("GET", "/v1/server/accounts", Some(&t.server), None).await;
+    assert!(!h.to_string().contains("t-alice"), "no test account is made while test mode is off");
+}

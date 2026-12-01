@@ -91,6 +91,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/plugins/{id}/rollback", post(rollback_plugin))
         .route("/v1/memory", get(search_memory).post(add_memory))
         .route("/v1/memory/core", get(memory_core))
+        .route("/v1/memory/overview", get(memory_overview))
         .route("/v1/memory/folders", get(memory_folders).post(make_memory_folder))
         .route("/v1/memory/graph", get(memory_graph))
         .route("/v1/memory/clear", post(clear_memory))
@@ -801,15 +802,38 @@ async fn uninstall_plugin(State(app): State<AppState>, Extension(c): Extension<C
 struct MemQ {
     q: Option<String>,
     limit: Option<i64>,
+    offset: Option<u64>,
+    folder: Option<String>,
+    direct: Option<bool>,
+    person: Option<String>,
+    kind: Option<String>,
+    status: Option<String>,
+    source: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
+    min_confidence: Option<f64>,
+    sort: Option<String>,
 }
 
+/// `GET /v1/memory?q=&folder=&person=&kind=&status=&source=&since=&until=&min_confidence=&sort=&limit=&offset=`
+/// The same labels and filters the assistant's `search_memory` has. `total` and `next_offset` page it.
 async fn search_memory(State(app): State<AppState>, Query(q): Query<MemQ>) -> ApiResult {
-    let limit = q.limit.unwrap_or(50).clamp(1, 200);
-    let items = match q.q.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(text) => { let (a, t) = (app.clone(), text.to_string()); tokio::task::spawn_blocking(move || crate::embed::search(&a, &t, limit)).await.unwrap_or_default() }
-        None => crate::memory::all_current(&app.db).into_iter().take(limit as usize).collect(),
-    };
-    ok(json!({ "items": items }))
+    let limit = q.limit.unwrap_or(50).clamp(1, 200) as usize;
+    let args = json!({ "query": q.q, "folder": q.folder, "direct": q.direct, "person": q.person, "kind": q.kind, "status": q.status, "source": q.source,
+        "since": q.since, "until": q.until, "min_confidence": q.min_confidence, "sort": q.sort, "offset": q.offset });
+    let mut query = crate::memory_query::from_args(&args).map_err(ApiError::invalid)?;
+    query.limit = limit;
+    let a = app.clone();
+    let (page, info) = tokio::task::spawn_blocking(move || { let p = crate::memory_query::run(&a, &query); let i = crate::memory_query::answer(&query, &p); (p, i) })
+        .await.map_err(|e| ApiError::invalid(e.to_string()))?;
+    let labels: Vec<Value> = page.items.iter().map(crate::memory_query::label).collect();
+    ok(json!({ "items": page.items, "labels": labels, "total": info["total"], "next_offset": info["next_offset"], "filters": info["filters"] }))
+}
+
+/// `GET /v1/memory/overview`: counts by folder, kind, source and status, the people, the newest entries.
+async fn memory_overview(State(app): State<AppState>) -> ApiResult {
+    let a = app.clone();
+    ok(tokio::task::spawn_blocking(move || crate::memory_query::overview(&a.db)).await.map_err(|e| ApiError::invalid(e.to_string()))?)
 }
 
 async fn get_memory(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
@@ -1075,7 +1099,7 @@ pub fn tts_base_of(url: &str) -> Option<String> {
 async fn server_status(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
     need_owner(&c)?;
     let a = app.clone();
-    ok(tokio::task::spawn_blocking(move || { let mut v = crate::status::check(&a); v["overview"] = crate::status::overview(&a); v }).await.map_err(|e| ApiError::invalid(e.to_string()))?)
+    ok(tokio::task::spawn_blocking(move || { let mut v = crate::status::check(&a); v["overview"] = crate::status::overview(&a); v["memory"] = crate::status::memory_health(&a); v }).await.map_err(|e| ApiError::invalid(e.to_string()))?)
 }
 
 /// `GET /v1/power`: is AssistX on? `PUT /v1/power {on}` (owner) switches it (src/power.rs).

@@ -3989,3 +3989,151 @@ fn the_mind_sees_a_request_as_handled_and_a_rung_alarm_as_done() {
     let d = agent_core::mind::digest(&s.app, agent_core::util::unix_now() - 3600);
     assert!(d.contains("## Already happened") && d.contains("alarm \"Wake up\" rang at") && d.contains("(finished)"), "{d}");
 }
+
+// ---------------- memory: forget with shared sources, health numbers, erase then dream ----------------
+
+#[test]
+fn forget_keeps_entries_with_other_sources_and_marks_them_for_review() {
+    use agent_core::memory::{self, Entry, Trust};
+    let s = start("forget_shared", json!([]));
+    let mk = |t: &str, src: &[&str]| {
+        memory::create(&s.app.db, Entry { title: t.into(), summary: format!("{t} fact here"), topic_path: "Things".into(),
+            sources: src.iter().map(|x| x.to_string()).collect(), ..Default::default() }, Trust::User, "test")
+    };
+    let (a, b, c, d) = (mk("Alpha", &["m1"]), mk("Beta", &["m1"]), mk("Gamma", &["m1", "m2"]), mk("Delta", &["m3"]));
+    let (code, f) = s.call("POST", &format!("/v1/memory/{}/forget", a.id), None);
+    assert_eq!(code, 200, "{f}");
+    assert!(memory::get(&s.app.db, &a.id).is_none() && memory::get(&s.app.db, &b.id).is_none(), "built only from the forgotten message: gone");
+    let kept = memory::get(&s.app.db, &c.id).expect("an entry with another source stays");
+    assert_eq!(kept.sources, vec!["m2".to_string()], "the forgotten source is dropped from it");
+    assert_eq!(kept.status, "disputed", "it may still hold the fact, so it leaves the core facts");
+    assert!(kept.tags.contains(&"review-after-forget".to_string()));
+    assert_eq!(f["kept_for_review"], json!([c.id]));
+    assert_eq!(memory::get(&s.app.db, &d.id).unwrap().status, "current", "unrelated entries are untouched");
+    let h = agent_core::status::memory_health(&s.app);
+    assert_eq!(h["needs_review_after_forget"], 1);
+    assert!(h["problems"].as_array().unwrap().iter().any(|p| p.as_str().unwrap().contains("need a look")));
+}
+
+#[test]
+fn memory_health_counts_cue_hits_over_the_last_30_days() {
+    let s = start("mem_health", json!([]));
+    for (searched, hits) in [(true, 2), (true, 0), (false, 0)] {
+        agent_core::audit::event(&s.app, "memory.search_check", json!({ "turn": "t", "searched": searched, "retried": false, "cues": ["when is"], "hits": hits }));
+    }
+    let h = agent_core::status::memory_health(&s.app);
+    let q = &h["memory_questions_30_days"];
+    assert_eq!((q["turns"].as_i64(), q["found_something"].as_i64()), (Some(3), Some(1)));
+    assert_eq!(q["cues"][0], json!({ "cue": "when is", "turns": 3, "searched": 2, "found": 1 }));
+}
+
+#[test]
+fn an_erased_fact_is_not_rebuilt_by_dreaming() {
+    let s = start("erase_dream", json!([]));
+    let th = s.thread();
+    s.mock.push(&[json!({ "tool_calls": [{ "name": "save_note", "args": { "text": "Likes green tea" } }] }), json!({ "text": "noted" })]);
+    let t = s.send(&th, "I like green tea");
+    s.wait_turn(&t, &["done"]);
+    let note = agent_core::memory::pending_notes(&s.app.db, 5)[0].id.clone();
+    let create = json!({ "tool_calls": [{ "name": "dream_create", "args": { "title": "Tea", "summary": "Likes green tea", "topic_path": "prefs/food", "sources": [note], "importance": 0.8 } }] });
+    s.mock.push(&[create.clone(), json!({ "tool_calls": [{ "name": "dream_finish", "args": { "summary": "one" } }] }), json!({ "text": "done" })]);
+    s.call("POST", "/v1/dreaming/run", Some(json!({ "dry_run": false })));
+    wait_until("first report", || s.kinds("system:dreaming").iter().filter(|k| *k == "dreaming.report").count() == 1);
+    let id = agent_core::memory::all_current(&s.app.db)[0].id.clone();
+    let (code, _) = s.call("DELETE", &format!("/v1/memory/{id}"), None);
+    assert_eq!(code, 200);
+    assert!(agent_core::memory::all_current(&s.app.db).is_empty());
+    s.mock.push(&[create, json!({ "tool_calls": [{ "name": "dream_finish", "args": { "summary": "again" } }] }), json!({ "text": "done" })]);
+    s.call("POST", "/v1/dreaming/run", Some(json!({ "dry_run": false })));
+    wait_until("second report", || s.kinds("system:dreaming").iter().filter(|k| *k == "dreaming.report").count() == 2);
+    assert!(agent_core::memory::all_current(&s.app.db).is_empty(), "the erased fact stays erased");
+}
+
+// ---------------- memory: labelled, filterable, browsable ----------------
+
+fn seed_labelled(s: &Srv) {
+    use agent_core::memory::{Entry, Trust, create};
+    let mk = |title: &str, folder: &str, trust: Trust, people: &[&str]| {
+        create(&s.app.db, Entry { title: title.into(), summary: format!("{title} summary"), topic_path: folder.into(),
+            people: people.iter().map(|p| p.to_string()).collect(), ..Default::default() }, trust, "test");
+    };
+    mk("Mia profile", "People/mia", Trust::User, &["Mia"]);
+    mk("Sam profile", "People/sam", Trust::Inferred, &["Sam"]);
+    mk("Mia piano lessons", "Things", Trust::User, &["Mia"]);
+}
+
+#[test]
+fn search_memory_tool_filters_by_label_and_browses_without_words() {
+    let s = start("mem_labels", json!([]));
+    seed_labelled(&s);
+    s.mock.push(&[
+        json!({ "tool_calls": [{ "name": "search_memory", "args": { "folder": "People", "limit": 1 } }] }),
+        json!({ "tool_calls": [{ "name": "search_memory", "args": { "person": "mia", "source": "you" } }] }),
+        json!({ "tool_calls": [{ "name": "search_memory", "args": { "kind": "banana" } }] }),
+        json!({ "tool_calls": [{ "name": "memory_overview", "args": {} }] }),
+        json!({ "text": "ok" }),
+    ]);
+    let th = s.thread();
+    let t = s.send(&th, "what do you know?");
+    s.wait_turn(&t, &["done"]);
+    let tool_texts: Vec<String> = s.mock.requests().iter().flat_map(|r| r.messages.iter()).filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
+    let find = |needle: &str| tool_texts.iter().find(|t| t.contains(needle)).cloned().unwrap_or_default();
+    let page = find("\"next_offset\":1");
+    assert!(page.contains("\"total\":2") && page.contains("\"showing\":\"1-1\""), "folder People has 2 entries, page of 1: {page}");
+    assert!(page.contains("\"kind\":\"profile\"") && page.contains("\"said_by\""), "labels are on each result: {page}");
+    let mia = find("Mia piano lessons");
+    assert!(mia.contains("\"total\":2") && !mia.contains("Sam profile"), "person + source narrow it: {mia}");
+    assert!(find("must be one of").contains("Call search_memory again"), "a bad filter gets a plain fix");
+    let o = find("\"by_folder\"");
+    assert!(o.contains("\"total\":3") && o.contains("People/mia") && o.contains("search_memory {\\\"folder"), "{o}");
+}
+
+#[test]
+fn memory_api_has_filters_paging_and_an_overview() {
+    let s = start("mem_api", json!([]));
+    seed_labelled(&s);
+    let (code, r) = s.call("GET", "/v1/memory?folder=People&limit=1", None);
+    assert_eq!(code, 200, "{r}");
+    assert_eq!((r["total"].as_u64(), r["next_offset"].as_u64(), r["items"].as_array().unwrap().len()), (Some(2), Some(1), 1));
+    assert_eq!(r["labels"][0]["kind"], "profile");
+    let (_, r2) = s.call("GET", "/v1/memory?folder=People&limit=1&offset=1", None);
+    assert!(r2["next_offset"].is_null());
+    assert_ne!(r["items"][0]["id"], r2["items"][0]["id"]);
+    let (_, r3) = s.call("GET", "/v1/memory?source=assistant", None);
+    assert_eq!(r3["total"], 1);
+    let (code, bad) = s.call("GET", "/v1/memory?since=yesterday", None);
+    assert_eq!(code, 400, "{bad}");
+    let (code, o) = s.call("GET", "/v1/memory/overview", None);
+    assert_eq!(code, 200);
+    assert_eq!(o["total"], 3);
+}
+
+#[test]
+fn about_gathers_one_person_and_my_mom_finds_her() {
+    use agent_core::memory::{Entry, Trust, create};
+    let s = start("mem_about", json!([]));
+    let mk = |title: &str, folder: &str, detail: &str| {
+        create(&s.app.db, Entry { title: title.into(), summary: format!("{title} summary"), detail: detail.into(), topic_path: folder.into(), ..Default::default() }, Trust::User, "test");
+    };
+    mk("Anna profile", "People/anna", "Relation: mom\nBirthday: August 9\nLikes: tulips");
+    mk("Anna timeline", "People/anna", "- Doctor visit (Fri 2030-01-04, upcoming)\n- Moved house (Mon 2026-01-05, done)");
+    mk("Garden notes", "Things", "Anna planted tulips");
+    s.app.force_index();
+    s.mock.push(&[
+        json!({ "tool_calls": [{ "name": "about", "args": { "name": "my mom" } }] }),
+        json!({ "tool_calls": [{ "name": "about", "args": { "name": "Nobody" } }] }),
+        json!({ "tool_calls": [{ "name": "search_memory", "args": { "query": "my mom's birthday" } }] }),
+        json!({ "text": "ok" }),
+    ]);
+    let th = s.thread();
+    let t = s.send(&th, "tell me about my mom");
+    s.wait_turn(&t, &["done"]);
+    let tool_texts: Vec<String> = s.mock.requests().iter().flat_map(|r| r.messages.iter()).filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
+    let about = tool_texts.iter().find(|t| t.contains("\"is_a\":\"person\"")).expect("about answered").clone();
+    assert!(about.contains("Likes: tulips") && about.contains("Doctor visit") && about.contains("\"resolved\""), "{about}");
+    assert!(about.contains("coming_up") && about.contains("Garden notes"), "dates coming up, and a note that only mentions her: {about}");
+    let none = tool_texts.iter().find(|t| t.contains("Nothing is filed under that name")).expect("a miss says what to do next");
+    assert!(none.contains("\"found\":0"), "{none}");
+    let search = tool_texts.iter().find(|t| t.contains("\"resolved\"") && t.contains("\"results\"")).expect("search tells it swapped my mom for a name");
+    assert!(search.contains("Anna"), "{search}");
+}

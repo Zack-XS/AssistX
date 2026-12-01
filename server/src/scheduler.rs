@@ -103,8 +103,16 @@ pub fn now_line(app: &App) -> String {
     let (h, m) = ((secs / 3600) as i64, ((secs % 3600) / 60) as i64);
     let (h12, ampm) = (if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" });
     let sign = if off < 0 { '-' } else { '+' };
-    format!("Now: {} {} {} {}, {}:{:02} {} ({}), UTC{}{:02}:{:02}. Use this for today, tonight and any time you say; never guess the time.",
-        DAYS[(local.div_euclid(86_400) + 4).rem_euclid(7) as usize], d, MONTHS[(mo as usize).saturating_sub(1).min(11)], y, h12, m, ampm, app.cfg.timezone, sign, off.abs() / 3600, (off.abs() % 3600) / 60)
+    // The next days with their dates: small models put "Wednesday" on the wrong date when they
+    // count weekdays themselves (a Wednesday meeting landed on Thursday Dec 3).
+    let today = local.div_euclid(86_400);
+    let week: Vec<String> = (0..8).map(|i| {
+        let day = today + i;
+        let label = match i { 0 => "today".to_string(), 1 => "tomorrow".to_string(), _ => DAYS[(day + 4).rem_euclid(7) as usize].to_string() };
+        format!("{label} = {}", crate::recall::iso_day(day))
+    }).collect();
+    format!("Now: {} {} {} {}, {}:{:02} {} ({}), UTC{}{:02}:{:02}. Use this for today, tonight and any time you say; never guess the time.\nDays: {}. A day name means the next one in this list; use its date as written.",
+        DAYS[(today + 4).rem_euclid(7) as usize], d, MONTHS[(mo as usize).saturating_sub(1).min(11)], y, h12, m, ampm, app.cfg.timezone, sign, off.abs() / 3600, (off.abs() % 3600) / 60, week.join(", "))
 }
 
 /// Reminder text as the user should read it. Small models write "Remind the user to take my
@@ -369,6 +377,16 @@ pub fn recent_runs(app: &App) -> Vec<Value> {
             .unwrap_or_default()
     };
     rows.into_iter().map(|(kind, what, at, status)| json!({ "kind": kind, "what": what, "at_local": local_str(app, at), "finished": status == "done" })).collect()
+}
+
+/// Reminder text that is really a job to do when it fires: tell what is on a list, check the
+/// weather, play music, look something up. Plain things to remember ("Buy milk") are not.
+pub fn needs_work(text: &str) -> bool {
+    let t = text.trim().to_lowercase();
+    const STARTS: &[&str] = &["tell me what", "tell me how", "tell me if", "tell me my", "tell the user what", "tell the user how", "what's on", "what is on",
+        "check ", "look up", "find out", "show me", "read me", "read out", "list my", "play ", "turn on", "turn off", "start my", "summarize", "how many"];
+    const HAS: &[&str] = &["to-do list", "todo list", "shopping list", "weather", "my calendar", "workout plan", "what's on", "what is on", "how many"];
+    STARTS.iter().any(|s| t.starts_with(s)) || (t.starts_with("tell me") && HAS.iter().any(|h| t.contains(h)))
 }
 
 /// "once", "repeats weekdays", "repeats every Monday", ... from a time schedule.
@@ -1073,6 +1091,12 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             if text.trim().is_empty() {
                 return Err("text is required".into());
             }
+            // A reminder only shows its words. "Tell me what's on my to-do list" needs a look-up when
+            // it fires, so it is a task (which asks the user first): say so instead of saving words
+            // that would only read "Tell me what's on my to-do list" at the door.
+            if tool == "remind_at_place" && needs_work(text) {
+                return Err(format!("\"{}\" needs something looked up or done when it fires, so a reminder cannot do it. Call run_task_at_place with the same place and text instead.", util::clean_line(text, 12)));
+            }
             let mut sched = place_schedule(app, a)?;
             if tool == "run_task_at_place" {
                 apply_model(app, &mut sched, a)?;
@@ -1328,6 +1352,16 @@ fn deliver_held(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminders_that_need_work_are_told_apart() {
+        assert!(needs_work("Tell me what's on my to-do list"));
+        assert!(needs_work("check the weather"));
+        assert!(needs_work("play my workout playlist"));
+        assert!(!needs_work("Buy milk"));
+        assert!(!needs_work("Take out the recycling"));
+        assert!(!needs_work("Tell Jordan happy birthday"));
+    }
 
     #[test]
     fn reminder_text_reads_as_said_to_the_user() {

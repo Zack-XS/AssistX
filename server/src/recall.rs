@@ -24,16 +24,18 @@ pub const CUES: &[&str] = &[
     // what
     "what is my", "what's my", "what was", "what did i", "what did we", "what does", "what do i", "what are my",
     // past
-    "last time", "remember", "did i tell you", "i told you", "you said", "we talked", "again", "before",
+    "last time", "remember", "did i tell you", "i told you", "you said", "we talked",
     // plans
     "am i", "do i have", "is there", "coming up", "this week", "next week", "this weekend", "tomorrow", "tonight",
-    "upcoming", "plans",
+    "upcoming",
     // likes
-    "favorite", "favourite", "likes", "like to", "hates", "allergic", "usual", "usually", "normally", "always",
+    "favorite", "favourite", "likes", "hates", "allergic", "usual", "usually", "normally",
     // count
     "how many", "how often", "how much did",
     // gifts and dates
     "birthday", "anniversary", "gift for", "present for", "what should i get",
+    // suggestions depend on likes, diet and allergies
+    "suggest", "recommend", "idea for", "ideas for", "what should i", "what can i", "dinner", "lunch", "breakfast", "what to eat", "what to cook",
 ];
 
 /// Words after "my" that point at a person, pet, place or thing in memory.
@@ -74,7 +76,9 @@ pub fn cues_in(text: &str) -> Vec<String> {
     let t = lower(text);
     let mut out: Vec<String> = CUES.iter().filter(|c| has_words(&t, c)).map(|c| c.to_string()).collect();
     out.extend(MY.iter().filter(|w| has_words(&t, &format!("my {w}"))).map(|w| format!("my {w}")));
-    out.dedup();
+    // `dedup` only drops neighbours; keep the first of each cue, in order.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|c| seen.insert(c.clone()));
     out.truncate(3);
     out
 }
@@ -110,6 +114,9 @@ pub fn is_command(text: &str) -> bool {
         "call", "text", "send", "create", "make", "start", "open", "schedule", "book", "mark", "tick", "check off", "snooze",
         "dismiss", "navigate", "take me", "give me directions", "log", "rename", "clear", "resume", "unpause",
         "remind me to", "remind me in", "remind me at", "remind me on", "remind me when", "remind me every", "remind me tomorrow",
+        // Automations: "when I get a WhatsApp from Linda, remind me ..." is a setup, not a question.
+        "when i get", "when i leave", "when i arrive", "when i'm at", "when i am at", "whenever", "every time", "each time", "every morning",
+        "every day", "every night", "every weekday",
     ];
     let t = lower(text.trim());
     let t = t.trim_start_matches("please ").trim_start_matches("can you ").trim_start_matches("could you ").trim_start_matches("hey ");
@@ -144,10 +151,11 @@ pub fn hint_for(text: &str, names: &[String]) -> Option<String> {
     if !cues.is_empty() {
         why.push(format!("it asks \"{}\"", cues.join("\", \"")));
     }
+    let about = if found.is_empty() { "" } else { " For a person, place or thing named here, `about` gives everything about it in one call." };
     Some(format!(
-        "[core] Memory check: {}. Call search_memory before you answer (up to 3 queries in one call, e.g. the name and the thing asked). \
+        "[core] Memory check: {}. Call search_memory before you answer (up to 3 queries in one call, e.g. the name and the thing asked).{about} \
          Then review what you found: newer facts win, a `done` date is past, `outside` facts are what a source said, \
-         and if two facts disagree say both. If nothing is found, say so and ask; never guess.",
+         and a newer fact that says moved, now or changed replaces the older one (do not ask which is right). If nothing is found, say so and ask; never guess.",
         why.join("; ")
     ))
 }
@@ -165,7 +173,7 @@ pub fn is_question(text: &str) -> bool {
 
 /// The hint for the latest chat message, using what memory holds now.
 pub fn hint(app: &App, text: &str) -> Option<String> {
-    hint_for(text, &known_names(&memory::all_current(&app.db)))
+    hint_for(text, &known_names(&memory::known_name_entries(&app.db)))
 }
 
 const WEEKDAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -301,20 +309,53 @@ pub fn calendar_hits(app: &App, queries: &[String]) -> Vec<serde_json::Value> {
     }
     out.sort_by(|a, b| a["start"].as_str().cmp(&b["start"].as_str()));
     out.truncate(8);
-    out.into_iter().map(|e| serde_json::json!({ "title": e["title"], "day": e["day"], "start": e["start"], "end": e["end"], "location": e["location"], "all_day": e["all_day"] })).collect()
+    out.into_iter().map(|e| serde_json::json!({ "title": e["title"], "when": e["when"], "day": e["day"], "start": e["start"], "end": e["end"], "location": e["location"], "all_day": e["all_day"] })).collect()
+}
+
+/// Reminders, alarms and tasks whose words match the queries ("swim practice" finds the Tuesday
+/// reminder for it). At most 6. Job text may come from outside content: callers wrap it.
+pub fn job_hits(app: &App, queries: &[String]) -> Vec<serde_json::Value> {
+    const SKIP: &[&str] = &["what", "when", "where", "have", "remind", "reminder", "reminders", "alarm", "alarms", "about", "with", "this", "that", "time", "does", "practice"];
+    let words: Vec<String> = queries.iter().flat_map(|q| lower(q).split(|c: char| !c.is_alphanumeric()).map(String::from).collect::<Vec<_>>())
+        .filter(|w| w.chars().count() >= 4 && !SKIP.contains(&w.as_str())).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    crate::scheduler::list_jobs(app, false).into_iter()
+        .filter(|j| j["name"] != "Mind")
+        .filter(|j| { let t = lower(&format!("{} {}", j["text"].as_str().unwrap_or(""), j["name"].as_str().unwrap_or(""))); words.iter().any(|w| has_words(&t, w)) })
+        .take(6)
+        .map(|j| serde_json::json!({ "kind": j["kind"], "what": j["name"].as_str().filter(|n| !n.is_empty()).or(j["text"].as_str()), "when": j["when_text"] }))
+        .collect()
 }
 
 /// The base memory put in every prompt: the short profile and the next 3 dates.
 pub fn base_memory(app: &App) -> String {
     let core = memory::read_core(&app.db);
     let core: Vec<&str> = core.lines().filter(|l| !l.trim().is_empty()).take(14).collect();
-    let up = upcoming_lines(&memory::all_current(&app.db), crate::remember::today(app), 3);
+    let up = upcoming_lines(&memory::dated_entries(&app.db), crate::remember::today(app), 3);
     let mut s = String::new();
     if core.is_empty() {
         s.push_str("(none yet)\n");
     } else {
         s.push_str(&core.join("\n"));
         s.push('\n');
+    }
+    // Things the user said that dreaming has not sorted yet ("I'm vegetarian" an hour ago): without
+    // them a small model answered as if it had never been told.
+    let fresh: Vec<String> = memory::pending_notes(&app.db, 50).into_iter()
+        .filter(|n| n.trust == "user")
+        // Health and private notes stay out of every prompt, like sensitive entries stay out of core.
+        .filter(|n| !n.topic.as_deref().unwrap_or("").to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "health" | "private" | "sensitive" | "medical")))
+        .filter(|n| { let t = n.text.to_lowercase(); !["medication", "diagnos", "therapy", "therapist", "prescri", "password", "bank", "salary", "debt"].iter().any(|w| t.contains(w)) })
+        .map(|n| crate::util::clean_line(&n.text, 25))
+        .filter(|t| !t.is_empty() && !crate::scheduler::needs_work(t) && !t.to_lowercase().contains("remind"))
+        .take(8).collect();
+    if !fresh.is_empty() {
+        s.push_str("\nTold recently (not sorted yet):\n");
+        for t in fresh {
+            s.push_str(&format!("- {t}\n"));
+        }
     }
     if !up.is_empty() {
         s.push_str("\nComing up:\n");
@@ -342,6 +383,15 @@ mod tests {
         // "again" inside "against" is not a cue.
         assert!(cues_in("vote against it").is_empty());
         assert!(cues_in("When’s the game").contains(&"when's".to_string()));
+    }
+
+    #[test]
+    fn weak_words_are_not_cues_and_repeats_are_dropped() {
+        assert!(cues_in("Try that again before lunch is over").iter().all(|c| c != "again" && c != "before"));
+        assert!(cues_in("I always plan").is_empty());
+        let c = cues_in("when is it, when is it, what day, my mom, my dad, my dog");
+        assert_eq!(c.len(), 3);
+        assert_eq!(c.iter().filter(|x| *x == "when is").count(), 1);
     }
 
     #[test]
@@ -402,6 +452,8 @@ mod tests {
         assert!(is_command("Please add eggs to my list"));
         assert!(is_command("remind me in 1 minute to feed Biscuit"));
         assert!(!is_command("remind me what Mia likes"));
+        assert!(is_command("when I get a WhatsApp from Linda, remind me to call her back"));
+        assert!(!is_command("when is Linda's birthday?"));
         assert!(!is_command("settle this: when is Mia's birthday")); // "set" only as a whole word
         assert!(hint_for("wake me up at 6:30 tomorrow", &names).is_none());
         assert!(hint_for("when is Mia's party tomorrow?", &names).is_some());

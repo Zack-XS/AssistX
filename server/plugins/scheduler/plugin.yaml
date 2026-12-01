@@ -2,7 +2,7 @@ id: scheduler
 version: 0.6.0
 requires_core: ">=0.1"
 summary: Reminders (by time or when you arrive at or leave a place), repeating jobs, alarms that ring, and tasks that start the assistant later to work on its own and report.
-words: ["remind", "reminder", "reminders", "alarm", "alarms", "timer", "wake me", "snooze", "when i get home", "when i arrive", "when i leave", "when i get to"]  # the user's own words that load this plugin at once (quick commands)
+words: ["remind", "reminder", "reminders", "alarm", "alarms", "timer", "wake me", "snooze", "when i get home", "when i arrive", "when i leave", "when i get to", "when i get a", "whatsapp", "message from", "text from", "email from"]  # the user's own words that load this plugin at once (quick commands)
 needs:
   network: []
   secrets: []

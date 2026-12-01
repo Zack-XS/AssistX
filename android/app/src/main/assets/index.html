@@ -530,6 +530,18 @@ html[data-resolved=dark] .htile{border:1px solid var(--line)}
 .mdoubt{flex:none;font-size:12px;color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);border-radius:999px;padding:2px 8px;margin-top:2px}
 .ment .macts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 2px 10px}
 .ment .macts[hidden]{display:none}
+.ment .msrc{flex-basis:100%;padding:8px 2px 4px}
+.mlabel{display:block;opacity:.7;margin-top:4px}
+.mchips{display:flex;flex-wrap:wrap;gap:10px}
+.mover{padding:18px;margin:16px 0}
+.mfilters{padding:14px 18px;margin:12px 0}
+.mfilters summary{cursor:pointer;display:flex;gap:10px;align-items:baseline}
+.mfgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:14px 0}
+.mfield{display:flex;flex-direction:column;gap:6px}
+.mfield select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px}
+.mcountline{margin:14px 6px 8px}
+.ment .msrcline{padding:8px 0;border-top:1px solid var(--line)}
+.ment .msrcline small{opacity:.7}
 .ment .macts select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:6px 8px;max-width:55%}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 #updbar{flex:none;background:var(--ink);color:var(--on-ink);padding:max(8px,env(safe-area-inset-top)) 14px 8px;font-size:14px;z-index:40}
@@ -670,7 +682,7 @@ details.more>summary{min-height:28px}
 <div id="app">
   <main id="views">
     <section id="v-home" class="view on" aria-label="Home">
-      <div class="top"><h1>Home</h1><button class="iconbtn" id="bell" type="button" aria-label="Needs your attention"></button></div>
+      <div class="top"><h1>Home</h1><button class="iconbtn" id="bell" type="button" aria-label="Notifications"></button></div>
       <div class="scroll" id="homeBody"></div>
     </section>
     <section id="v-plan" class="view" aria-label="Plan">
@@ -1087,9 +1099,8 @@ async function renderHome() {
   ring.append(h("div", { class: "pct", text: pct + "%" }));
   const cap = d.cap || {};
   // Everything Home shows is gathered first and swapped in once, so cards never pop in afterwards (issue #8).
-  const [sc, pw] = await Promise.all([setupCard().catch(() => null), api("GET", "/v1/power").catch(() => null)]);
+  const pw = await api("GET", "/v1/power").catch(() => null);
   if (view !== "home") return;
-  if (sc) sc.id = "setupcard";
   const off = pw && pw.on === false ? h("div", { class: "card", id: "offcard" }, h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: "AssistX is off" })),
     h("p", { class: "sub", style: "margin:0 0 14px", text: "Nothing is running. Alarms already set on this phone still ring." }),
     h("button", { class: "pill solid", type: "button", onclick: async () => { await api("PUT", "/v1/power", { on: true }); renderHome(); } }, "Turn on")) : null;
@@ -1098,7 +1109,7 @@ async function renderHome() {
     h("div", { class: "greet", text: hr < 12 ? "Good morning." : hr < 18 ? "Good afternoon." : "Good evening." }),
     off,
     h("p", { class: "lead", text: "Here\u2019s your day at a glance." }),
-    sc, updCard(upd()),
+    updCard(upd()),
     h("div", { class: "card" },
       h("div", { class: "cardhead" }, icon("check", 24), h("h3", { class: "grow", text: "Today\u2019s overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "View all", icon("chev", 16))),
       h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: total ? done + " of " + total : "0" }), h("div", { class: "sub", text: total ? "Tasks completed" : "Nothing scheduled today" })), ring)),
@@ -1107,14 +1118,10 @@ async function renderHome() {
       up.length ? up.map(upRow) : h("div", { class: "empty", text: "Nothing coming up." }),
       h("div", { class: "row", style: "margin-top:14px" },
         h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-event") }, icon("plus", 16), " Event"),
-        h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Alarm"))),
-    h("div", { class: "card" },
-      h("div", { class: "cardhead" }, icon("bulb", 22), h("h3", { class: "grow", text: "Noticed" }), h("span", { class: "sub", text: ins.length + " insight" + (ins.length === 1 ? "" : "s") })),
-      ins.length ? h("p", { style: "margin:14px 0 10px", text: ins[0].text }) : h("div", { class: "empty", text: "Nothing needs your attention." }),
-      ins.length ? h("button", { class: "link", type: "button", style: "color:var(--text);font-weight:600", onclick: () => openSub("Needs your attention", subInsights) }, "Review insight", icon("chev", 16)) : null)]);
+        h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Alarm")))]);
 
 }
-$("bell").onclick = () => openSub("Needs your attention", subInsights);
+$("bell").onclick = () => openSub("Notifications", subInsights);
 
 /* ---------- SETTINGS ---------- */
 const goPlan = what => Object.assign(() => window.__open(what), { go: true });
@@ -2483,7 +2490,8 @@ async function subDevices(b) {
 async function subInsights(b) {
   b.append(skel());
   const d = await gather(); b.replaceChildren(); const ins = insightsOf(d);
-  if (!ins.length) b.append(h("div", { class: "empty", text: "Nothing needs your attention." }));
+  b.append(h("div", { class: "sect", text: "Noticed" }));
+  if (!ins.length) b.append(h("div", { class: "card" }, h("div", { class: "empty", text: "Nothing needs your attention." })));
   for (const i of ins) {
     if (i.kind === "approval") b.append(h("div", { class: "card" }, h("b", { text: i.a.question }), h("pre", { class: "pre", style: "white-space:pre-wrap;font-size:12px", text: short(i.a.details?.args ?? i.a.details, 400) }),
       h("div", { class: "row" }, ["yes", "no"].map(ans => h("button", { class: "pill" + (ans === "yes" ? " solid" : ""), type: "button", onclick: async () => { await api("POST", "/v1/approvals/" + i.a.id, { answer: ans }); subRebuild(); } }, ans === "yes" ? "Allow" : "Deny")))));
@@ -2501,57 +2509,128 @@ async function subInsights(b) {
 
 /* ---------- memory tree (inside the Memory page) ---------- */
 // One remembered fact: title and summary. Tap it for move and delete. "Not sure" shows when it is doubtful.
+// Plain labels for any entry: what kind it is, who said it, how sure, when.
+const memKind = e => / profile$/.test(e.title) ? "profile" : / timeline$/.test(e.title) ? "timeline" : / group$/.test(e.title) ? "group" : (e.topic_path || "").startsWith("Questions") ? "question" : "fact";
+const memSaid = e => e.source_trust === "user" ? "you said it" : e.source_trust === "inferred" ? "assistant guess" : "outside source";
+const memSure = c => c >= 0.8 ? "sure" : c >= 0.5 ? "likely" : "not sure";
+const memLabel = e => [memKind(e), memSaid(e), memSure(e.confidence), e.updated ? new Date(e.updated * 1000).toISOString().slice(0, 10) : ""].filter(Boolean).join(" \u00b7 ");
 function entryRow(e, folders, reload, showPath) {
   const sel = h("select", { "aria-label": "Move " + e.title + " to folder" }, (folders.includes(e.topic_path) ? folders : [e.topic_path, ...folders]).map(f => h("option", { value: f, text: f, selected: f === e.topic_path })));
   sel.onchange = async () => { await api("PATCH", "/v1/memory/" + e.id, { topic_path: sel.value }); hap("success"); reload(); };
+  // Where this fact came from: the messages it was built from, loaded when the row is opened.
+  const src = h("div", { class: "msrc" });
+  let srcDone = false;
+  const loadSources = async () => {
+    if (srcDone) return; srcDone = true;
+    const r = await api("GET", "/v1/memory/" + e.id);
+    const list = r.sources || [];
+    const said = b => typeof b === "string" ? b : (b && (b.text || b.content)) || "";
+    src.replaceChildren(h("div", { class: "sub", text: "Where this came from" }),
+      ...(list.length ? list.map(m => h("div", { class: "msrcline" }, h("small", { text: (m.created || "").slice(0, 10) + " \u00b7 " + (m.trust === "user" ? "you said" : m.trust === "outside" ? "from outside" : "noted") }), h("div", { text: short(said(m.body), 160) })))
+        : [h("div", { class: "sub", text: e.source_trust === "user" ? "Added or edited by you, or the original message was forgotten." : "The original message is no longer kept." })]));
+  };
   const doubt = e.status === "disputed" ? "Disputed" : e.confidence < 0.5 ? "Not sure" : null;
   const acts = h("div", { class: "macts", hidden: true }, h("span", { class: "sub", text: "Folder" }), sel,
     h("button", { class: "pill bad", type: "button", "aria-label": "Delete " + e.title, onclick: async () => { if (!confirm("Forget “" + e.title + "”?")) return; await api("DELETE", "/v1/memory/" + e.id); reload(); } }, "Forget"),
     devOn() ? h("span", { class: "sub", text: e.confidence.toFixed(2) + " · " + e.source_trust }) : null);
+  acts.append(src);
   const row = h("div", { class: "ment" },
-    h("button", { class: "mhead", type: "button", "aria-expanded": "false", onclick: () => { acts.hidden = !acts.hidden; row.querySelector(".mhead").setAttribute("aria-expanded", String(!acts.hidden)); } },
-      h("span", { class: "grow" }, h("b", { text: e.title }), h("div", { class: "sub", text: e.summary }), showPath ? h("small", { class: "mpath", text: e.topic_path }) : null),
+    h("button", { class: "mhead", type: "button", "aria-expanded": "false", onclick: () => { acts.hidden = !acts.hidden; row.querySelector(".mhead").setAttribute("aria-expanded", String(!acts.hidden)); if (!acts.hidden) loadSources(); } },
+      h("span", { class: "grow" }, h("b", { text: e.title }), h("div", { class: "sub", text: e.summary }), h("small", { class: "mlabel", text: memLabel(e) }), showPath ? h("small", { class: "mpath", text: e.topic_path }) : null),
       doubt ? h("span", { class: "mdoubt", text: doubt }) : null),
     acts);
   return row;
 }
-function folderNode(path, byParent, entriesBy, info, folders, reload, depth = 0) {
-  const f = info[path] || {}, n = f.files_including_subfolders ?? 0;
+// A folder opens on tap and loads its own files from the server, 40 at a time, so memory can be any size.
+function folderNode(path, byParent, info, folders, reload, depth = 0) {
+  const f = info[path] || {}, n = f.files_including_subfolders ?? 0, direct = f.files ?? 0;
+  const files = h("div", { class: "mfiles" });
+  let offset = 0, loaded = false;
+  const more = h("button", { class: "linkbtn", type: "button", hidden: true, style: "margin:10px 4px" }, "Show more");
+  const load = async () => {
+    const r = await api("GET", "/v1/memory?" + new URLSearchParams({ folder: path, direct: "1", limit: "40", offset: String(offset), sort: "newest" }));
+    if (r.error) { files.append(h("div", { class: "empty", text: "Could not load this folder." })); return; }
+    (r.items || []).forEach(e => files.append(entryRow(e, folders, reload)));
+    offset = r.next_offset ?? 0; more.hidden = r.next_offset == null;
+    more.textContent = "Show more (" + Math.max(0, r.total - offset) + " left)";
+  };
+  more.onclick = load;
   const d = h("details", { class: "mfold" + (depth ? " sub" : "") },
     h("summary", {}, h("span", { class: "chip" }, icon("folder", 18)),
       h("span", { class: "grow" }, h("b", { text: path.split("/").pop() }), f.description ? h("div", { class: "sub", text: f.description }) : null),
       h("span", { class: "mcount", text: String(n) }), icon("chev", 16)),
-    h("div", { class: "mkids" }, (byParent[path] || []).map(k => folderNode(k, byParent, entriesBy, info, folders, reload, depth + 1)), (entriesBy[path] || []).map(e => entryRow(e, folders, reload)),
+    h("div", { class: "mkids" }, (byParent[path] || []).map(k => folderNode(k, byParent, info, folders, reload, depth + 1)), files, more,
       !n ? h("div", { class: "empty", text: "Empty." }) : null));
+  d.addEventListener("toggle", () => { if (d.open && !loaded && direct) { loaded = true; load(); } });
   return d;
 }
+const MEM_KINDS = [["", "Any kind"], ["profile", "Profiles"], ["timeline", "Timelines"], ["group", "Groups"], ["question", "Questions"], ["fact", "Facts"]];
+const MEM_SOURCES = [["", "Anyone"], ["you", "You said it"], ["assistant", "Assistant's guess"], ["outside", "Outside source"]];
+const MEM_STATUS = [["", "Current"], ["outdated", "Outdated"], ["any", "All"]];
+const MEM_SORT = [["", "Best match"], ["newest", "Newest"], ["oldest", "Oldest"], ["importance", "Most important"], ["doubtful", "Least sure first"]];
 async function loadMem(body) {
   if (!body.children.length) body.append(skel());
   const reload = () => loadMem(body);
   try {
-    const [core, mem, tree] = await Promise.all([api("GET", "/v1/memory/core"), api("GET", "/v1/memory?limit=200"), api("GET", "/v1/memory/folders")]);
-    const items = tree.items || [], info = {}, byParent = {}, entriesBy = {};
+    const [core, tree, ov] = await Promise.all([api("GET", "/v1/memory/core"), api("GET", "/v1/memory/folders"), api("GET", "/v1/memory/overview")]);
+    const items = tree.items || [], info = {}, byParent = {};
     for (const f of items) { info[f.folder] = f; const par = f.folder.includes("/") ? f.folder.slice(0, f.folder.lastIndexOf("/")) : ""; (byParent[par] ||= []).push(f.folder); }
-    const live = (mem.items || []).filter(e => e.status === "current" || e.status === "disputed");
-    for (const e of live) (entriesBy[e.topic_path] ||= []).push(e);
     const folders = items.map(f => f.folder);
-    const q = h("input", { type: "search", placeholder: "Search " + live.length + " things it remembers", "aria-label": "Search memory" });
-    const tree_ = h("div", { class: "card list mtree" }, (byParent[""] || []).length ? (byParent[""] || []).map(r => folderNode(r, byParent, entriesBy, info, folders, reload)) : h("div", { class: "empty", text: "Nothing yet. It fills in as you talk." }));
-    const found = h("div", { class: "card list mtree", hidden: true });
-    q.oninput = () => {
-      const w = q.value.trim().toLowerCase();
-      tree_.hidden = !!w; found.hidden = !w; if (!w) return;
-      const hits = live.filter(e => (e.title + " " + e.summary + " " + e.topic_path).toLowerCase().includes(w));
-      found.replaceChildren(...(hits.length ? hits.slice(0, 50).map(e => entryRow(e, folders, reload, true)) : [h("div", { class: "empty", text: "Nothing matches." })]));
+    const total = ov.total ?? 0;
+    // What the person is looking for: words plus labels. Any of them set = show results instead of the folders.
+    const state = { q: "", folder: "", kind: "", source: "", status: "", sort: "" };
+    const ctl = {};
+    let offset = 0, seq = 0;
+    const tree_ = h("div", { class: "card list mtree" }, (byParent[""] || []).length ? (byParent[""] || []).map(r => folderNode(r, byParent, info, folders, reload)) : h("div", { class: "empty", text: "Nothing yet. It fills in as you talk." }));
+    const count = h("div", { class: "sub mcountline", "aria-live": "polite" });
+    const list = h("div", { class: "card list mtree" });
+    const moreBtn = h("button", { class: "linkbtn", type: "button", hidden: true, style: "margin:12px 6px" }, "Show more");
+    const found = h("div", { hidden: true }, count, list, moreBtn);
+    const run = async more => {
+      const my = ++seq, active = Object.values(state).some(Boolean);
+      tree_.hidden = active; found.hidden = !active;
+      if (!active) return;
+      if (!more) { offset = 0; list.replaceChildren(skel(2)); }
+      const qs = new URLSearchParams({ limit: "30", offset: String(offset) });
+      for (const [k, v] of Object.entries(state)) if (v) qs.set(k, v);
+      const r = await api("GET", "/v1/memory?" + qs);
+      if (my !== seq) return;
+      if (!more) list.replaceChildren();
+      if (r.error) { list.append(h("div", { class: "empty", text: r.error.message || "Could not search." })); return; }
+      (r.items || []).forEach(e => list.append(entryRow(e, folders, reload, true)));
+      if (!list.children.length) list.append(h("div", { class: "empty", text: "Nothing matches." }));
+      offset = r.next_offset ?? 0; moreBtn.hidden = r.next_offset == null;
+      count.textContent = r.total + (r.total === 1 ? " match" : " matches");
     };
+    moreBtn.onclick = () => run(true);
+    let timer;
+    const q = h("input", { type: "search", placeholder: "Search " + total + " things it remembers", "aria-label": "Search memory", oninput: () => { state.q = q.value.trim(); clearTimeout(timer); timer = setTimeout(() => run(false), 250); } });
+    const pick = (key, label, opts) => { ctl[key] = h("select", { "aria-label": label, onchange: () => { state[key] = ctl[key].value; run(false); } }, opts.map(([v, t]) => h("option", { value: v, text: t }))); return h("label", { class: "mfield" }, h("span", { class: "sub", text: label }), ctl[key]); };
+    const setFilter = patch => { Object.assign(state, patch); for (const [k, v] of Object.entries(patch)) if (ctl[k]) ctl[k].value = v; run(false); window.scrollTo?.({ top: 0 }); };
+    const filters = h("details", { class: "mfilters card" }, h("summary", {}, h("b", { text: "Filters" }), h("span", { class: "sub", text: " folder, kind, who said it, status, order" })),
+      h("div", { class: "mfgrid" },
+        pick("folder", "Folder", [["", "Any folder"], ...folders.map(f => [f, f])]), pick("kind", "Kind", MEM_KINDS), pick("source", "Who said it", MEM_SOURCES),
+        pick("status", "Status", MEM_STATUS), pick("sort", "Order", MEM_SORT)),
+      h("button", { class: "linkbtn", type: "button", onclick: () => { q.value = ""; setFilter({ q: "", folder: "", kind: "", source: "", status: "", sort: "" }); } }, "Clear filters"));
+    const chip = (text, fn) => h("button", { class: "pill", type: "button", onclick: fn }, text);
+    const src = s => s === "you" ? "You said it" : s === "assistant" ? "Assistant's guess" : "Outside source";
+    const chips = h("div", { class: "mchips", role: "group", "aria-label": "Jump to" },
+      (ov.by_kind || []).map(k => chip(k.kind + " \u00b7 " + k.count, () => setFilter({ kind: k.kind }))),
+      (ov.by_source || []).map(s => chip(src(s.source) + " \u00b7 " + s.count, () => setFilter({ source: s.source }))),
+      ov.not_sure?.count ? chip("Not sure \u00b7 " + ov.not_sure.count, () => setFilter({ sort: "doubtful" })) : null);
+    const people = (ov.people || []).slice(0, 12);
     const aboutTxt = (core.text || "").trim();
     body.replaceChildren(
       h("div", { class: "msearch" }, icon("search", 18), q),
+      filters,
+      h("div", { class: "card mover" }, h("div", { class: "row", style: "justify-content:space-between;margin-bottom:12px" }, h("b", { text: "What it remembers" }), h("small", { class: "sub", text: total + (total === 1 ? " fact" : " facts") })),
+        chips, people.length ? h("div", { class: "sub", style: "margin-top:14px", text: "People: " + people.join(", ") + ((ov.people || []).length > 12 ? ", and more" : "") }) : null),
+      found,
       h("div", { class: "card mabout" }, h("div", { class: "row", style: "justify-content:space-between;margin-bottom:10px" }, h("b", { text: "About you" }), h("small", { class: "sub", text: "Always in mind" })),
         h("div", { class: aboutTxt ? "" : "empty", style: "white-space:pre-wrap", text: aboutTxt || "Nothing yet." })),
       h("div", { class: "row", style: "justify-content:space-between;align-items:center;margin:28px 6px 10px" }, h("div", { class: "sect", style: "margin:0", text: "Folders" }),
         h("button", { class: "linkbtn", type: "button", onclick: async () => { const path = prompt("Folder name, like School/math"); if (!path) return; const description = prompt("What goes in it? (optional)") || ""; const r = await api("POST", "/v1/memory/folders", { path, description }); if (r.error) alert(r.error.message); reload(); } }, "New folder")),
-      tree_, found,
+      tree_,
       h("button", { class: "linkbtn bad", type: "button", style: "margin:28px 6px 8px", onclick: async () => {
         if (!confirm("Forget everything?\n\nDeletes every memory, folder and fact about you. Chats, calendar, alarms and places stay. This cannot be undone.")) return;
         if ((prompt("Type DELETE to confirm") || "").trim() !== "DELETE") return;

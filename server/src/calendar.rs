@@ -79,6 +79,19 @@ fn local_secs(s: &str) -> Option<i64> {
     if s.len() == 10 { scheduler::parse_local(&format!("{s} 00:00")) } else { scheduler::parse_local(s) }
 }
 
+/// "Thu Dec 3, 2:00 PM to 3:00 PM" (or "Thu Dec 3, all day"): words a small model can copy
+/// without getting the weekday or the hour wrong.
+pub fn when_words(l: i64, len: i64, all_day: bool) -> String {
+    let (_, m, d, s) = tz::civil(l);
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m as usize).clamp(1, 12) - 1];
+    let wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(l.div_euclid(86_400) + 4).rem_euclid(7) as usize];
+    if all_day {
+        return format!("{wd} {month} {d}, all day");
+    }
+    let clock = |s: i64| { let (h, mi) = (s / 3600 % 24, s % 3600 / 60); format!("{}:{mi:02} {}", if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" }) };
+    if len > 0 { format!("{wd} {month} {d}, {} to {}", clock(s), clock((s + len).rem_euclid(86_400))) } else { format!("{wd} {month} {d}, {}", clock(s)) }
+}
+
 fn fmt_local(l: i64, all_day: bool) -> String {
     let (y, m, d, s) = tz::civil(l);
     if all_day { format!("{y:04}-{m:02}-{d:02}") } else { format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", s / 3600, s % 3600 / 60) }
@@ -152,7 +165,7 @@ fn occurrences(ev: &Event, from_utc: i64, to_utc: i64, max: usize, with_skipped:
         .map(|l| (l, z.local_to_utc(l)))
         .filter(|(l, u)| *u + len > from_utc && *u < to_utc && (with_skipped || !is_skipped(ev, *l)))
         .take(max)
-        .map(|(l, _)| json!({ "event_id": ev.id, "title": ev.title, "day": crate::recall::day_label(l.div_euclid(86_400)), "start": fmt_local(l, ev.all_day), "end": fmt_local(l + len, ev.all_day && len % 86_400 == 0),
+        .map(|(l, _)| json!({ "event_id": ev.id, "title": ev.title, "day": crate::recall::day_label(l.div_euclid(86_400)), "when": when_words(l, len, ev.all_day), "start": fmt_local(l, ev.all_day), "end": fmt_local(l + len, ev.all_day && len % 86_400 == 0),
             "all_day": ev.all_day, "location": ev.location, "repeat": ev.repeat, "outside": ev.outside, "skipped": is_skipped(ev, l) }))
         .collect()
 }
@@ -291,6 +304,10 @@ fn apply(app: &App, base: Option<&Event>, a: &Value, outside: bool) -> Result<Ev
 
 pub fn add(app: &App, a: &Value, outside: bool) -> Result<Value, String> {
     let ev = apply(app, None, a, outside)?;
+    // The same event twice (a small model repeated the call) is kept once.
+    if let Some(same) = active(app).into_iter().find(|e| e.start == ev.start && e.title.trim().eq_ignore_ascii_case(ev.title.trim())) {
+        return Ok(json!({ "event": same.json(), "already": true, "note": "This event was already on the calendar; nothing new was added. Do not add it again." }));
+    }
     save(app, &ev)?;
     let jobs = sync_jobs(app, &ev);
     app.force_index();
@@ -456,6 +473,14 @@ pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_words_say_the_day_and_time_plainly() {
+        let l = local_secs("2026-12-03 14:00").unwrap();
+        assert_eq!(when_words(l, 3600, false), "Thu Dec 3, 2:00 PM to 3:00 PM");
+        assert_eq!(when_words(local_secs("2026-12-05 00:30").unwrap(), 0, false), "Sat Dec 5, 12:30 AM");
+        assert_eq!(when_words(local_secs("2026-12-25 00:00").unwrap(), 86_400, true), "Fri Dec 25, all day");
+    }
 
     fn ev(start: &str, repeat: &str) -> Event {
         Event { id: "e".into(), title: "T".into(), start: start.into(), end: None, all_day: false, timezone: "UTC".into(), location: None,

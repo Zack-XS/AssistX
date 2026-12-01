@@ -35,7 +35,8 @@ For any person, place or thing use `remember`, not `write_entry`. It makes the f
 | "Zack has a solo with Nathan on Friday" | `remember {name: "Zack", facts: [{text: "Solo with Nathan", date: "2026-11-20", with: ["Nathan"]}]}` (work the date out from the Now line: which Friday) |
 | "my mom is Sara" | `remember {name: "Sara", relation: "mom"}` |
 | "Kane is Alla's dog" | `remember {kind: "thing", name: "Kane", relation: "dog", owner: "Alla"}` (the core links Kane to Alla) |
-| "I'm 16 now" (the file says "I am 15") | `remember {name: "Zack", facts: ["I am 16"]}`: the core moves "I am 15" to Before by itself. For other changes give `replaces: ["Is reading Dune"]`. |
+| "I'm 16 now" (the file says "I am 15") | `remember {name: "Zack", facts: ["I am 16"]}`: the core moves "I am 15" to Before by itself. Ages, grades and location facts (see below) are replaced automatically. For other changes give `replaces: ["Is reading Dune"]`. |
+| "Ben moved to Vancouver" (he used to live in Kelowna) | `remember {name: "Ben", facts: ["Moved to Vancouver"]}`: the core sees "moved to" as a location fact and retires the old "lives in Kelowna" line. Any "lives in", "moved to", "based in", "living in", "relocated to" or "staying in" fact replaces the previous location. If the auto-replace misses one, add `replaces: ["Lives in Kelowna"]`. |
 | "the Chilliwack Cultural Centre is where we rehearse on Fridays" | `remember {kind: "place", name: "Chilliwack Cultural Centre", facts: ["Friday rehearsals"]}` |
 
 Every `date` is `YYYY-MM-DD`. The core adds the exact weekday and marks it `upcoming`, `today` or `done`, and flips it to `done` by itself when the day passes. In any other text you write, say the date out (`Friday 20 Nov`), never just "Friday" or "tomorrow": the core also adds `(Fri 2026-11-20, upcoming)` after such words, but only the date you give is exact.

@@ -62,6 +62,7 @@ Covers: reminders, repeating jobs, alarms and tasks. The core runs them on time,
 | "remind me to take out the trash when I get home" | `remind_at_place {text: "Take out the trash", place: "Home"}` |
 | "when I leave work remind me to buy milk" | `remind_at_place {text: "Buy milk", place: "Work", when: "leave"}` (the user's job is the place named Work) |
 | "when I get to the gym, tell me my workout plan" / "check the weather when I leave home" / "play music when I get home" | `run_task_at_place {name: "Gym plan", text: "Look up today's workout plan and tell the user", place: "Gym"}` (it has to look something up or do something, so it is a task, not a reminder) |
+| "when I get a WhatsApp from Linda, remind me to call her back" / "when an email from my boss comes, tell me" | `run_task_on_notification {name: "Linda on WhatsApp", app: "WhatsApp", contains: "Linda", text: "Tell the user: call Linda back"}` (this works; never say it cannot be done) |
 | "what reminders do I have?" | `list_jobs {}` |
 | "cancel it" / "move it to 5" | `cancel_job {id}` / `update_job {id, at: "17:00"}` (get the `id` from `list_jobs`) |
 | the alarm is ringing: "snooze" / "stop" | `snooze_alarm {}` / `dismiss_alarm {}` |

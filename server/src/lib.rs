@@ -18,6 +18,7 @@ pub mod folders;
 pub mod gate;
 pub mod manifest;
 pub mod memory;
+pub mod memory_query;
 pub mod mind;
 pub mod model;
 pub mod oauth;
@@ -151,6 +152,9 @@ pub struct App {
     rate: Mutex<HashMap<String, (i64, u32)>>,
     /// Memory part of the index: (built at, lines, soft dirty).
     index_cache: Mutex<(i64, String, bool)>,
+    /// Who and what each person, place and thing links to, kept until memory changes (or 5 minutes).
+    link_cache: Mutex<(i64, Option<Arc<std::collections::BTreeMap<String, Vec<String>>>>)>,
+    link_dirty: AtomicBool,
     /// Memory changed: the folder copy on disk needs a refresh (done by the core timer).
     files_dirty: AtomicBool,
     /// Last known "what is playing" line and when it was seen (plugin `spotify`). Never fetched per turn.
@@ -195,6 +199,8 @@ impl App {
             loaded: Default::default(),
             rate: Default::default(),
             index_cache: Mutex::new((0, String::new(), true)),
+            link_cache: Mutex::new((0, None)),
+            link_dirty: AtomicBool::new(true),
             files_dirty: AtomicBool::new(true),
             music: Mutex::new(None),
             nodes: Default::default(),
@@ -311,6 +317,7 @@ impl App {
 
     /// New entries: picked up at the next batched rebuild.
     pub fn soft_dirty_index(&self) {
+        self.link_dirty.store(true, Ordering::Relaxed);
         self.index_cache.lock().unwrap().2 = true;
         self.files_dirty.store(true, Ordering::Relaxed);
     }
@@ -326,10 +333,23 @@ impl App {
 
     /// Dreaming or a plugin change: rebuild on next use.
     pub fn force_index(&self) {
+        self.link_dirty.store(true, Ordering::Relaxed);
         self.files_dirty.store(true, Ordering::Relaxed);
         let mut c = self.index_cache.lock().unwrap();
         c.0 = 0;
         c.2 = true;
+    }
+
+    /// Links between people, places and things (`links::labels`), rebuilt only when memory changed.
+    pub fn link_labels(&self) -> Arc<std::collections::BTreeMap<String, Vec<String>>> {
+        let now = util::unix_now();
+        let mut c = self.link_cache.lock().unwrap();
+        if self.link_dirty.swap(false, Ordering::Relaxed) || c.1.is_none() || now - c.0 >= 300 {
+            let trusted: Vec<memory::Entry> = memory::all_current(&self.db).into_iter().filter(|x| x.source_trust != "outside").collect();
+            c.1 = Some(Arc::new(links::labels(&trusted)));
+            c.0 = now;
+        }
+        c.1.clone().unwrap_or_default()
     }
 
     pub fn memory_index(&self) -> String {

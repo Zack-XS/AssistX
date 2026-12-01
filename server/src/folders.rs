@@ -3,7 +3,7 @@
 
 use crate::db::Db;
 use crate::memory::{
-    Entry, FOLDERS, FolderRow, TOP_LEVEL_LINES, all_current, clean_topic_in, custom_tops, folder_rows, slug_of, top_of,
+    Entry, FOLDERS, FolderRow, TOP_LEVEL_LINES, clean_topic_in, custom_tops, folder_rows, slug_of, top_of,
 };
 use crate::util;
 use serde_json::{Value, json};
@@ -139,10 +139,11 @@ pub fn index_for(db: &Db, entries: &[Entry], dir: Option<&str>) -> Vec<String> {
 
 /// Every folder with counts, its description, and the average confidence of the files directly in it.
 pub fn folder_tree(db: &Db) -> Vec<Value> {
-    let entries = all_current(db);
+    // One grouped query: nothing but counts and averages is read.
+    let stats = crate::memory::folder_stats(db);
     let folders = folder_rows(db);
     let mut paths: Vec<String> = FOLDERS.iter().map(|f| f.to_string()).collect();
-    for p in entries.iter().map(|e| e.topic_path.clone()).chain(folders.iter().map(|f| f.path.clone())) {
+    for p in stats.iter().map(|s| s.0.clone()).chain(folders.iter().map(|f| f.path.clone())) {
         let mut acc = String::new();
         for seg in p.split('/') {
             if !acc.is_empty() {
@@ -158,16 +159,16 @@ pub fn folder_tree(db: &Db) -> Vec<Value> {
     paths
         .into_iter()
         .map(|p| {
-            let direct: Vec<&Entry> = entries.iter().filter(|e| e.topic_path == p).collect();
-            let avg = if direct.is_empty() {
-                Value::Null
-            } else {
-                json!((direct.iter().map(|e| e.confidence).sum::<f64>() / direct.len() as f64 * 100.0).round() / 100.0)
+            let own = stats.iter().find(|s| s.0 == p);
+            let direct = own.map(|s| s.1).unwrap_or(0);
+            let avg = match own {
+                Some(s) if s.1 > 0 => json!((s.2 * 100.0).round() / 100.0),
+                _ => Value::Null,
             };
             json!({
                 "folder": p,
-                "files": direct.len(),
-                "files_including_subfolders": entries.iter().filter(|e| in_folder(e, &p)).count(),
+                "files": direct,
+                "files_including_subfolders": stats.iter().filter(|s| s.0 == p || s.0.starts_with(&format!("{p}/"))).map(|s| s.1).sum::<i64>(),
                 "description": folders.iter().find(|f| f.path == p).map(|f| f.description.clone()).unwrap_or_default(),
                 "average_confidence": avg,
             })
@@ -179,16 +180,11 @@ pub fn folder_tree(db: &Db) -> Vec<Value> {
 pub fn confidence_report(db: &Db, folder: Option<&str>, below: Option<f64>) -> Value {
     let custom = custom_tops(&folder_rows(db));
     let want = folder.filter(|f| !f.trim().is_empty()).map(|f| clean_topic_in(f, &custom));
-    let mut rows: Vec<Entry> = all_current(db)
-        .into_iter()
-        .filter(|e| want.as_ref().is_none_or(|w| in_folder(e, w)))
-        .filter(|e| below.is_none_or(|b| e.confidence < b))
-        .collect();
-    rows.sort_by(|a, b| a.confidence.partial_cmp(&b.confidence).unwrap_or(std::cmp::Ordering::Equal));
+    let (count, rows) = crate::memory::weakest(db, want.as_deref(), below, 60);
     let level = |c: f64| if c >= 0.8 { "high" } else if c >= 0.5 { "medium" } else { "low" };
     json!({
-        "count": rows.len(),
-        "entries": rows.iter().take(60).map(|e| json!({
+        "count": count,
+        "entries": rows.iter().map(|e| json!({
             "id": format!("mem:{}", e.id), "title": e.title, "folder": e.topic_path,
             "confidence": e.confidence, "level": level(e.confidence), "trust": e.source_trust,
             "importance": e.importance, "status": e.status, "sources": e.sources.len(), "updated": date_of(e),
@@ -200,7 +196,7 @@ pub fn confidence_report(db: &Db, folder: Option<&str>, below: Option<f64>) -> V
 /// A current entry with this title in this folder, if any, so a repeat becomes an update.
 pub fn find_by_title(db: &Db, title: &str, folder: &str) -> Option<Entry> {
     let want = slug_of(title);
-    all_current(db).into_iter().find(|e| e.topic_path == folder && slug_of(&e.title) == want)
+    crate::memory::entries_in_folder(db, folder).into_iter().find(|e| slug_of(&e.title) == want)
 }
 
 // ---------------- folders on disk ----------------

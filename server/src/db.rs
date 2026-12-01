@@ -115,6 +115,7 @@ impl Db {
         c.execute_batch(crate::travel::SCHEMA)?;
         c.execute_batch(crate::detect::SCHEMA)?;
         c.execute_batch(crate::embed::SCHEMA)?;
+        let _ = c.execute("ALTER TABLE memory_vectors ADD COLUMN ver INTEGER NOT NULL DEFAULT 0", []); // older databases
         c.execute_batch(crate::recipes::SCHEMA)?;
         c.execute_batch(crate::summary::SCHEMA)?;
         crate::auth::upgrade_tokens(&c);

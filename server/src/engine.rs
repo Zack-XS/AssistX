@@ -63,6 +63,9 @@ struct Turn {
     memory_hint: Option<String>,
     /// The message asks something, so answering it without a search gets one retry.
     memory_question: bool,
+    /// The cue phrases that made the hint, and how many entries and notes the searches found (for the hit rate).
+    memory_cues: Vec<String>,
+    search_hits: usize,
     /// `search_memory` ran in this turn.
     searched: bool,
     /// The core already asked once to search before answering.
@@ -376,6 +379,8 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         force_ask: false,
         memory_hint: None,
         memory_question: false,
+        memory_cues: Vec::new(),
+        search_hits: 0,
         searched: false,
         search_retried: false,
         steps: 0,
@@ -391,6 +396,7 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         let own = crate::phone::split_shared(input["text"].as_str().unwrap_or_default()).0;
         t.memory_hint = crate::recall::hint(&app, &own);
         t.memory_question = t.memory_hint.is_some() && crate::recall::is_question(&own);
+        t.memory_cues = crate::recall::cues_in(&own);
     }
     if matches!(t.mode, Mode::Normal) {
         t.fold_history().await;
@@ -401,7 +407,7 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
     let result = t.run().await;
     if t.memory_hint.is_some() {
         // For the review pack: how often a memory question really searched.
-        crate::audit::event(&app, "memory.search_check", json!({ "turn": turn_id, "searched": t.searched, "retried": t.search_retried }));
+        crate::audit::event(&app, "memory.search_check", json!({ "turn": turn_id, "searched": t.searched, "retried": t.search_retried, "cues": t.memory_cues, "hits": t.search_hits }));
     }
     if let (Err(stop), Mode::Normal, false) = (&result, &t.mode, t.unattended) {
         say_cut_short(&app, thread, turn_id, stop);
@@ -773,46 +779,43 @@ impl Turn {
                 }
             }
             "search_memory" => {
-                // `query`, or up to 3 `queries` in one call; hits are merged, first seen first.
-                let mut qs: Vec<String> = call.args["queries"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default();
-                if let Some(q) = call.args["query"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                    qs.insert(0, q.to_string());
-                }
-                qs.dedup();
-                qs.truncate(3);
-                if qs.is_empty() {
-                    return Ok(("Give `query` (or `queries`, up to 3) with what to look for.".into(), "core"));
-                }
+                // Words (`query` / `queries`, up to 3), label filters, or both. With no words it browses.
+                let query = match crate::memory_query::from_args(&call.args) {
+                    Ok(q) => q,
+                    Err(e) => return Ok((format!("{e} Call search_memory again."), "core")),
+                };
+                let qs = query.words.clone();
                 self.searched = true;
                 let q = qs.join(" ");
-                let hits: Vec<memory::Entry> = {
-                    let (a, list) = (self.app.clone(), qs.clone());
+                let (hits, page_info): (Vec<memory::Entry>, Value) = {
+                    let (a, qq) = (self.app.clone(), query.clone());
                     tokio::task::spawn_blocking(move || {
-                        let mut seen = std::collections::HashSet::new();
-                        list.iter().flat_map(|q| crate::embed::search(&a, q, 10)).filter(|e| seen.insert(e.id.clone())).take(15).collect()
+                        let p = crate::memory_query::run(&a, &qq);
+                        let info = crate::memory_query::answer(&qq, &p);
+                        (p.items, info)
                     }).await.unwrap_or_default()
                 };
                 let q = q.as_str();
                 crate::audit::event(&self.app, "memory.search", json!({ "turn": self.id, "queries": qs.len(), "hits": hits.len() }));
                 // Each hit says what it links to, so one search reaches the people around it.
-                let trusted: Vec<memory::Entry> = memory::all_current(&self.app.db).into_iter().filter(|x| x.source_trust != "outside").collect();
-                let labels = crate::links::labels(&trusted);
+                let labels = { let a = self.app.clone(); tokio::task::spawn_blocking(move || a.link_labels()).await.unwrap_or_default() };
                 let lines: Vec<Value> = hits.iter().map(|e| {
-                    let mut v = json!({
-                        "id": format!("mem:{}", e.id), "topic": e.topic_path,
-                        "summary": if e.sensitive() { "personal notes (sensitive)".to_string() } else { e.summary.clone() },
-                        "trust": e.source_trust, "status": e.status, "updated": util::iso(e.updated).get(..10).unwrap_or("") });
+                    let mut v = crate::memory_query::label(e);
                     if let Some(l) = crate::links::folder_key(&e.topic_path).and_then(|k| labels.get(&k)).filter(|l| !l.is_empty()) {
                         v["linked"] = json!(l.iter().take(8).collect::<Vec<_>>());
                     }
                     v
                 }).collect();
                 // Notes not yet sorted by dreaming are not in the index; include them so a fresh fact is not "forgotten".
-                let pending = memory::search_pending_notes(&self.app.db, q, 5);
+                let pending = if qs.is_empty() { Vec::new() } else { memory::search_pending_notes(&self.app.db, q, 5) };
+                self.search_hits += hits.len() + pending.len();
                 let mut lines = lines;
                 lines.extend(pending.iter().map(|n| json!({
                     "id": n.id, "topic": n.topic, "summary": n.text, "trust": n.trust, "status": "unsorted note", "updated": n.created.get(..10).unwrap_or("") })));
-                let mut text = json!({ "results": lines, "note": "Call load with an id to read the full entry. Unsorted notes are already complete." }).to_string();
+                let mut body = page_info;
+                body["results"] = json!(lines);
+                body["note"] = json!("Call load with an id to read the full entry. Unsorted notes are already complete. When next_offset is a number there are more: call search_memory again with the same filters and that offset. To narrow, add folder, person, kind, source, since or until.");
+                let mut text = body.to_string();
                 // Summaries of outside-trust entries are still outside content.
                 let mut outside = hits.iter().any(|e| e.source_trust == "outside") || pending.iter().any(|n| n.trust == "outside");
                 if outside {
@@ -820,13 +823,40 @@ impl Turn {
                 }
                 // Plans live in the calendar, not in memory: "anything on Tuesday?" finds the dentist
                 // too. Event titles may come from mail, so they are outside content.
-                let cal = if self.app.plugin_usable("calendar") { crate::recall::calendar_hits(&self.app, &qs) } else { Vec::new() };
+                let cal = if !qs.is_empty() && self.app.plugin_usable("calendar") { crate::recall::calendar_hits(&self.app, &qs) } else { Vec::new() };
                 if !cal.is_empty() {
                     outside = true;
                     text.push_str(&format!("\n[core] Calendar events that match ({}):\n", cal.len()));
                     text.push_str(&util::wrap_outside("calendar:search", &json!({ "events": cal }).to_string()));
                 }
+                // A weekly thing told as a reminder ("swim practice every Tuesday") lives in the scheduler.
+                let jobs = if qs.is_empty() { Vec::new() } else { crate::recall::job_hits(&self.app, &qs) };
+                if !jobs.is_empty() {
+                    outside = true;
+                    text.push_str(&format!("\n[core] Reminders and alarms that match ({}):\n", jobs.len()));
+                    text.push_str(&util::wrap_outside("scheduler:search", &json!({ "jobs": jobs }).to_string()));
+                }
                 Ok((text, if outside { "outside" } else { "core" }))
+            }
+            "about" => {
+                // Everything about one person, place or thing in one answer; "my mom" works.
+                let name = call.args["name"].as_str().unwrap_or_default().trim().to_string();
+                if name.is_empty() {
+                    return Ok(("Give `name`: a person, place or thing, or something like \"my mom\".".into(), "core"));
+                }
+                self.searched = true;
+                let a = self.app.clone();
+                let n = name.clone();
+                let (v, outside) = tokio::task::spawn_blocking(move || crate::memory_query::about(&a, &n)).await.unwrap_or_default();
+                crate::audit::event(&self.app, "memory.about", json!({ "turn": self.id, "name": name, "found": v["found"] }));
+                let text = v.to_string();
+                Ok(if outside { (util::wrap_outside("memory:about", &text), "outside") } else { (text, "core") })
+            }
+            "memory_overview" => {
+                // The table of contents: counts by folder, kind, source and status, people, newest.
+                let app = self.app.clone();
+                let v = tokio::task::spawn_blocking(move || crate::memory_query::overview(&app.db)).await.unwrap_or_default();
+                Ok((v.to_string(), "core"))
             }
             "save_note" => {
                 let text = call.args["text"].as_str().unwrap_or_default();
@@ -892,17 +922,18 @@ impl Turn {
                 // Small models call a plugin's tool by its own name ("run_task_at_place {...}")
                 // instead of through run_plugin_tool, and then repeat it. When exactly one usable
                 // plugin has that tool, run it the normal way (same gate, same approvals) and say how.
-                let owners: Vec<String> = self.app.manifests().iter()
-                    .filter(|(id, m)| self.app.plugin_usable(id) && m.tools.iter().any(|t| t.name == other))
-                    .map(|(id, _)| id.clone()).collect();
-                if let [plugin] = owners.as_slice() {
+                // route_tool also maps made-up names ("create_event" -> calendar.add_event).
+                let (plugin, real) = route_tool(&self.app, String::new(), other.to_string());
+                let plugin = &plugin;
+                let other = real.as_str();
+                if !plugin.is_empty() {
                     let args = if call.args["args"].is_object() && call.args.as_object().is_some_and(|o| o.len() <= 3) { call.args["args"].clone() } else { call.args.clone() };
                     let routed = ToolCall { name: "run_plugin_tool".into(), args: json!({ "plugin": plugin, "tool": other, "args": args }), ..call.clone() };
                     crate::audit::event(&self.app, "tool.routed", json!({ "turn": self.id, "plugin": plugin, "tool": other }));
                     let (out, trust) = self.run_plugin_tool(&routed).await?;
                     return Ok((format!("[core] Note: {other} belongs to plugin {plugin}. It was run for you; next time call run_plugin_tool {{plugin: \"{plugin}\", tool: \"{other}\", args}}.\n{out}"), trust));
                 }
-                Ok((format!("Unknown tool '{other}'. Use load, unload, search_memory, save_note, update_note, forget_note, ask_user, notify, listen_for_reply (live mode only), run_recipe, list_recipes, forget_recipe or run_plugin_tool. A plugin's tools are called as run_plugin_tool {{plugin, tool, args}}."), "core"))
+                Ok((format!("Unknown tool '{other}'. Use load, unload, search_memory, memory_overview, about, save_note, update_note, forget_note, ask_user, notify, listen_for_reply (live mode only), run_recipe, list_recipes, forget_recipe or run_plugin_tool. A plugin's tools are called as run_plugin_tool {{plugin, tool, args}}."), "core"))
             }
         }
     }
@@ -1223,6 +1254,12 @@ impl Turn {
         let args = call.args.get("args").cloned().unwrap_or(json!({}));
         // Small models make up likely names ("play_artist", "resume"). Map the common ones.
         let (tool, args) = if plugin == "spotify" { crate::spotify::alias(&tool, args) } else { (tool, args) };
+        // A tool under the wrong plugin ("scheduler.create_event") or a likely made-up name goes to
+        // the plugin that really has it, when exactly one does.
+        let orig_plugin = plugin.clone();
+        let orig_tool = tool.clone();
+        let (plugin, tool) = route_tool(&self.app, plugin, tool);
+        let rerouted = plugin != orig_plugin || tool != orig_tool;
         let reason = call.args["reason"].as_str().map(|s| util::clean_line(s, 40));
         // Small models often call a tool before loading its plugin, then stop after the refusal. If the
         // plugin is active and has this tool, the core loads it and goes on: the gate still decides as usual.
@@ -1236,8 +1273,16 @@ impl Turn {
             autoloaded = true;
         }
         let (text, trust) = self.run_loaded_tool(&plugin, &tool, args, reason).await?;
+        let reroute_note = if rerouted {
+            format!("\n[core] Note: '{orig_plugin}.{orig_tool}' was routed to '{plugin}.{tool}'.")
+        } else {
+            String::new()
+        };
         if autoloaded {
-            return Ok((format!("{text}\n[core] Note: plugin:{plugin} was loaded for you first. Its guide is now in your prompt."), trust));
+            return Ok((format!("{text}\n[core] Note: plugin:{plugin} was loaded for you first. Its guide is now in your prompt.{reroute_note}"), trust));
+        }
+        if rerouted {
+            return Ok((format!("{text}{reroute_note}"), trust));
         }
         Ok((text, trust))
     }
@@ -1518,6 +1563,30 @@ fn record_tool_result(app: &App, thread: &str, turn: Option<&str>, action_id: &s
 }
 
 /// A wrong tool name gets the real list back (and the closest name), so a small model can fix it.
+/// Where a tool call really belongs. Common made-up calendar names map to the real ones; a tool the
+/// named plugin lacks moves to the one usable plugin that has it. Anything else is left as it was.
+fn route_tool(app: &App, plugin: String, tool: String) -> (String, String) {
+    let t = tool.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    let cal = match t.as_str() {
+        "create_event" | "new_event" | "schedule_event" | "add_appointment" | "create_appointment" | "add_calendar_event" => Some("add_event"),
+        "edit_event" | "move_event" | "reschedule_event" | "change_event" => Some("update_event"),
+        "remove_event" | "cancel_event" => Some("delete_event"),
+        "get_events" | "show_events" | "events" => Some("list_events"),
+        _ => None,
+    };
+    let has = |p: &str, t: &str| app.plugin_usable(p) && app.manifest(p).is_some_and(|m| m.tool(t).is_some());
+    if let Some(c) = cal.filter(|c| !has(&plugin, &t) && has("calendar", c)) {
+        return ("calendar".into(), c.into());
+    }
+    if !t.is_empty() && !has(&plugin, &t) {
+        let owners: Vec<String> = app.manifests().keys().filter(|p| has(p, &t)).cloned().collect();
+        if let [one] = owners.as_slice() {
+            return (one.clone(), t);
+        }
+    }
+    (plugin, tool)
+}
+
 fn no_such_tool(m: &crate::manifest::Manifest, tool: &str) -> String {
     // Undo-only tools are not for the model to call.
     let undo: Vec<&str> = m.tools.iter().filter_map(|t| t.undo.as_deref()).collect();

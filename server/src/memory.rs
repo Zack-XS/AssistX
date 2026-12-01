@@ -134,9 +134,9 @@ impl Entry {
     }
 }
 
-const COLS: &str = "id, title, summary, detail, topic_path, tags, people, places, time_range, importance, confidence, source_trust, status, sources, supersedes, created, updated, last_used, version";
+pub(crate) const COLS: &str = "id, title, summary, detail, topic_path, tags, people, places, time_range, importance, confidence, source_trust, status, sources, supersedes, created, updated, last_used, version";
 
-fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
+pub(crate) fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     let arr = |i: usize| -> rusqlite::Result<Vec<String>> {
         let s: String = r.get(i)?;
         Ok(serde_json::from_str(&s).unwrap_or_default())
@@ -150,19 +150,116 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
 }
 
 pub fn get(db: &Db, id: &str) -> Option<Entry> {
-    db.lock().query_row(&format!("SELECT {COLS} FROM memory WHERE id = ?1"), [id], row_entry).optional().ok().flatten()
+    get_in(&db.lock(), id)
+}
+
+/// `get` on a connection the caller already holds (so a read and its write share one lock).
+fn get_in(c: &rusqlite::Connection, id: &str) -> Option<Entry> {
+    c.query_row(&format!("SELECT {COLS} FROM memory WHERE id = ?1"), [id], row_entry).optional().ok().flatten()
+}
+
+/// Entries by id in one query, in the order asked. Missing ids are skipped.
+pub fn get_many(db: &Db, ids: &[String]) -> Vec<Entry> {
+    let c = db.lock();
+    ids.iter().filter_map(|id| get_in(&c, id)).collect()
+}
+
+/// A failed write must be seen: log it, with what was being written.
+fn logged<T>(r: rusqlite::Result<T>, what: &str) -> bool {
+    match r {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("memory: {what} failed: {e}");
+            false
+        }
+    }
+}
+
+fn query_entries(db: &Db, sql: &str) -> Vec<Entry> {
+    let c = db.lock();
+    match c.prepare(sql).and_then(|mut st| st.query_map([], row_entry).map(|r| r.flatten().collect())) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("memory: read failed: {e}");
+            vec![]
+        }
+    }
+}
+
+/// Current entries with no vector of this model at their present version, oldest id first.
+pub fn needing_vectors(db: &Db, model: &str, limit: usize) -> Vec<Entry> {
+    let c = db.lock();
+    let sql = format!("SELECT {COLS} FROM memory m WHERE m.status IN ('current', 'disputed') AND NOT EXISTS (SELECT 1 FROM memory_vectors v WHERE v.entry_id = m.id AND v.model = ?1 AND v.ver = m.version) ORDER BY m.n LIMIT ?2");
+    match c.prepare(&sql).and_then(|mut st| st.query_map(params![model, limit as i64], row_entry).map(|r| r.flatten().collect())) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("memory: could not list entries needing vectors: {e}");
+            vec![]
+        }
+    }
+}
+
+/// How many current entries there are (one count, no rows read).
+pub fn count_current(db: &Db) -> usize {
+    db.lock().query_row("SELECT COUNT(*) FROM memory WHERE status IN ('current', 'disputed')", [], |r| r.get::<_, i64>(0)).unwrap_or(0).max(0) as usize
+}
+
+/// Entries that can name a person, place or thing (they live in a folder under People, Places or
+/// Things) and are not from outside. Only these rows are read, so a message is checked against the
+/// names without loading all of memory.
+pub fn known_name_entries(db: &Db) -> Vec<Entry> {
+    query_entries(db, &format!("SELECT {COLS} FROM memory WHERE status IN ('current', 'disputed') AND source_trust != 'outside' AND (topic_path LIKE 'People/%' OR topic_path LIKE 'Places/%' OR topic_path LIKE 'Things/%')"))
+}
+
+/// Entries that may hold a date for "coming up": a birthday line or an `upcoming` marker.
+pub fn dated_entries(db: &Db) -> Vec<Entry> {
+    query_entries(db, &format!("SELECT {COLS} FROM memory WHERE status = 'current' AND source_trust = 'user' AND (detail LIKE '%Birthday:%' OR detail LIKE '%, upcoming)%')"))
+}
+
+/// Entries directly in one folder (not its subfolders).
+pub fn entries_in_folder(db: &Db, path: &str) -> Vec<Entry> {
+    let c = db.lock();
+    c.prepare(&format!("SELECT {COLS} FROM memory WHERE status IN ('current', 'disputed') AND topic_path = ?1 ORDER BY n"))
+        .and_then(|mut st| st.query_map([path], row_entry).map(|r| r.flatten().collect()))
+        .unwrap_or_else(|e| {
+            eprintln!("memory: folder read failed: {e}");
+            vec![]
+        })
+}
+
+/// Per folder path: files directly in it and their average confidence. One grouped query.
+pub fn folder_stats(db: &Db) -> Vec<(String, i64, f64)> {
+    let c = db.lock();
+    c.prepare("SELECT topic_path, COUNT(*), AVG(confidence) FROM memory WHERE status IN ('current', 'disputed') GROUP BY topic_path")
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?))).map(|r| r.flatten().collect()))
+        .unwrap_or_else(|e| {
+            eprintln!("memory: folder stats failed: {e}");
+            vec![]
+        })
+}
+
+/// The weakest entries first: how many match, and the first `limit`. `folder` includes its subfolders.
+pub fn weakest(db: &Db, folder: Option<&str>, below: Option<f64>, limit: usize) -> (usize, Vec<Entry>) {
+    let c = db.lock();
+    let (f, f_like) = folder.map(|f| (f.to_string(), format!("{f}/%"))).unwrap_or_default();
+    let where_ = "status IN ('current', 'disputed') AND (?1 = '' OR topic_path = ?1 OR topic_path LIKE ?2) AND confidence < ?3";
+    let b = below.unwrap_or(f64::MAX);
+    let n: i64 = c.query_row(&format!("SELECT COUNT(*) FROM memory WHERE {where_}"), params![f, f_like, b], |r| r.get(0)).unwrap_or(0);
+    let rows = c.prepare(&format!("SELECT {COLS} FROM memory WHERE {where_} ORDER BY confidence ASC, n LIMIT ?4"))
+        .and_then(|mut st| st.query_map(params![f, f_like, b, limit as i64], row_entry).map(|r| r.flatten().collect()))
+        .unwrap_or_else(|e| {
+            eprintln!("memory: confidence read failed: {e}");
+            vec![]
+        });
+    (n.max(0) as usize, rows)
 }
 
 pub fn all_current(db: &Db) -> Vec<Entry> {
-    let c = db.lock();
-    let mut st = c.prepare(&format!("SELECT {COLS} FROM memory WHERE status IN ('current', 'disputed') ORDER BY topic_path, n")).expect("prepare");
-    st.query_map([], row_entry).map(|r| r.flatten().collect()).unwrap_or_default()
+    query_entries(db, &format!("SELECT {COLS} FROM memory WHERE status IN ('current', 'disputed') ORDER BY topic_path, n"))
 }
 
 pub fn all(db: &Db) -> Vec<Entry> {
-    let c = db.lock();
-    let mut st = c.prepare(&format!("SELECT {COLS} FROM memory ORDER BY n")).expect("prepare");
-    st.query_map([], row_entry).map(|r| r.flatten().collect()).unwrap_or_default()
+    query_entries(db, &format!("SELECT {COLS} FROM memory ORDER BY n"))
 }
 
 /// The five folders that always exist. The model and the user can add more (see `make_folder`).
@@ -347,23 +444,32 @@ pub fn normalize_topics(db: &Db) {
 }
 
 fn reindex(c: &rusqlite::Connection, e: &Entry) {
-    let _ = c.execute("DELETE FROM memory_fts WHERE entry_id = ?1", [&e.id]);
+    logged(c.execute("DELETE FROM memory_fts WHERE entry_id = ?1", [&e.id]), "search index delete");
     if e.status != "erased" {
-        let _ = c.execute(
+        logged(c.execute(
             "INSERT INTO memory_fts (entry_id, title, summary, detail, topic_path, tags) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![e.id, e.title, e.summary, e.detail, e.topic_path, e.tags.join(" ")],
-        );
+        ), "search index insert");
     }
 }
 
 fn snapshot(c: &rusqlite::Connection, e: &Entry, by: &str) {
-    let _ = c.execute(
-        "INSERT OR REPLACE INTO memory_history (entry_id, version, snapshot, changed, by) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![e.id, e.version, serde_json::to_string(e).unwrap_or_default(), util::now_iso(), by],
+    logged(
+        c.execute(
+            "INSERT OR REPLACE INTO memory_history (entry_id, version, snapshot, changed, by) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![e.id, e.version, serde_json::to_string(e).unwrap_or_default(), util::now_iso(), by],
+        ),
+        "history snapshot",
+    );
+    // Keep the newest HISTORY_KEEP versions only.
+    logged(
+        c.execute("DELETE FROM memory_history WHERE entry_id = ?1 AND version <= ?2", params![e.id, e.version - HISTORY_KEEP]),
+        "history prune",
     );
 }
 
 /// New entry. `trust` must come from `trust_of_sources` or a user edit, never from the model.
+/// The row, its search index line and its first history version are written in one transaction.
 pub fn create(db: &Db, mut e: Entry, trust: Trust, by: &str) -> Entry {
     e.id = util::new_id("m");
     e.title = util::clean_line(&e.title, 12);
@@ -381,15 +487,20 @@ pub fn create(db: &Db, mut e: Entry, trust: Trust, by: &str) -> Entry {
     e.created = util::now_iso();
     e.updated = util::unix_now();
     e.version = 1;
-    let c = db.lock();
-    let _ = c.execute(
-        &format!("INSERT INTO memory ({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)"),
-        params![e.id, e.title, e.summary, e.detail, e.topic_path, json!(e.tags).to_string(), json!(e.people).to_string(),
-            json!(e.places).to_string(), e.time_range, e.importance, e.confidence, e.source_trust, e.status,
-            json!(e.sources).to_string(), json!(e.supersedes).to_string(), e.created, e.updated, e.last_used, e.version],
-    );
-    reindex(&c, &e);
-    snapshot(&c, &e, by);
+    let mut c = db.lock();
+    let r = (|| -> rusqlite::Result<()> {
+        let tx = c.transaction()?;
+        tx.execute(
+            &format!("INSERT INTO memory ({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)"),
+            params![e.id, e.title, e.summary, e.detail, e.topic_path, json!(e.tags).to_string(), json!(e.people).to_string(),
+                json!(e.places).to_string(), e.time_range, e.importance, e.confidence, e.source_trust, e.status,
+                json!(e.sources).to_string(), json!(e.supersedes).to_string(), e.created, e.updated, e.last_used, e.version],
+        )?;
+        reindex(&tx, &e);
+        snapshot(&tx, &e, by);
+        tx.commit()
+    })();
+    logged(r, &format!("create entry {}", e.id));
     e
 }
 
@@ -397,22 +508,34 @@ pub enum UpdateError {
     NotFound,
     /// Someone changed it after `expect_updated`; the newer version wins (docs/04 Concurrency).
     Stale,
+    /// The database refused the write (logged). The entry is unchanged.
+    Db(String),
 }
 
 /// Apply a JSON patch of allowed fields. Trust may only be lowered here, never raised.
+/// The read, the stale check and the write share one lock and one transaction, so two writers
+/// cannot overwrite each other.
 pub fn update(db: &Db, id: &str, patch: &Value, by: &str, expect_updated: Option<i64>, new_trust: Option<Trust>) -> Result<Entry, UpdateError> {
-    let mut e = get(db, id).ok_or(UpdateError::NotFound)?;
+    let s = |k: &str| patch.get(k).and_then(Value::as_str).map(String::from);
+    let list = |k: &str| patch.get(k).and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok());
+    // The folder lookup takes the lock itself, so it runs before we hold it.
+    let title_now = match s("title") {
+        Some(v) => util::clean_line(&v, 12),
+        None => get(db, id).ok_or(UpdateError::NotFound)?.title,
+    };
+    let topic = s("topic_path").map(|v| topic_for(db, &v, &title_now));
+    let mut c = db.lock();
+    let mut e = get_in(&c, id).ok_or(UpdateError::NotFound)?;
     if let Some(x) = expect_updated
         && e.updated > x
     {
+        eprintln!("memory: update of {id} by {by} skipped, changed since {x}");
         return Err(UpdateError::Stale);
     }
-    let s = |k: &str| patch.get(k).and_then(Value::as_str).map(String::from);
-    let list = |k: &str| patch.get(k).and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok());
     if let Some(v) = s("title") { e.title = util::clean_line(&v, 12); }
     if let Some(v) = s("summary") { e.summary = util::clean_line(&v, 60); }
     if let Some(v) = s("detail") { e.detail = v; }
-    if let Some(v) = s("topic_path") { e.topic_path = topic_for(db, &v, &e.title); }
+    if let Some(v) = topic { e.topic_path = v; }
     if let Some(v) = s("time_range") { e.time_range = Some(v); }
     if let Some(v) = s("status").filter(|v| ["current", "outdated", "disputed"].contains(&v.as_str())) { e.status = v; }
     if let Some(v) = list("tags") { e.tags = v; }
@@ -424,6 +547,9 @@ pub fn update(db: &Db, id: &str, patch: &Value, by: &str, expect_updated: Option
             if !e.sources.contains(&src) { e.sources.push(src); }
         }
     }
+    if let Some(v) = list("drop_sources") {
+        e.sources.retain(|s| !v.contains(s));
+    }
     if let Some(v) = patch.get("importance").and_then(Value::as_f64) { e.importance = v.clamp(0.0, 1.0); }
     if let Some(t) = new_trust {
         // A user edit sets trust to user; anything else can only lower it.
@@ -434,44 +560,70 @@ pub fn update(db: &Db, id: &str, patch: &Value, by: &str, expect_updated: Option
     if by != "user" { e.confidence = e.confidence.min(cap); }
     e.version += 1;
     e.updated = util::unix_now();
-    let c = db.lock();
-    let _ = c.execute(
-        "UPDATE memory SET title=?2, summary=?3, detail=?4, topic_path=?5, tags=?6, people=?7, places=?8, time_range=?9,
-         importance=?10, confidence=?11, source_trust=?12, status=?13, sources=?14, supersedes=?15, updated=?16, version=?17 WHERE id=?1",
-        params![e.id, e.title, e.summary, e.detail, e.topic_path, json!(e.tags).to_string(), json!(e.people).to_string(),
-            json!(e.places).to_string(), e.time_range, e.importance, e.confidence, e.source_trust, e.status,
-            json!(e.sources).to_string(), json!(e.supersedes).to_string(), e.updated, e.version],
-    );
-    reindex(&c, &e);
-    snapshot(&c, &e, by);
-    Ok(e)
+    let r = (|| -> rusqlite::Result<()> {
+        let tx = c.transaction()?;
+        tx.execute(
+            "UPDATE memory SET title=?2, summary=?3, detail=?4, topic_path=?5, tags=?6, people=?7, places=?8, time_range=?9,
+             importance=?10, confidence=?11, source_trust=?12, status=?13, sources=?14, supersedes=?15, updated=?16, version=?17 WHERE id=?1",
+            params![e.id, e.title, e.summary, e.detail, e.topic_path, json!(e.tags).to_string(), json!(e.people).to_string(),
+                json!(e.places).to_string(), e.time_range, e.importance, e.confidence, e.source_trust, e.status,
+                json!(e.sources).to_string(), json!(e.supersedes).to_string(), e.updated, e.version],
+        )?;
+        reindex(&tx, &e);
+        snapshot(&tx, &e, by);
+        tx.commit()
+    })();
+    match r {
+        Ok(()) => Ok(e),
+        Err(err) => {
+            eprintln!("memory: update of {id} by {by} failed: {err}");
+            Err(UpdateError::Db(err.to_string()))
+        }
+    }
 }
 
 pub fn touch(db: &Db, id: &str) {
-    let _ = db.lock().execute("UPDATE memory SET last_used = ?1 WHERE id = ?2", params![util::unix_now(), id]);
+    logged(db.lock().execute("UPDATE memory SET last_used = ?1 WHERE id = ?2", params![util::unix_now(), id]), "touch");
 }
+
+/// Versions kept per entry. Older ones are dropped on each write.
+pub const HISTORY_KEEP: i64 = 20;
 
 pub fn history(db: &Db, id: &str) -> Vec<Value> {
     let c = db.lock();
-    let mut st = c.prepare("SELECT version, snapshot, changed, by FROM memory_history WHERE entry_id = ?1 ORDER BY version").expect("prepare");
-    st.query_map([id], |r| {
-        let snap: String = r.get(1)?;
-        Ok(json!({ "version": r.get::<_, i64>(0)?, "entry": serde_json::from_str::<Value>(&snap).unwrap_or(Value::Null),
-                   "changed": r.get::<_, String>(2)?, "by": r.get::<_, String>(3)? }))
-    }).map(|r| r.flatten().collect()).unwrap_or_default()
+    let rows = c.prepare("SELECT version, snapshot, changed, by FROM memory_history WHERE entry_id = ?1 ORDER BY version").and_then(|mut st| {
+        st.query_map([id], |r| {
+            let snap: String = r.get(1)?;
+            Ok(json!({ "version": r.get::<_, i64>(0)?, "entry": serde_json::from_str::<Value>(&snap).unwrap_or(Value::Null),
+                       "changed": r.get::<_, String>(2)?, "by": r.get::<_, String>(3)? }))
+        })
+        .map(|r| r.flatten().collect())
+    });
+    rows.unwrap_or_else(|e| {
+        eprintln!("memory: history of {id} failed: {e}");
+        vec![]
+    })
 }
 
 /// Erase: remove the entry, keep raw sources, but mark them so dreaming will not rebuild it (docs/04).
+/// Everything about the entry goes in one transaction, including its vector and allow rows.
 pub fn erase(db: &Db, id: &str) -> bool {
     let Some(e) = get(db, id) else { return false };
-    let c = db.lock();
-    for s in &e.sources {
-        let _ = c.execute("INSERT OR IGNORE INTO erased_sources (message_id, created) VALUES (?1, ?2)", params![s, util::now_iso()]);
-    }
-    let _ = c.execute("DELETE FROM memory_fts WHERE entry_id = ?1", [id]);
-    let _ = c.execute("DELETE FROM memory WHERE id = ?1", [id]);
-    let _ = c.execute("DELETE FROM memory_history WHERE entry_id = ?1", [id]);
-    true
+    let mut c = db.lock();
+    let r = (|| -> rusqlite::Result<()> {
+        let tx = c.transaction()?;
+        for s in &e.sources {
+            tx.execute("INSERT OR IGNORE INTO erased_sources (message_id, created) VALUES (?1, ?2)", params![s, util::now_iso()])?;
+        }
+        tx.execute("DELETE FROM memory_fts WHERE entry_id = ?1", [id])?;
+        tx.execute("DELETE FROM memory_vectors WHERE entry_id = ?1 OR entry_id LIKE ?2", params![id, format!("{id}#%")])?;
+        crate::embed::bump(&tx);
+        tx.execute("DELETE FROM memory_allow WHERE entry_id = ?1", [id])?;
+        tx.execute("DELETE FROM memory_history WHERE entry_id = ?1", [id])?;
+        tx.execute("DELETE FROM memory WHERE id = ?1", [id])?;
+        tx.commit()
+    })();
+    logged(r, &format!("erase entry {id}"))
 }
 
 /// Full-text search. Each word is quoted, so user text cannot inject FTS syntax.
@@ -486,12 +638,16 @@ pub fn search(db: &Db, query: &str, limit: i64) -> Vec<Entry> {
         return vec![];
     }
     let q = terms.join(" OR ");
-    let ids: Vec<String> = {
-        let c = db.lock();
-        let mut st = c.prepare("SELECT entry_id FROM memory_fts WHERE memory_fts MATCH ?1 ORDER BY bm25(memory_fts) LIMIT ?2").expect("prepare");
-        st.query_map(params![q, limit], |r| r.get(0)).map(|r| r.flatten().collect()).unwrap_or_default()
-    };
-    ids.iter().filter_map(|id| get(db, id)).filter(|e| e.status != "outdated").collect()
+    let c = db.lock();
+    let ids: Vec<String> = c
+        .prepare("SELECT entry_id FROM memory_fts WHERE memory_fts MATCH ?1 ORDER BY bm25(memory_fts) LIMIT ?2")
+        .and_then(|mut st| st.query_map(params![q, limit], |r| r.get(0)).map(|r| r.flatten().collect()))
+        .unwrap_or_else(|e| {
+            eprintln!("memory: search failed: {e}");
+            vec![]
+        });
+    // One lock for the whole search: no query per hit re-locking the database.
+    ids.iter().filter_map(|id| get_in(&c, id)).filter(|e| e.status != "outdated").collect()
 }
 
 // ---------------- inbox ----------------
@@ -636,6 +792,7 @@ pub fn remove_plain_copies(db: &crate::db::Db, data_dir: &std::path::Path) {
 pub fn write_core(db: &crate::db::Db, text: &str) -> std::io::Result<()> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let body = if words.len() > CORE_WORD_CAP {
+        eprintln!("memory: core facts are {} words, cut to the {CORE_WORD_CAP}-word cap", words.len());
         // Keep whole lines while under the cap.
         let mut out = String::new();
         let mut n = 0;
@@ -671,6 +828,74 @@ mod tests {
 
     fn titled(topic: &str, title: &str, summary: &str) -> Entry {
         Entry { id: format!("m_{title}"), title: title.into(), summary: summary.into(), topic_path: topic.into(), status: "current".into(), ..Default::default() }
+    }
+
+    fn mk(db: &Db, title: &str) -> Entry {
+        create(db, Entry { title: title.into(), summary: "a fact".into(), topic_path: "Things".into(), ..Default::default() }, Trust::User, "test")
+    }
+
+    #[test]
+    fn stale_update_is_refused_and_leaves_the_entry_alone() {
+        let db = Db::open_memory().unwrap();
+        let a = mk(&db, "Dog");
+        let old = a.updated - 5;
+        let r = update(&db, &a.id, &json!({ "summary": "changed" }), "dreaming", Some(old), None);
+        assert!(matches!(r, Err(UpdateError::Stale)));
+        assert_eq!(get(&db, &a.id).unwrap().summary, "a fact");
+        assert!(matches!(update(&db, "nope", &json!({}), "user", None, None), Err(UpdateError::NotFound)));
+    }
+
+    #[test]
+    fn two_writers_at_once_both_land_and_versions_stay_in_order() {
+        let db = std::sync::Arc::new(Db::open_memory().unwrap());
+        let a = mk(&db, "Cat");
+        let hs: Vec<_> = (0..8).map(|i| {
+            let (db, id) = (db.clone(), a.id.clone());
+            std::thread::spawn(move || update(&db, &id, &json!({ "tags": [format!("t{i}")] }), "user", None, None).is_ok())
+        }).collect();
+        assert!(hs.into_iter().all(|h| h.join().unwrap()));
+        assert_eq!(get(&db, &a.id).unwrap().version, 9, "no write was lost or double counted");
+        assert_eq!(history(&db, &a.id).len(), 9);
+    }
+
+    #[test]
+    fn history_keeps_only_the_newest_versions() {
+        let db = Db::open_memory().unwrap();
+        let a = mk(&db, "Car");
+        for i in 0..(HISTORY_KEEP + 5) {
+            update(&db, &a.id, &json!({ "summary": format!("s{i}") }), "user", None, None).ok().unwrap();
+        }
+        let h = history(&db, &a.id);
+        assert_eq!(h.len() as i64, HISTORY_KEEP);
+        assert_eq!(h.last().unwrap()["version"], get(&db, &a.id).unwrap().version);
+    }
+
+    #[test]
+    fn erase_removes_search_vector_allow_and_history_and_blocks_rebuild() {
+        let db = Db::open_memory().unwrap();
+        let a = Entry { sources: vec!["msg1".into()], ..mk(&db, "Boat") };
+        update(&db, &a.id, &json!({ "sources": ["msg1"] }), "user", None, None).ok().unwrap();
+        db.lock().execute("INSERT INTO memory_vectors (entry_id, model, dim, vec, text_hash) VALUES (?1, 'm', 1, x'00', 'h')", [&a.id]).unwrap();
+        db.lock().execute("INSERT INTO memory_allow (entry_id, thread_id) VALUES (?1, 't')", [&a.id]).unwrap();
+        assert!(erase(&db, &a.id));
+        let n = |sql: &str| -> i64 { db.lock().query_row(sql, [&a.id], |r| r.get(0)).unwrap() };
+        assert_eq!(n("SELECT COUNT(*) FROM memory WHERE id = ?1"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM memory_fts WHERE entry_id = ?1"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM memory_vectors WHERE entry_id = ?1"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM memory_allow WHERE entry_id = ?1"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM memory_history WHERE entry_id = ?1"), 0);
+        assert_eq!(db.lock().query_row("SELECT COUNT(*) FROM erased_sources WHERE message_id = 'msg1'", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert!(!erase(&db, &a.id), "a second erase finds nothing");
+    }
+
+    #[test]
+    fn search_finds_by_word_and_skips_outdated() {
+        let db = Db::open_memory().unwrap();
+        let a = mk(&db, "Zebra");
+        let b = mk(&db, "Zebra stripes");
+        update(&db, &b.id, &json!({ "status": "outdated" }), "user", None, None).ok().unwrap();
+        let ids: Vec<String> = search(&db, "zebra", 10).into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, vec![a.id]);
     }
 
     #[test]

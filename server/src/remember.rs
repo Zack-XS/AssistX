@@ -219,6 +219,13 @@ fn slot_of(f: &str) -> Option<&'static str> {
         if w == "grade" && (num(prev) || num(next)) {
             return Some("grade");
         }
+        // "lives in", "moved to", "based in", "living in", "now in", "relocated to", "staying in"
+        // all describe a current home city — only one can be true at a time.
+        if ["lives", "moved", "based", "living", "relocated", "staying", "resides", "settled"].contains(&w.as_str())
+            && ["in", "to", "at"].contains(&next)
+        {
+            return Some("location");
+        }
     }
     None
 }
@@ -711,6 +718,20 @@ mod tests {
         assert_eq!(facts(&c, &[], &[], None, d("2027-03-04")), c, "merging nothing changes nothing");
         assert_eq!(profile_summary("Max", "Facts:\n- One\nBefore:\n- Old (until 2027-01-01)"), "Max. One.", "facts are shown, old ones are not");
         assert_eq!(profile_summary("Leo", "Relation: son\nFacts:\n- Allergic to peanuts"), "Leo: son. Allergic to peanuts.");
+    }
+
+    #[test]
+    fn location_slot_replaces_old_city() {
+        let t = d("2026-11-30");
+        let a = facts("", &["Lives in Kelowna"], &[], None, t);
+        assert!(a.contains("- Lives in Kelowna"), "{a}");
+        let t2 = d("2026-12-01");
+        let b = facts(&a, &["Moved to Vancouver"], &[], None, t2);
+        // old city should be in Before, new city in Facts
+        let active: Vec<String> = crate::links::facts_of(&b).into_iter().filter(|f| !f.contains("until")).collect();
+        assert!(active.iter().any(|f| f.contains("Vancouver")), "Vancouver not in active facts: {b}");
+        assert!(!active.iter().any(|f| f.contains("Kelowna")), "Kelowna still in active facts: {b}");
+        assert!(b.contains("Before:") && b.contains("Kelowna"), "Kelowna not retired: {b}");
     }
 
     #[test]

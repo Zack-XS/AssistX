@@ -10,7 +10,6 @@ android/dist/
 server/data/
 server/data-test/
 server/.token
-server/node/
 server/docs-retired/
 
 # IDE and system

@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // The one place to change where the list comes from. Must end with a slash.
-  var RAW_BASE = 'https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/';
+  var RAW_BASE = 'https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/';
   var LOCAL_CATALOG = 'data/catalog.json';
 
   var app = document.getElementById('mk-app');

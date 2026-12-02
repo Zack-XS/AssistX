@@ -1,0 +1,12 @@
+test market::tests::bundle_hash_is_not_the_file_hash ... ok
+test market::tests::sha256_known_answers ... ok
+test market::tests::page_has_the_required_statements_and_no_form ... ok
+test market::tests::script_uses_only_the_two_catalog_sources_and_keeps_no_state ... ok
+test market::tests::duplicate_id_fails ... ok
+test market::tests::unknown_format_is_refused ... ok
+test market::tests::note_must_say_not_verified_and_samples_must_be_marked ... ok
+test market::tests::a_wrong_hash_against_the_file_is_caught ... ok
+test market::tests::bad_id_and_name_mismatch_fail ... ok
+test market::tests::shipped_market_is_valid_and_every_hash_matches ... ok
+test market::tests::bad_hash_path_and_scripts_fail ... ok
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

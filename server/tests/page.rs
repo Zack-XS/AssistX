@@ -175,3 +175,15 @@ fn skill_market_screen_and_admin_list_are_in_the_page() {
     // The phone page holds no secret.
     assert!(!m.contains("Bearer ") && !m.contains("srv_"));
 }
+
+#[test]
+fn page_ready_is_the_last_call_so_a_script_error_leaves_it_unsent() {
+    // The app offers an update when the page never says it is ready. That only works if the call comes
+    // after init and is not inside a try that wraps the whole start-up.
+    let p = page();
+    let s = script(&p);
+    let init = s.find("(function init()").expect("init");
+    let ready = s.rfind("NA.pageReady").expect("ready call");
+    assert!(ready > init, "pageReady must come after init");
+    assert!(s[ready..].lines().count() <= 2, "nothing runs after the ready call");
+}

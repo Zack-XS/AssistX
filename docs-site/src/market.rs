@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn script_uses_only_the_two_catalog_sources_and_keeps_no_state() {
         assert_eq!(JS.matches("fetch(").count(), 1, "one fetch helper");
-        assert!(JS.contains("https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/"));
+        assert!(JS.contains("https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/"));
         assert!(JS.contains("'data/catalog.json'"));
         for banned in ["XMLHttpRequest", "sendBeacon", "WebSocket", "localStorage", "sessionStorage", "document.cookie", "innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "<form"] {
             assert!(!JS.contains(banned), "market.js uses {banned}");

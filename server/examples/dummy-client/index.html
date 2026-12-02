@@ -737,6 +737,28 @@ html[data-resolved=dark] .qa{border:1px solid var(--line)}
 #msg{padding:11px 4px;font-size:16px}
 #net{margin:0 20px 10px}
 .seg button[aria-pressed=true]{box-shadow:0 0 0 1px var(--line)}
+/* Premium pass (2026-12-02): one place for depth, materials, type scale and press feedback. Tokens only, no new colours. */
+:root{--shadow:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.04),0 8px 20px -12px rgba(0,0,0,.10);--shadow-raised:0 0 0 1px var(--line),0 2px 4px rgba(0,0,0,.05),0 18px 40px -16px rgba(0,0,0,.22);--r-card:24px;--r-ctl:14px;--press:cubic-bezier(.2,.8,.2,1)}
+html[data-resolved=dark]{--shadow:none;--shadow-raised:0 0 0 1px var(--line),0 18px 40px -16px rgba(0,0,0,.7)}
+.top h1{font-size:34px;font-weight:700;letter-spacing:-.025em}
+.date{font-size:12px;font-weight:600;letter-spacing:.08em}
+.greet{letter-spacing:-.025em}
+.sub,.setrow small{line-height:1.45}
+.card{border-radius:var(--r-card);padding:20px;margin-bottom:16px}
+.card h3{font-size:17px;letter-spacing:-.01em}
+.setrow{border-radius:var(--r-card);padding:16px 18px;margin-bottom:12px}
+.scroll{padding:0 20px 28px}
+#tabs{background:color-mix(in srgb,var(--card) 84%,transparent);-webkit-backdrop-filter:saturate(1.6) blur(20px);backdrop-filter:saturate(1.6) blur(20px);box-shadow:var(--shadow-raised)}
+#tabs button{font-size:11.5px;font-weight:500;letter-spacing:.01em;min-height:48px}
+.pill{min-height:44px;padding:10px 16px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}
+.pill.solid{box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.seg{border-radius:var(--r-ctl)}.seg button{min-height:40px;border-radius:calc(var(--r-ctl) - 3px)}
+input,textarea,select{border-radius:var(--r-ctl)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:inherit}
+@media (prefers-reduced-motion:no-preference){.card,.setrow,.pill,.item{transition:transform .22s var(--press),box-shadow .22s var(--press),background-color .18s}
+.setrow:active,.card:active{transform:scale(.985)}.pill:active{transform:scale(.96)}}
+@media (prefers-reduced-motion:reduce){.card:active,.setrow:active,.pill:active{transform:none}}
+@media (max-width:360px){.top h1,.greet{font-size:28px}.big{font-size:38px}.card{padding:16px}.scroll{padding:0 14px 24px}#tabs{margin:0 10px 10px}#tabs button{font-size:11px}}
 </style></head>
 <body>
 <div id="app">

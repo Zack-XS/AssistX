@@ -161,7 +161,7 @@ pub fn page(sun_svg: &str, moon_svg: &str) -> String {
   <section class="mk-notice" aria-label="Read this first">
     <p><strong>This is sample data.</strong> The three skills below are made up.</p>
     <p>A username here is a <strong>claim, not verified</strong>. Anyone can type any name.</p>
-    <p>This website <strong>cannot install anything</strong>. You copy a link, paste it into your own assistant, and your assistant shows a preview and asks you to approve.</p>
+    <p>This website <strong>cannot install anything</strong>. Install is an owner-token call to your own assistant\u2019s server: import the SKILL.md address with its bundle hash, read the preview, then approve.</p>
     <p>This page sends nothing and loads nothing from other sites.</p>
   </section>
   <div id="mk-app">
@@ -174,7 +174,7 @@ pub fn page(sun_svg: &str, moon_svg: &str) -> String {
 </body>
 </html>
 "##,
-        desc = esc("Browse a sample skill catalog. Copy an install link into your own assistant."),
+        desc = esc("Browse a sample skill catalog. Copy a skill address and bundle hash for your own assistant."),
         boot = crate::template::THEME_BOOT,
         nav = crate::template::site_nav(root, "market", sun_svg, moon_svg, None),
         data = inline_json(),

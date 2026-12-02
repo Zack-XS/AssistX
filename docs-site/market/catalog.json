@@ -23,7 +23,7 @@
         {
           "version": "1.2.0",
           "released": "2026-11-20",
-          "url": "https://example.com/skills/meal-planner-1.2.0.zip",
+          "url": "https://example.com/skills/meal-planner-1.2.0/SKILL.md",
           "sha256": "0153414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
           "size": 18342,
           "files": 4,
@@ -41,7 +41,7 @@
         {
           "version": "1.1.0",
           "released": "2026-10-30",
-          "url": "https://example.com/skills/meal-planner-1.1.0.zip",
+          "url": "https://example.com/skills/meal-planner-1.1.0/SKILL.md",
           "sha256": "0253414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
           "size": 16110,
           "files": 4,
@@ -74,7 +74,7 @@
         {
           "version": "0.4.1",
           "released": "2026-11-28",
-          "url": "https://example.com/skills/home-assistant-scenes-0.4.1.zip",
+          "url": "https://example.com/skills/home-assistant-scenes-0.4.1/SKILL.md",
           "sha256": "0353414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
           "size": 9876,
           "files": 3,
@@ -110,7 +110,7 @@
         {
           "version": "2.0.0",
           "released": "2026-11-25",
-          "url": "https://example.com/skills/gym-notes-2.0.0.zip",
+          "url": "https://example.com/skills/gym-notes-2.0.0/SKILL.md",
           "sha256": "0453414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
           "size": 52408,
           "files": 7,
@@ -126,7 +126,7 @@
             ]
           },
           "signature": null,
-          "changelog": "Adds a weekly sum-up script. Scripts stay off until you turn them on."
+          "changelog": "Adds a weekly sum-up script. Scripts never run."
         }
       ]
     }

@@ -30,7 +30,7 @@
   function size(n) { return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
   function latest(s) { return s.versions[0]; }
   function badge(s) {
-    return latest(s).has_scripts ? 'Has scripts (off until you allow them)' : 'Text only';
+    return latest(s).has_scripts ? 'Has scripts (never run)' : 'Text only';
   }
   function allTags() {
     var t = {};
@@ -42,7 +42,8 @@
     return null;
   }
   function route() {
-    var h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    var h;
+    try { h = decodeURIComponent(location.hash.replace(/^#\/?/, '')); } catch (e) { h = ''; }
     return h ? find(h) : null;
   }
 
@@ -148,16 +149,16 @@
     app.appendChild(el('h3', { text: 'This version' }));
     app.appendChild(el('dl', { class: 'mk-dl' },
       row('Released', v.released), row('Size', size(v.size)), row('Files', String(v.files)),
-      row('License', s.license || 'not stated'), row('Scripts', v.has_scripts ? 'Yes. They stay off until you allow them.' : 'None. Text only.'),
-      row('SHA-256', v.sha256, true), row('Signature', v.signature ? 'present' : 'unsigned'),
+      row('License', s.license || 'not stated'), row('Scripts', v.has_scripts ? 'Yes. Scripts never run in this version.' : 'None. Text only.'),
+      row('Bundle hash (sample, made up)', v.sha256, true), row('Signature', v.signature ? 'present' : 'unsigned'),
       row('What changed', v.changelog || 'not stated')));
 
     app.appendChild(el('h3', { text: 'It asks for' }));
-    app.appendChild(el('p', { class: 'mk-small', text: 'These are the publisher\u2019s requests. Asking does not grant anything. Your assistant checks again and you approve each one.' }));
+    app.appendChild(el('p', { class: 'mk-small', text: 'These are the publisher\u2019s requests. Asking does not grant anything. This version of the assistant grants no tools, hosts or folders to an imported skill.' }));
     app.appendChild(el('dl', { class: 'mk-dl' },
       row('Tools', listOrNone(v.requests.tools)), row('Web hosts', listOrNone(v.requests.hosts)), row('Folders', listOrNone(v.requests.paths))));
     var warns = [];
-    if (v.has_scripts) warns.push('Contains scripts. Your assistant keeps them off.');
+    if (v.has_scripts) warns.push('Contains scripts. They never run.');
     if (v.requests.hosts.length) warns.push('Wants to reach other web hosts.');
     if (v.requests.paths.length) warns.push('Wants to use folders on your computer.');
     if (warns.length) {
@@ -166,26 +167,29 @@
       app.appendChild(ul);
     }
 
-    var link = v.url + '#sha256=' + v.sha256;
-    var field = el('input', { type: 'text', id: 'mk-link', readonly: 'readonly' });
-    field.value = link;
-    var status = el('p', { id: 'mk-copied', class: 'mk-small', role: 'status', 'aria-live': 'polite' });
-    var copy = el('button', { type: 'button', class: 'mk-btn', text: 'Copy install link' });
-    copy.addEventListener('click', function () {
-      var done = function () { status.textContent = 'Copied. Nothing was installed.'; };
-      var manual = function () { field.select(); status.textContent = 'Select the link and copy it.'; };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, manual);
-      else { field.select(); try { document.execCommand('copy') ? done() : manual(); } catch (e) { manual(); } }
-    });
+    function copier(id, labelText, value, btnText) {
+      var f = el('input', { type: 'text', id: id, readonly: 'readonly' });
+      f.value = value;
+      var st = el('p', { class: 'mk-small', role: 'status', 'aria-live': 'polite' });
+      var b = el('button', { type: 'button', class: 'mk-btn', text: btnText });
+      b.addEventListener('click', function () {
+        var done = function () { st.textContent = 'Copied. Nothing was installed.'; };
+        var manual = function () { f.select(); st.textContent = 'Select the text and copy it.'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).then(done, manual);
+        else { f.select(); try { document.execCommand('copy') ? done() : manual(); } catch (e) { manual(); } }
+      });
+      app.appendChild(el('div', { class: 'mk-field' }, el('label', { for: id, text: labelText }), f));
+      app.appendChild(b);
+      app.appendChild(st);
+    }
     app.appendChild(el('h3', { text: 'Install' }));
-    app.appendChild(el('p', { text: 'This website cannot install anything. Your own assistant does that.' }));
-    app.appendChild(el('div', { class: 'mk-field' }, el('label', { for: 'mk-link', text: 'Install link (address and hash)' }), field));
-    app.appendChild(copy);
-    app.appendChild(status);
+    app.appendChild(el('p', { text: 'This website cannot install anything. Install is a call to your own assistant\u2019s server with the owner token. There is no install screen in the app yet.' }));
+    copier('mk-link', 'SKILL.md address (url)', v.url, 'Copy address');
+    copier('mk-hash', 'Bundle hash (sha256)', v.sha256, 'Copy hash');
     var steps = el('ol', { class: 'mk-steps' });
-    ['Copy the link.', 'Open your own assistant and go to Skills, then Install by URL.', 'Paste the link. Your assistant checks the hash and shows a preview.', 'Read the preview. Approve it or say no.'].forEach(function (t) { steps.appendChild(el('li', { text: t })); });
+    ['Send POST /v1/skills/import-url with the owner token. Give url and sha256 as two separate fields.', 'The server fetches that one SKILL.md and puts it in quarantine. Nothing is used yet.', 'Read the preview from GET /v1/skills/{id}.', 'Approve with POST /v1/skills/{id}/approve and the bundle hash you saw, or reject.'].forEach(function (t) { steps.appendChild(el('li', { text: t })); });
     app.appendChild(steps);
-    app.appendChild(el('p', { class: 'mk-small', text: 'The address in this sample does not exist.' }));
+    app.appendChild(el('p', { class: 'mk-small', text: 'The bundle hash is not the output of sha256sum. It is the SHA-256 of the text SKILL.md, a zero byte, the file hash, and a newline. The preview shows it, or leave sha256 out and read it from the preview. The address and hashes in this sample are made up and do not exist.' }));
     h.focus();
   }
 

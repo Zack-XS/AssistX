@@ -19,6 +19,14 @@ Use the one-step tools first. Give days and times in plain words; the core works
 | "cancel my dentist appointment" | `cancel_event {event: "dentist"}` (asks the user first) |
 | "remind me 10 minutes before" | add `remind: [10]` to `quick_add` / `move_event` |
 
+Several events in one message ("lunch Friday at 12 and dentist Monday at 3"): one `quick_add` per event, then read each RESULT line and tell the user each date and time. A question ("am I free Friday at 3?") is `agenda {when: "friday"}`, never an add.
+
+| If the RESULT says | You do |
+|---|---|
+| could not read the day | Ask the user for the day. Do not guess. |
+| more than one event matches | List them and call again with the `id`. |
+| nothing found | Say so; try `find_events` with one word. |
+
 `when` takes: today, tomorrow, a day name (the next one), `2026-12-05`, `Dec 5`, "in 3 days", with a time like `3pm`, `3:30pm`, `15:00`, `noon`. No time means an all-day event. If it says it could not read the day, ask the user. If more than one event matches, it lists them: call again with the `id`.
 
 The older tools (`list_events`, `add_event`, `update_event`, `delete_event`) still work for exact dates and other fields.

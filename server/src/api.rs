@@ -171,6 +171,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/tokens/{id}", axum::routing::delete(revoke_token))
         .route("/v1/test/tick", post(test_tick))
         .merge(crate::lists::routes())
+        .merge(crate::skills::routes())
         .merge(crate::detect::routes())
         .merge(crate::signals::router())
         .fallback(|| async { ApiError::not_found("Route") })

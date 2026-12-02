@@ -463,7 +463,14 @@ fn add_timeline_line(old: &str, text: &str, day: i64, today: i64) -> String {
 #[allow(clippy::too_many_arguments)]
 fn upsert(app: &App, folder: &str, title: &str, summary: &str, detail: &str, sources: &[String], trust: Trust, by: &str, confidence: Option<f64>, people: &[String]) -> Option<Entry> {
     if let Some(old) = memory::find_by_title(&app.db, title, folder) {
-        let mut patch = json!({ "summary": summary, "detail": detail, "sources": sources, "people": people });
+        // People are merged in, never replaced: a call without `with` must not wipe the links.
+        let mut all = old.people.clone();
+        for p in people {
+            if !all.iter().any(|q| q.eq_ignore_ascii_case(p)) {
+                all.push(p.clone());
+            }
+        }
+        let mut patch = json!({ "summary": summary, "detail": detail, "sources": sources, "people": all });
         if let Some(c) = confidence {
             patch["confidence"] = json!(c);
         }

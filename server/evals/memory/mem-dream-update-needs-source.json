@@ -1,0 +1,11 @@
+{
+  "name": "mem-dream-update-needs-source",
+  "about": "Needs a real model (say and dream). A user fact stays as the user said it after dreaming; dream_update with no source or an outside source cannot change it. Exact checks live in tests/memory_fixes.rs (the mock model cannot script a dream_update).",
+  "steps": [
+    { "do": "account", "name": "a" },
+    { "do": "say", "as": "a", "thread": "one", "text": "My dentist is Dr Lee.", "wait_secs": 120 },
+    { "do": "dream", "as": "a", "wait_secs": 300 },
+    { "do": "memory", "note": "the user's words still stand", "as": "a", "q": "dentist", "min": 1, "expect": { "has": ["Lee"], "lacks": ["Wu"] } },
+    { "do": "drop_account", "name": "a" }
+  ]
+}

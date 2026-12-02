@@ -209,9 +209,15 @@ async fn guard(State(app): State<AppState>, mut req: Request, next: Next) -> Res
     }
     if req.uri().path() != "/v1/health" {
         let token = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer "));
+        let source = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_else(|| "unknown".into());
+        if app.auth_blocked(&source) {
+            return cors(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many wrong tokens. Wait a minute.").into_response());
+        }
         let Some(caller) = token.and_then(|t| auth::check_token(&app.db, t)) else {
+            app.auth_failed(&source);
             return cors(ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Missing or wrong token.").into_response());
         };
+        app.auth_ok(&source);
         // Trigger tokens may only reach /v1/triggers/{source} (not built yet).
         if caller.scope == Scope::Trigger && !req.uri().path().starts_with("/v1/triggers/") {
             return cors(ApiError::scope().into_response());

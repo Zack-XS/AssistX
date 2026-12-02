@@ -20,6 +20,7 @@ pub const THEME_BOOT: &str = r#"<script>(function(){var v,m=/[?&]theme=(light|da
 pub fn site_nav(root: &str, current: &str, sun_svg: &str, moon_svg: &str, menu_svg: Option<&str>) -> String {
     let home_cur = if current == "home" { r#" aria-current="page""# } else { "" };
     let docs_cur = if current == "docs" { r#" aria-current="page""# } else { "" };
+    let market_cur = if current == "market" { r#" aria-current="page""# } else { "" };
     let menu = match menu_svg {
         Some(svg) => format!(r#"<button class="iconbtn menu-btn" type="button" aria-label="Open navigation"><span class="icon">{svg}</span></button>"#),
         None => String::new(),
@@ -30,6 +31,7 @@ pub fn site_nav(root: &str, current: &str, sun_svg: &str, moon_svg: &str, menu_s
   <nav aria-label="Main">
     <a href="{root}index.html"{home_cur}>Home</a>
     <a href="{root}docs.html"{docs_cur}>Docs</a>
+    <a href="{root}market/index.html"{market_cur}>Skills</a>
     <a class="gh" href="{repo}" target="_blank" rel="noopener noreferrer" aria-label="GitHub">{gh}<span>GitHub</span></a>
   </nav>
   <button class="iconbtn theme-btn" type="button" aria-label="Switch light or dark"><span class="icon sun">{sun_svg}</span><span class="icon moon">{moon_svg}</span></button>

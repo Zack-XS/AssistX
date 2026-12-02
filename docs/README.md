@@ -10,6 +10,17 @@ AssistX is an AI assistant that acts like a buddy who runs your life. It remembe
 
 New here? Read [What AssistX is](overview/what-is-assistx.md), then [Getting started](getting-started/README.md).
 
+## Find your way
+
+| You want to | Go to |
+|---|---|
+| Know what it is | [What AssistX is](overview/what-is-assistx.md) |
+| Run it | [Getting started](getting-started/README.md) |
+| See how it looks | [Design](design/README.md) |
+| See what each skill does | [Plugins](plugins/README.md) |
+| See what is built and what is next | [Roadmap](roadmap/README.md) |
+| Browse a sample skill catalog | The Skills page in the top bar of the docs site. It is a static sample. It cannot install anything. |
+
 ## Top rule
 
 All backend code is Rust: server, API, plugins, tools, tests, and build tools like the docs site and the token generator. The Android app stays Kotlin; the app's web page stays HTML/CSS/JS. See [Code style](contributing/code-style.md) rule 1.

@@ -33,6 +33,14 @@ Each plugin folder is `server/plugins/<id>/` with `plugin.yaml` and `guide.md`. 
 
 Backend `core` means the code runs inside the server (`server/src/<name>.rs`). Backend `rust` means a sandboxed tool run (`server/src/plugins/<id>.rs`, started as `agent-core tool-run <plugin> <tool>`).
 
+## Recent skill work
+
+Built on local branches, not merged or deployed yet.
+
+- [Skill guides](skill-guides.md): clearer guides for email, home-assistant, calendar and lists.
+- [Task descriptions](task-descriptions.md): short titles for tasks in Upcoming and Automation.
+- [Memory fixes](memory-fixes.md): five memory bugs, each with a test.
+
 ## Plugins we ship (contributor table)
 
 | Plugin | Backend | Tools (auto / ask) | Limits |

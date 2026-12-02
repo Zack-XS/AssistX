@@ -8,6 +8,7 @@ mod build;
 mod check;
 mod frontmatter;
 mod markdown;
+mod market;
 mod model;
 mod roadmap;
 mod github;
@@ -58,7 +59,10 @@ fn main() {
 }
 
 fn run_check(docs_dir: &Path, repo_root: &Path) -> i32 {
-    let issues = check::run(docs_dir, repo_root);
+    let mut issues = check::run(docs_dir, repo_root);
+    for problem in market::validate(market::CATALOG) {
+        issues.push(check::Issue { file: "docs-site/market/catalog.json".into(), problem });
+    }
     if issues.is_empty() {
         println!("check: ok (no issues)");
         0

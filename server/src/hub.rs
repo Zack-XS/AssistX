@@ -99,13 +99,13 @@ CREATE TABLE IF NOT EXISTS admin_log (
 );
 "#;
 
-/// Columns added after the first release. `ALTER TABLE` fails when the column is there already; that is fine.
-const COLUMNS: [&str; 3] = ["ALTER TABLE accounts ADD COLUMN invite_hash TEXT", "ALTER TABLE accounts ADD COLUMN invite_expires INTEGER", "ALTER TABLE admin_log ADD COLUMN name TEXT"];
+/// Columns added after the first release: (table, column, definition).
+const COLUMNS: [(&str, &str, &str); 3] = [("accounts", "invite_hash", "TEXT"), ("accounts", "invite_expires", "INTEGER"), ("admin_log", "name", "TEXT")];
 
 pub(crate) fn open_schema(c: &Connection) -> Result<(), String> {
     c.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
-    for sql in COLUMNS {
-        let _ = c.execute(sql, []);
+    for (table, column, def) in COLUMNS {
+        crate::db::add_column(c, table, column, def).map_err(|e| format!("{table}.{column}: {e}"))?;
     }
     Ok(())
 }

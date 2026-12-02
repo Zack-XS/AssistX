@@ -21,10 +21,12 @@ pub fn migrate(db: &crate::db::Db) {
     crate::ambient::ensure_noticed_column(db);
     let c = db.lock();
     for col in ["ring INTEGER NOT NULL DEFAULT 0", "sound TEXT", "event_id TEXT", "name TEXT", "last_result TEXT", "last_thread TEXT", "runs INTEGER NOT NULL DEFAULT 0", "fired_at INTEGER", "description TEXT"] {
-        let _ = c.execute(&format!("ALTER TABLE jobs ADD COLUMN {col}"), []);
+        let (name, def) = col.split_once(' ').unwrap_or((col, ""));
+        let _ = crate::db::add_column(&c, "jobs", name, def);
     }
     for col in ["title TEXT", "silent INTEGER NOT NULL DEFAULT 0", "thread_id TEXT", "job_id TEXT", "rating TEXT", "rating_note TEXT"] {
-        let _ = c.execute(&format!("ALTER TABLE notices ADD COLUMN {col}"), []);
+        let (name, def) = col.split_once(' ').unwrap_or((col, ""));
+        let _ = crate::db::add_column(&c, "notices", name, def);
     }
     let _ = c.execute_batch(
         "CREATE TABLE IF NOT EXISTS alarm_rings (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, text TEXT NOT NULL, sound TEXT, started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);",

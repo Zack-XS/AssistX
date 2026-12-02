@@ -479,7 +479,7 @@ const NOTICE_AFTER_SECS: i64 = 3 * 60;
 const NOTICE_AFTER_CHUNKS: i64 = 8;
 
 pub fn ensure_noticed_column(db: &Db) {
-    let _ = db.lock().execute("ALTER TABLE ambient_chunks ADD COLUMN noticed INTEGER NOT NULL DEFAULT 0", []);
+    let _ = crate::db::add_column(&db.lock(), "ambient_chunks", "noticed", "INTEGER NOT NULL DEFAULT 0");
 }
 
 /// Called by the core timer.

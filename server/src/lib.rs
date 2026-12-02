@@ -232,13 +232,13 @@ impl App {
         skills::clean_quarantine(&app);
         eval::move_into_db(&app);
         // Which model wrote each reply (shown under a message on the page).
-        let _ = app.db.lock().execute("ALTER TABLE messages ADD COLUMN model TEXT", []);
+        let _ = db::add_column(&app.db.lock(), "messages", "model", "TEXT");
         scheduler::migrate(&app.db);
         usage::migrate(&app.db);
         // A chat may pick its own model (docs/12); empty = the default.
-        let _ = app.db.lock().execute("ALTER TABLE threads ADD COLUMN model TEXT", []);
+        let _ = db::add_column(&app.db.lock(), "threads", "model", "TEXT");
         // Tokens a cloud model used in a turn; only these count toward the daily cap.
-        let _ = app.db.lock().execute("ALTER TABLE turns ADD COLUMN cloud_tokens INTEGER NOT NULL DEFAULT 0", []);
+        let _ = db::add_column(&app.db.lock(), "turns", "cloud_tokens", "INTEGER NOT NULL DEFAULT 0");
         // A restart ends every turn that was still going: nothing runs it any more, and a client
         // waiting on it must not wait forever. Its cards stay, so a late yes still works.
         let _ = app.db.lock().execute(

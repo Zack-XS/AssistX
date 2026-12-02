@@ -1,0 +1,47 @@
+# Imported skills (local install slice)
+
+Status: built (local only). Design: `reviews/local-skill-marketplace-design-2026-12-02.md`.
+Code: `server/src/skills.rs`, `skill_pack.rs`, `skill_fetch.rs`. Tests: `server/tests/skills.rs` and unit tests in those files.
+
+A skill is a folder with `SKILL.md` (frontmatter `name`, `description`) and optional files. An imported skill is **text**. It never runs, and it never grants a tool, a network host, a file path or a rule.
+
+## Flow
+
+1. **Import** a `SKILL.md`, a folder (files sent as text), or one HTTPS URL. The core writes it to `data/skills/.quarantine/<id>/` (dirs 0700, files 0600). `data/` is already empty to tool runs (docs/security). No model call, no run.
+2. **Preview** (`GET /v1/skills/{id}`): files with sizes and SHA-256, the bundle hash, the full `SKILL.md` text as data, scan hints (scripts, web addresses, hidden characters, `allowed-tools` text). "Names are labels. Who wrote this is not verified."
+3. **Approve** (`POST /v1/skills/{id}/approve {sha256}`): the owner sends the bundle hash they saw. A wrong hash or a changed quarantine copy refuses. The folder moves to `data/skills/<id>/` and the hash is the pin.
+4. **Use**: the prompt index lists `name: description (load: skill:<name>)`, wrapped as `<outside>`. `load skill:<name>` puts the body in the prompt, wrapped as `<outside>` with any `<outside>` tag inside broken. The load result is outside trust, so the turn counts as holding outside content (jobs made are outside, no urgent notices, no note edits). Other files in the skill are listed by name and not readable.
+5. **Pin check**: every load and every index build re-hashes the folder. A change, extra file or link disables the skill and logs `mismatch`. `enable` re-checks.
+
+## Routes (owner token only; client, device, trigger and node tokens get 403)
+
+| Route | Does |
+|---|---|
+| `GET /v1/skills` | list (no bodies) |
+| `POST /v1/skills/import` | `{skill_md}` or `{files:[{path,content}]}` -> quarantine, 201 with preview |
+| `POST /v1/skills/import-url` | `{url, sha256?}` -> fetch one `SKILL.md` -> quarantine |
+| `GET /v1/skills/{id}` | preview |
+| `POST /v1/skills/{id}/approve` | `{sha256}` |
+| `POST /v1/skills/{id}/reject` | delete the quarantine copy |
+| `POST /v1/skills/{id}/disable`, `/enable` | reversible |
+| `DELETE /v1/skills/{id}` | delete files; the row stays as a `removed` record |
+
+## Limits
+
+Names `a-z 0-9 -`, 1 to 64, no edge or double hyphen. Description 1 to 1024, no control or hidden characters. Paths relative, no `..`, no hidden parts, no backslash, no duplicates when case is ignored. At most 200 files, 1 MiB per file, 5 MiB total, text only. 20 waiting, 100 installed. Quarantine over 24 hours is deleted at start.
+
+## URL install
+
+HTTPS only, no user info, 500 characters. One `SKILL.md`, at most 1 MiB, 15 s. It goes through the per-run allowlist proxy (own DNS, private addresses refused, GET only, port 443). Redirects are refused. An optional `sha256` is the bundle hash of the one file; a mismatch keeps nothing. 6 fetches a minute.
+
+## Scripts
+
+Files such as `scripts/*`, `#!` files and common script extensions are stored and labelled. No tool is made for them and nothing reads them.
+
+## Logs
+
+`skill_events` and the audit feed hold the id, name, short hash and event kind. Never a skill body or description.
+
+## Not built yet
+
+Zip bundles, signatures, a catalog or index service, update checks and diffs, the deny list, a 7-day undo for remove, a risk-gated approval card, the app screen, install by the model, turning a script into a draft plugin.

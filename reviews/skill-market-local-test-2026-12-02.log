@@ -1,0 +1,33 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/skills.rs (/home/main/skill-market-test/target/debug/build/agent-core/90d47ac2391c99a0/out/skills-90d47ac2391c99a0)
+
+running 5 tests
+test every_route_needs_the_owner_token ... ok
+test import_preview_approve_reject_disable_remove ... ok
+test bad_names_long_descriptions_and_paths_are_refused ... ok
+test a_changed_file_disables_the_skill ... ok
+test a_skill_that_says_ignore_approvals_changes_nothing ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+   Compiling agent-core v0.1.0 (/home/main/skill-market-test/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.11s
+     Running unittests src/lib.rs (/home/main/skill-market-test/target/debug/build/agent-core/a022e2c103e4bf34/out/agent_core-a022e2c103e4bf34)
+
+running 8 tests
+test skill_fetch::tests::urls ... ok
+test skill_pack::tests::names ... ok
+test skill_pack::tests::paths ... ok
+test eval::tests::tables_add_up_per_model_and_skill ... ok
+test skill_pack::tests::descriptions ... ok
+test skills::tests::ids ... ok
+test skill_pack::tests::hash_ignores_order_and_sees_changes ... ok
+test skill_pack::tests::file_set_limits ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 184 filtered out; finished in 0.00s
+
+     Running tests/golden.rs (/home/main/skill-market-test/target/debug/build/agent-core/0a221651df97a862/out/golden-0a221651df97a862)
+test a_failed_tool_call_shows_the_right_way_to_make_it ... ok
+test result: ok. 148 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.81s
+     Running tests/lists.rs (/home/main/skill-market-test/target/debug/build/agent-core/8996a83e1e33e1de/out/lists-8996a83e1e33e1de)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s

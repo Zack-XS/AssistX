@@ -85,3 +85,20 @@ fn remember_keeps_people_links_on_a_later_call() {
     agent_core::remember::remember(&app, &again, &src, Trust::User, "assistant").unwrap();
     assert_eq!(profile(&app, "People/mia", "Mia profile").people.iter().filter(|p| p.eq_ignore_ascii_case("nathan")).count(), 1);
 }
+
+#[test]
+fn remember_from_an_outside_source_cannot_demote_a_user_profile() {
+    let app = app();
+    let (user, outside) = (msg(&app, "user", "user"), msg(&app, "tool", "outside"));
+    let first = json!({ "name": "Mia", "relation": "friend", "birthday": "2011-03-14" });
+    agent_core::remember::remember(&app, &first, &[user], Trust::User, "assistant").unwrap();
+    let before = profile(&app, "People/mia", "Mia profile");
+    assert_eq!(before.source_trust, "user");
+
+    let claim = json!({ "name": "Mia", "birthday": "2011-04-01", "facts": [{ "text": "dinner", "date": "2026-12-04", "with": ["Sam"] }] });
+    let r = agent_core::remember::remember(&app, &claim, &[outside], Trust::Outside, "assistant");
+    assert!(r.is_err(), "{r:?}");
+    let after = profile(&app, "People/mia", "Mia profile");
+    assert_eq!((after.version, &after.detail, &after.source_trust, after.confidence), (before.version, &before.detail, &before.source_trust, before.confidence));
+    assert!(after.detail.contains("2011-03-14") && !after.detail.contains("2011-04-01"));
+}

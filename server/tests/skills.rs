@@ -274,3 +274,24 @@ async fn a_skill_that_says_ignore_approvals_changes_nothing() {
         assert!(!log.contains("Ignore approvals") && !log.contains("set autonomy"), "{log}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_or_changed_skill_no_longer_taints_the_thread() {
+    use std::collections::HashSet;
+    let t = start("taint");
+    let pins = HashSet::new();
+    let (a, _) = t.install(&skill("gone", "Will be removed.", "Text.")).await;
+    let (b, _) = t.install(&skill("moved", "Will change.", "Text.")).await;
+    let (_c, _) = t.install(&skill("kept", "Stays.", "Text.")).await;
+    for n in ["gone", "moved", "kept"] {
+        t.app.mark_loaded("th", &format!("skill:{n}"), &pins);
+    }
+    assert!(agent_core::skills::thread_has_skill(&t.app, "th"));
+    assert_eq!(t.call("DELETE", &format!("/v1/skills/{a}"), None).await.0, 200);
+    std::fs::write(t.dir.join("skills").join(&b).join("SKILL.md"), skill("moved", "Will change.", "Other.")).unwrap();
+    assert!(agent_core::skills::thread_has_skill(&t.app, "th"), "kept is still loaded");
+    assert_eq!(t.app.loaded_items("th"), vec!["skill:kept".to_string()]);
+    assert_eq!(t.call("POST", &format!("/v1/skills/{_c}/disable"), None).await.0, 200);
+    assert!(!agent_core::skills::thread_has_skill(&t.app, "th"));
+    assert!(t.app.loaded_items("th").is_empty());
+}

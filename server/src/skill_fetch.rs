@@ -53,14 +53,20 @@ fn check_pin(body: &[u8], expect_sha256: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// A configured proxy that cannot be built is an error: never fall back to a direct fetch.
+fn build_proxy(url: Option<String>) -> Result<Option<ureq::Proxy>, String> {
+    url.map(|u| ureq::Proxy::new(&u).map_err(|e| format!("proxy unavailable, nothing fetched: {e}"))).transpose()
+}
+
 /// One GET. `proxy_port` is always `Some` in production (the private-address-refusing proxy);
 /// tests pass `None` to reach a loopback stub server. No route or caller outside this file can.
 fn get_body(u: &str, proxy_port: Option<u16>) -> Result<Vec<u8>, String> {
+    let proxy = build_proxy(proxy_port.map(|p| format!("http://127.0.0.1:{p}")))?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_global(Some(std::time::Duration::from_secs(15)))
-        .proxy(proxy_port.and_then(|port| ureq::Proxy::new(&format!("http://127.0.0.1:{port}")).ok()))
+        .proxy(proxy)
         .build()
         .into();
     let mut r = agent.get(u).header("User-Agent", "agent-core-skill/0.1").call().map_err(|e| format!("fetch failed: {e}"))?;
@@ -82,6 +88,13 @@ fn get_body(u: &str, proxy_port: Option<u16>) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_proxy_that_cannot_be_built_is_an_error_not_a_direct_fetch() {
+        assert!(build_proxy(Some("http://".into())).unwrap_err().contains("proxy unavailable"));
+        assert!(build_proxy(Some("http://127.0.0.1:8".into())).unwrap().is_some());
+        assert!(build_proxy(None).unwrap().is_none());
+    }
 
     #[test]
     fn urls() {

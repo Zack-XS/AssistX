@@ -30,7 +30,7 @@ buttons, bubbles, cards, a sheet and a toast. The `.md` pages stay plain.
 
 ## Skill browser
 
-`build` also writes `out/market/` (`index.html`, `market.css`, `market.js`, `catalog.json`) from `market/` in this crate. It is a static page over a sample catalog (format 1). `check` and `build` refuse a catalog that fails validation. The page makes no request, keeps no state, has no form, and cannot install anything: a visitor copies a link and hash into their own assistant. Usernames in the catalog are claims, not verified. Design: `reviews/local-skill-marketplace-design-2026-12-02.md`.
+`build` also writes `out/market/` (`index.html`, `market.css`, `market.js`) from `docs-site/market/`, plus `out/market/data/`, a copy of the repo-root `market/` folder (the source of truth: `catalog.json` and `skills/<id>/SKILL.md`). `check` and `build` refuse a catalog that fails validation or whose hashes do not match the files. The page tries the GitHub raw catalog first (one constant in `market.js`), then `data/catalog.json`, and shows which one loaded. It has no form and cannot install anything. Usernames are claims, not verified. See `market/README.md` and `docs/skills/marketplace.md`.
 
 ## Tests
 

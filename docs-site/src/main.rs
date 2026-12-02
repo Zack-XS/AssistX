@@ -60,8 +60,8 @@ fn main() {
 
 fn run_check(docs_dir: &Path, repo_root: &Path) -> i32 {
     let mut issues = check::run(docs_dir, repo_root);
-    for problem in market::validate(market::CATALOG) {
-        issues.push(check::Issue { file: "docs-site/market/catalog.json".into(), problem });
+    for problem in market::check_dir(&repo_root.join("market")) {
+        issues.push(check::Issue { file: "market/catalog.json".into(), problem });
     }
     if issues.is_empty() {
         println!("check: ok (no issues)");

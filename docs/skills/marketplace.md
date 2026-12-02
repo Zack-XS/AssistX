@@ -25,8 +25,8 @@ The repo folder `market/` is the source of truth for the skill market. It holds 
 
 **How an app pulls a skill.**
 
-1. Read `https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/catalog.json`.
-2. For a chosen entry, the address is `https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/<path>`, for example `skills/meal-planner/SKILL.md`.
+1. Read `https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/catalog.json`.
+2. For a chosen entry, the address is `https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/<path>`, for example `skills/meal-planner/SKILL.md`.
 3. Send that address and the entry's `sha256` to `POST /v1/skills/import-url` as two separate fields. The server fetches the one file and checks the bundle hash. A mismatch keeps nothing.
 4. The skill waits in quarantine. Quarantine, the preview, owner approval with the hash, the pin check and outside wrapping all apply as before. Being in the market folder grants nothing.
 

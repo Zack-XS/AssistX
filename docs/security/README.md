@@ -8,6 +8,7 @@ order: 7
 
 The assistant can read mail, run your calendar, spend money and remember private things. Safety lives in code, not in prompts.
 
+- [HTTPS and remote use](https-remote.md): Proxy or tunnel, token and rate limit settings for use outside your LAN.
 - [Threat model](threat-model.md): what we protect, who attacks, and the defenses (T1 to T15).
 - [Safety rules](safety-rules.md): the rules code, plugins and front ends must keep.
 - [Reporting a problem](reporting.md): private contact, scope and safe harbor.

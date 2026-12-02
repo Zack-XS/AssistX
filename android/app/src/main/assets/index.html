@@ -1212,7 +1212,7 @@ $("bell").onclick = () => openSub("Notifications", subInsights);
 /* ---------- SETTINGS ---------- */
 const goPlan = what => Object.assign(() => window.__open(what), { go: true });
 // Settings, in groups. Each group is one card; rows are split by thin lines.
-const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations"]],
+const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations", "Skill market"]],
   ["Phone", ["Location", "Health", "Computers", "Privacy"]], ["", ["Noticing", "Developer"]]];
 // Developer settings stay hidden until turned on (tap Version 7 times in General, like Android).
 const devOn = () => localStorage.getItem("devMode") === "1";
@@ -1224,6 +1224,7 @@ const SECTIONS = [
   ["bolt", "Status", "Is everything working?", subStatus],
   ["mic", "Voice", "Dictation and speech", subVoice],
   ["puzzle", "Integrations", "Plugins and what they may do", subIntegrations],
+  ["puzzle", "Skill market", "Browse skills and ask the admin to add one", subMarket],
   ["shield", "Privacy", "Phone capture and your data", subPrivacy],
   ["brain", "Intelligence", "Model and memory processing", subIntelligence],
   ["folder", "Memory", "Folders, facts and how sure it is", subMemory],
@@ -1886,6 +1887,91 @@ function mindDraw(box, info, ns, ls) {
 }
 function subMemory(b) { b.append(h("div", { id: "memBody" })); loadMem($("memBody")); }
 // Recipes: steps the assistant saved (after you said Save on its card). Delete any you do not want.
+/* ---------- Skill market: browse the catalog, ask the admin to install a skill ---------- */
+// The list lives on GitHub (production branch). The last good copy is kept on this phone and used when GitHub cannot be reached.
+const MARKET_RAW = "https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/";
+async function marketCatalog() {
+  const ok = d => d && d.format === 1 && Array.isArray(d.skills) ? d.skills.filter(s => s && /^[a-z0-9-]{1,64}$/.test(s.id) && typeof s.description === "string" && typeof s.path === "string"
+    && /^skills\/[a-z0-9-]{1,64}\/SKILL\.md$/.test(s.path) && /^[0-9a-f]{64}$/.test(s.sha256) && Array.isArray(s.tags)) : null;
+  try {
+    const r = await fetch(MARKET_RAW + "catalog.json", { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer" });
+    const list = r.ok ? ok(await r.json()) : null;
+    if (!list) throw new Error("bad catalog");
+    try { localStorage.setItem("market.cache", JSON.stringify({ format: 1, skills: list })); } catch (e) { /* storage full */ }
+    return { list, old: false };
+  } catch (e) {
+    let list = null; try { list = ok(JSON.parse(localStorage.getItem("market.cache") || "null")); } catch (x) { list = null; }
+    return { list: list || [], old: true, none: !list };
+  }
+}
+const REQ_WORDS = { pending: "Waiting for the admin", working: "The admin is installing it", approved: "Installed", rejected: "The admin said no", failed: "Could not install" };
+async function subMarket(b) {
+  b.append(skel());
+  const [cat, rq] = await Promise.all([marketCatalog(), api("GET", "/v1/skills/requests").catch(() => ({}))]);
+  const reqs = rq.requests || [], admin = rq.admin === true;
+  const st = { q: "", open: null };
+  const reqFor = s => reqs.find(r => r.url === MARKET_RAW + s.path);
+  const body = h("div", {}); b.replaceChildren(body);
+  const send = async s => {
+    const d = await api("POST", "/v1/skills/requests", { url: MARKET_RAW + s.path, sha256: s.sha256, name: s.id });
+    if (d.error) { toast(d.error.message, true); return; }
+    toast("Asked the admin to install " + s.id + "."); subRebuild();
+  };
+  const installNow = async s => {
+    const p = await api("POST", "/v1/skills/import-url", { url: MARKET_RAW + s.path, sha256: s.sha256 });
+    if (p.error) { toast(p.error.message, true); return; }
+    const a = await api("POST", "/v1/skills/" + encodeURIComponent(p.id) + "/approve", { sha256: p.bundle_sha256 });
+    toast(a.error ? a.error.message : s.id + " is installed.", !!a.error); subRebuild();
+  };
+  const statusLine = r => r ? h("div", { class: "sub", text: (REQ_WORDS[r.status] || r.status) + (r.reason ? ": " + r.reason : "") }) : null;
+  const detail = s => {
+    const r = reqFor(s), want = r && (r.status === "pending" || r.status === "working"), rq2 = s.requests || {};
+    const line = (label, v) => v && v.length ? h("div", { class: "kv" }, h("span", { text: label }), h("span", { text: v.join(", ") })) : null;
+    return h("div", {},
+      h("div", { class: "sect", text: s.id }),
+      h("div", { class: "card" },
+        h("p", { class: "sub", style: "margin:0 0 14px", text: s.description }),
+        h("div", { class: "kv" }, h("span", { text: "Version" }), h("span", { text: String(s.version || "") })),
+        h("div", { class: "kv" }, h("span", { text: "Author" }), h("span", { text: String(s.author || "") + " (not verified)" })),
+        s.license ? h("div", { class: "kv" }, h("span", { text: "License" }), h("span", { text: String(s.license) })) : null,
+        line("Tags", s.tags), line("Asks for tools", rq2.tools), line("Asks for sites", rq2.hosts), line("Asks for folders", rq2.paths),
+        h("div", { class: "kv" }, h("span", { text: "Scripts" }), h("span", { text: s.has_scripts ? "Has scripts (stored, never run)" : "None" })),
+        h("div", { class: "kv" }, h("span", { text: "Hash" }), h("span", { style: "word-break:break-all;font-size:12px", text: s.sha256 })),
+        h("p", { class: "sub", style: "margin:14px 0", text: "A skill is text the assistant reads. It cannot give itself tools or permissions." }),
+        statusLine(r),
+        h("div", { class: "row", style: "margin-top:12px" },
+          h("button", { class: "pill", type: "button", onclick: () => { st.open = null; draw(); } }, "Back"),
+          admin ? h("button", { class: "pill solid", type: "button", onclick: () => installNow(s) }, "Install now")
+            : h("button", { class: "pill solid", type: "button", disabled: !!want || (r && r.status === "approved"), onclick: () => send(s) }, want ? "Requested" : r && r.status === "approved" ? "Installed" : "Request download"))));
+  };
+  const pendingCard = () => {
+    const wait = reqs.filter(r => r.status === "pending");
+    if (!admin || !wait.length) return null;
+    return h("div", {}, h("div", { class: "sect", text: "Waiting for you" }), h("div", { class: "card" }, wait.map(r => {
+      const why = h("input", { type: "text", placeholder: "Reason, if you say no", "aria-label": "Reason", autocomplete: "off", style: "width:100%;margin:10px 0;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px 14px" });
+      return h("div", { class: "item", style: "flex-wrap:wrap" },
+        h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: r.name || "A skill" }), h("div", { class: "sub", style: "word-break:break-all", text: r.url }), h("div", { class: "sub", style: "word-break:break-all", text: "sha256 " + r.sha256 }), r.note ? h("div", { class: "sub", text: r.note }) : null, why),
+        h("button", { class: "pill solid", type: "button", onclick: async () => { const d = await api("POST", "/v1/skills/requests/" + encodeURIComponent(r.id) + "/approve", {}); toast(d.error ? d.error.message : d.status === "approved" ? "Installed." : "Could not install: " + (d.reason || d.status), !!d.error || d.status !== "approved"); subRebuild(); } }, "Approve"),
+        h("button", { class: "pill", type: "button", onclick: async () => { if (!why.value.trim()) { toast("Write a reason first.", true); return; } const d = await api("POST", "/v1/skills/requests/" + encodeURIComponent(r.id) + "/reject", { reason: why.value }); toast(d.error ? d.error.message : "Rejected.", !!d.error); subRebuild(); } }, "Reject"));
+    })));
+  };
+  const draw = () => {
+    if (st.open) { body.replaceChildren(detail(st.open)); return; }
+    const search = h("input", { type: "search", placeholder: "Search skills", "aria-label": "Search skills", autocomplete: "off", value: st.q, oninput: e => { st.q = e.target.value; list.replaceChildren(...rows()); } });
+    const rows = () => { const q2 = st.q.trim().toLowerCase(); const h2 = cat.list.filter(s => !q2 || (s.id + " " + s.description + " " + s.tags.join(" ") + " " + (s.author || "")).toLowerCase().includes(q2));
+      return h2.length ? h2.map(s => h("button", { class: "item", type: "button", onclick: () => { st.open = s; draw(); } },
+        h("span", { class: "chip" }, icon("puzzle", 18)), h("span", { class: "grow" }, h("div", { class: "t", text: s.id }), h("div", { class: "sub", text: s.description }), statusLine(reqFor(s))), icon("chev", 18)))
+        : [h("div", { class: "empty", text: cat.none ? "Can't reach the skill list, and none is saved on this phone yet." : "No skill matches." })]; };
+    const list = h("div", { class: "card" }, rows());
+    body.replaceChildren(
+      pendingCard(),
+      cat.old ? h("p", { class: "sub", text: cat.none ? "Could not load the list from GitHub." : "GitHub could not be reached. This is the copy saved on this phone." }) : null,
+      h("label", { class: "field" }, h("span", { text: "Search" }), search),
+      list,
+      admin ? null : h("p", { class: "sub", text: "You ask, the server's admin decides. The admin sees your request in the admin dashboard." }));
+  };
+  draw();
+}
 async function subRecipes(b) {
   b.append(skel());
   const r = await api("GET", "/v1/recipes"); b.replaceChildren();

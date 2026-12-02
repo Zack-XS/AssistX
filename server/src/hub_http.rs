@@ -49,6 +49,9 @@ pub fn router(hub: H) -> Router {
         .route("/v1/server/admin/logout", post(admin_logout))
         .route("/v1/server/admin/totp", post(admin_totp))
         .route("/v1/server/admin/password", post(admin_password))
+        .route("/v1/server/admin/skill-requests", get(skill_requests))
+        .route("/v1/server/admin/skill-requests/approve", post(skill_approve))
+        .route("/v1/server/admin/skill-requests/reject", post(skill_reject))
         .route("/admin", get(admin_page))
         .fallback(dispatch)
         .layer(middleware::from_fn_with_state(hub.clone(), cross_origin))
@@ -298,6 +301,15 @@ async fn overview(State(h): State<H>, req: Request) -> Response {
 async fn admin_log(State(h): State<H>, req: Request) -> Response {
     let limit = req.uri().query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("limit="))).and_then(|n| n.parse().ok()).unwrap_or(50);
     admin(h, req, move |h, _| Ok(json!({ "items": h.admin_log(limit) }))).await
+}
+async fn skill_requests(State(h): State<H>, req: Request) -> Response {
+    admin(h, req, |h, _| Ok(json!({ "items": h.skill_requests() }))).await
+}
+async fn skill_approve(State(h): State<H>, req: Request) -> Response {
+    admin(h, req, |h, b| h.skill_decide(s(&b, "account"), s(&b, "id"), true, "").map_err(invalid)).await
+}
+async fn skill_reject(State(h): State<H>, req: Request) -> Response {
+    admin(h, req, |h, b| h.skill_decide(s(&b, "account"), s(&b, "id"), false, s(&b, "reason")).map_err(invalid)).await
 }
 async fn admin_status(State(h): State<H>, req: Request) -> Response {
     serve(h, req, |h, _| Ok(json!({ "admin": h.admin_exists(), "code": h.admin_totp_on() }))).await

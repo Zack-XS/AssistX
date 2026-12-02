@@ -74,3 +74,13 @@ Files such as `scripts/*`, `#!` files and common script extensions are stored an
 ## Not built yet
 
 Zip bundles, signatures, a catalog or index service, update checks and diffs, the deny list, a 7-day undo for remove, a risk-gated approval card, the app screen, install by the model, turning a script into a draft plugin.
+
+## Asking for a skill (in the app)
+
+An account on a multi-account server is never the admin, so it cannot install a skill itself (`/v1/skills/import*` and approve answer 403). Settings, Skill market shows the catalog (GitHub `production` branch, last good copy kept on the phone). "Request download" sends the skill's URL and hash.
+
+1. Account: `POST /v1/skills/requests {url, sha256, name?, note?}` makes a `pending` request (one open request per URL). `GET /v1/skills/requests` lists its own with status `pending`, `approved`, `rejected` or `failed` and a reason.
+2. Admin dashboard (`/admin`, Skills): lists pending requests from unlocked accounts. Approve (`POST /v1/server/admin/skill-requests/approve {account, id}`) fetches the URL through the guarded fetch, quarantines it, checks the hash pin, then installs and enables it in that account. A wrong hash or failed download marks the request `failed` with the reason. Reject (`.../reject {account, id, reason}`) needs a reason.
+3. Single-user server: the owner token is the admin. `POST /v1/skills/requests/{id}/approve` and `.../reject {reason}`; the app shows "Waiting for you" in the Skill market.
+
+Requests of a locked account wait until it signs in. Approvals and rejections are written to the admin log.

@@ -157,3 +157,21 @@ fn task_lists_use_a_short_title_not_the_raw_prompt() {
     // The edit form still holds the full prompt.
     assert!(p.contains("text.value = j ? j.text : \"\";"));
 }
+
+#[test]
+fn skill_market_screen_and_admin_list_are_in_the_page() {
+    let p = page();
+    let s = script(&p);
+    // Settings has a Skill market page; it reads the catalog from the production branch and keeps a copy for offline.
+    assert!(s.contains("\"Skill market\"") && s.contains("subMarket"));
+    assert!(s.contains("Zack-XS/AssistX/production/market/") && s.contains("market.cache"));
+    // A normal account asks with url + hash; the admin sees a Waiting for you list with Approve and Reject.
+    assert!(s.contains("\"/v1/skills/requests\"") && s.contains("Request download") && s.contains("sha256: s.sha256"));
+    assert!(s.contains("Waiting for you") && s.contains("/approve") && s.contains("/reject"));
+    assert!(s.contains("\"Approve\"") && s.contains("\"Reject\""));
+    // Text from the catalog and requests is shown with textContent only, never innerHTML.
+    let m = s.split("async function subMarket").nth(1).and_then(|t| t.split("async function subRecipes").next()).unwrap_or("");
+    assert!(!m.contains("innerHTML") && !m.contains("insertAdjacentHTML"));
+    // The phone page holds no secret.
+    assert!(!m.contains("Bearer ") && !m.contains("srv_"));
+}

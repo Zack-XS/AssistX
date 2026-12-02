@@ -188,4 +188,4 @@ Specs for work that is not built yet.
 
 Skills a user imports from outside, and how they are kept safe.
 
-- [Imported skills](skills/marketplace.md): Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.
+- [Imported skills (local install slice)](skills/marketplace.md): Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.

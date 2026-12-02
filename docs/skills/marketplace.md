@@ -1,5 +1,5 @@
 ---
-title: Imported skills
+title: Imported skills (local install slice)
 description: Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.
 order: 1
 ---

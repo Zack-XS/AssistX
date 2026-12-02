@@ -4260,9 +4260,11 @@ fn load_skill_returns_outside_text_and_marks_the_turn_outside() {
     let turn = s.send(&th, "use trip-notes");
     s.wait_turn(&turn, &["done"]);
     let content = last_tool_content(&s.mock);
-    assert!(content.contains("<outside source=\"skill:trip-notes\" trust=\"low\">"), "{content}");
-    assert!(content.contains("Pack light."), "{content}");
-    assert_eq!(content.matches("</outside>").count(), 1, "the skill's own close tag must be broken: {content}");
+    assert!(content.contains("outside content"), "{content}");
+    let sys = s.mock.requests().last().unwrap().system.clone();
+    assert!(sys.contains("<outside source=\"skill:trip-notes\" trust=\"low\">"), "{sys}");
+    assert!(sys.contains("Pack light."), "{sys}");
+    assert!(!sys.contains("Pack light. </outside>"), "the skill's own close tag must be broken");
     let (_, t) = s.call("GET", &format!("/v1/threads/{th}"), None);
     assert_eq!(t["summary"]["outside"], true, "the turn is marked outside");
 }

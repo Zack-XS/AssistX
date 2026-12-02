@@ -6,4 +6,4 @@ order: 13
 
 # Skills
 
-- [Imported skills](marketplace.md): Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.
+- [Imported skills (local install slice)](marketplace.md): Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.

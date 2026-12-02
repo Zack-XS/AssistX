@@ -15,7 +15,24 @@ A skill is a folder with `SKILL.md` (frontmatter `name`, `description`) and opti
 
 The pin is the **bundle hash**, not `sha256sum SKILL.md`. It is the SHA-256 of the bytes `SKILL.md`, a zero byte, the file's own SHA-256 hex, and a newline (one line per file, sorted by path). The preview shows it. Pass it as `sha256` on import-url and again on approve. A plain file hash never matches.
 
-There is no app screen and no web install. Install is an owner-token API call. The market page in the docs site is sample data: its URLs and hashes are made up.
+There is no app screen and no web install. Install is an owner-token API call.
+
+## The market folder (GitHub)
+
+The repo folder `market/` is the source of truth for the skill market. It holds `catalog.json` (format 1) and one folder per skill, `market/skills/<id>/SKILL.md`. The market page in the docs site and the apps read it. The three skills in it now are samples, marked `sample` and described with `SAMPLE`.
+
+**Add a skill.** Open a pull request that adds `market/skills/<id>/SKILL.md` and one entry in `market/catalog.json`. Only one `SKILL.md` per skill is supported. `market/README.md` has the entry fields. The docs-site `check` and `build` fail when an entry does not match its file (name, description, size, bundle hash) or a folder is not listed.
+
+**How an app pulls a skill.**
+
+1. Read `https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/catalog.json`.
+2. For a chosen entry, the address is `https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/<path>`, for example `skills/meal-planner/SKILL.md`.
+3. Send that address and the entry's `sha256` to `POST /v1/skills/import-url` as two separate fields. The server fetches the one file and checks the bundle hash. A mismatch keeps nothing.
+4. The skill waits in quarantine. Quarantine, the preview, owner approval with the hash, the pin check and outside wrapping all apply as before. Being in the market folder grants nothing.
+
+**Check the hash yourself.** `sha256` is the bundle hash described above: `printf 'SKILL.md\0%s\n' "$(shasum -a 256 SKILL.md | cut -d' ' -f1)" | shasum -a 256`.
+
+**The page.** The docs-site build copies `market/` to `out/market/data/`. At run time the page tries the GitHub raw catalog first (the `RAW_BASE` constant at the top of `docs-site/market/market.js`), then falls back to `data/catalog.json`, and shows which one loaded. Names in the catalog are claims, not verified. The page cannot install anything.
 
 ## Flow
 

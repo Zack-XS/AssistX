@@ -183,3 +183,9 @@ Specs for work that is not built yet.
 ## Archive
 
 - [Retired docs](RETIRED.md): Where the old server docs went and what supersedes them.
+
+## [Skills](skills/README.md)
+
+Skills a user imports from outside, and how they are kept safe.
+
+- [Imported skills](skills/marketplace.md): Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.

@@ -1,3 +1,9 @@
+---
+title: Imported skills
+description: Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.
+order: 1
+---
+
 # Imported skills (local install slice)
 
 Status: built (local only). Design: `reviews/local-skill-marketplace-design-2026-12-02.md`.

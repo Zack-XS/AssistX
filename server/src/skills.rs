@@ -314,8 +314,19 @@ pub fn index_line(app: &App) -> Option<String> {
 }
 
 /// True when a thread has an imported skill in its prompt: the turn holds outside content.
+/// A `skill:` item that cannot load now (removed, disabled, failed its pin check) is dropped
+/// from the thread, so it no longer taints a thread that has no skill text in its prompt.
 pub fn thread_has_skill(app: &App, thread: &str) -> bool {
-    app.loaded_items(thread).iter().any(|i| i.starts_with("skill:"))
+    let mut any = false;
+    for item in app.loaded_items(thread) {
+        let Some(name) = item.strip_prefix("skill:") else { continue };
+        if loaded_text(app, name).is_ok() {
+            any = true;
+        } else {
+            app.unload(thread, &item);
+        }
+    }
+    any
 }
 
 /// Quarantine folders left over a day are deleted (called at start).

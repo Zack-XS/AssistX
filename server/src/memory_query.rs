@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 pub const KINDS: [&str; 5] = ["profile", "timeline", "group", "question", "fact"];
 const DEFAULT_LIMIT: usize = 15;
 const MAX_LIMIT: usize = 50;
-/// Candidates taken from word search per query before the filters apply.
+/// Candidates taken from word search per query when no filter is set (with a filter, all entries are ranked).
 const CANDIDATES: i64 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +117,12 @@ pub fn from_args(a: &Value, tz: &str) -> Result<Query, String> {
 }
 
 impl Query {
+    /// True when any filter besides the default status narrows the result.
+    fn filtered(&self) -> bool {
+        self.folder.is_some() || self.person.is_some() || self.kind.is_some() || self.source.is_some() || self.since.is_some() || self.until.is_some()
+            || self.min_confidence.is_some() || self.status.as_deref().is_some_and(|s| s != "current")
+    }
+
     /// The filters that were really used, for the answer (so the model sees what it asked).
     pub fn used(&self) -> Value {
         let mut m = serde_json::Map::new();
@@ -243,12 +249,12 @@ fn order_sql(s: Sort) -> &'static str {
 }
 
 /// Entries that hold every word, for the statuses word search leaves out (`outdated`, `any`).
-fn plain_text_ids(db: &Db, words: &[String]) -> Vec<String> {
+fn plain_text_ids(db: &Db, words: &[String], take: i64) -> Vec<String> {
     let c = db.lock();
     let mut out: Vec<String> = Vec::new();
     for w in words {
         let r = c.prepare("SELECT id FROM memory WHERE lower(title || ' ' || summary || ' ' || detail) LIKE ?1 ORDER BY updated DESC LIMIT ?2")
-            .and_then(|mut st| st.query_map(rusqlite::params![like(w), CANDIDATES], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect::<Vec<_>>()));
+            .and_then(|mut st| st.query_map(rusqlite::params![like(w), take], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect::<Vec<_>>()));
         match r {
             Ok(v) => out.extend(v),
             Err(e) => eprintln!("memory: text search failed: {e}"),
@@ -289,11 +295,14 @@ fn search(app: &App, q: &Query) -> Page {
     let words = with_names(&q.words, &resolved);
     // Candidates in relevance order: by words and meaning, or plain text for the statuses search skips.
     let plain = matches!(q.status.as_deref(), Some("outdated") | Some("any"));
+    // With a filter, rank the whole store: the filters run after ranking, so a cut at CANDIDATES would drop matches.
+    // shortcut: this ranks every entry per word when filtering; move the filter into the ranking query if stores get very large.
+    let take = if q.filtered() { db.lock().query_row("SELECT COUNT(*) FROM memory", [], |r| r.get::<_, i64>(0)).unwrap_or(CANDIDATES).max(CANDIDATES) } else { CANDIDATES };
     let ids: Vec<String> = if plain {
-        plain_text_ids(db, &words)
+        plain_text_ids(db, &words, take)
     } else {
         let mut seen = std::collections::HashSet::new();
-        words.iter().flat_map(|w| crate::embed::search(app, w, CANDIDATES)).map(|e| e.id).filter(|i| seen.insert(i.clone())).collect()
+        words.iter().flat_map(|w| crate::embed::search(app, w, take)).map(|e| e.id).filter(|i| seen.insert(i.clone())).collect()
     };
     if ids.is_empty() {
         return Page { items: vec![], total: 0, resolved };

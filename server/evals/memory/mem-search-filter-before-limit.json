@@ -1,0 +1,531 @@
+{
+ "name": "mem-search-filter-before-limit",
+ "about": "Needs no model. 70 entries in Things and one in People/mia all contain 'birthday'. A search with folder People/mia must find Mia's entry, not only the top 60 words matches.",
+ "steps": [
+  {
+   "do": "account",
+   "name": "t"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 0",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 1",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 2",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 3",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 4",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 5",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 6",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 7",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 8",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 9",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 10",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 11",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 12",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 13",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 14",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 15",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 16",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 17",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 18",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 19",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 20",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 21",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 22",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 23",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 24",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 25",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 26",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 27",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 28",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 29",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 30",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 31",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 32",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 33",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 34",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 35",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 36",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 37",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 38",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 39",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 40",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 41",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 42",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 43",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 44",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 45",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 46",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 47",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 48",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 49",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 50",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 51",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 52",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 53",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 54",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 55",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 56",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 57",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 58",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 59",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 60",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 61",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 62",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 63",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 64",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 65",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 66",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 67",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 68",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Filler 69",
+   "summary": "birthday birthday birthday cake",
+   "folder": "Things"
+  },
+  {
+   "do": "memory_add",
+   "as": "t",
+   "title": "Mia profile",
+   "summary": "Mia has a birthday in March.",
+   "folder": "People/mia"
+  },
+  {
+   "do": "memory",
+   "note": "unfiltered: a page of fillers",
+   "as": "t",
+   "q": "birthday",
+   "min": 1
+  },
+  {
+   "do": "memory",
+   "note": "filtered: Mia is found though 70 others rank higher",
+   "as": "t",
+   "q": "birthday",
+   "folder": "People/mia",
+   "count": 1,
+   "expect": {
+    "has": [
+     "Mia profile"
+    ]
+   }
+  },
+  {
+   "do": "drop_account",
+   "name": "t"
+  }
+ ]
+}

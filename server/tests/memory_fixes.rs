@@ -120,3 +120,24 @@ fn since_and_until_are_days_in_the_users_zone() {
     let q = from_args(&json!({ "since": "2026-12-02" }), zone).unwrap();
     assert_eq!(q.since, agent_core::detect::parse_iso("2026-12-02T08:00:00Z"), "local midnight is 08:00 UTC");
 }
+
+#[test]
+fn a_filtered_word_search_finds_entries_outside_the_top_candidates() {
+    use agent_core::memory_query::{answer, from_args, run};
+    let app = app();
+    // The filler repeats the word, so it outranks the one real match.
+    for i in 0..70 {
+        memory::create(&app.db, Entry { title: format!("Filler {i}"), summary: "birthday birthday birthday cake".into(), topic_path: "Things".into(), ..Default::default() }, Trust::User, "test");
+    }
+    memory::create(&app.db, Entry { title: "Mia profile".into(), summary: "Mia has a birthday in March.".into(), topic_path: "People/mia".into(), ..Default::default() }, Trust::User, "test");
+    app.force_index();
+    let ask = |a: Value| { let q = from_args(&a, "UTC").unwrap(); let p = run(&app, &q); (p.items.len(), answer(&q, &p)) };
+    let (n, ans) = ask(json!({ "query": "birthday", "folder": "People/mia" }));
+    assert_eq!((n, ans["total"].as_i64()), (1, Some(1)), "{ans}");
+    // Unfiltered it still answers with a page.
+    let (n, _) = ask(json!({ "query": "birthday", "limit": 50 }));
+    assert_eq!(n, 50);
+    // A filter that matches many pages through all of them.
+    let (n, ans) = ask(json!({ "query": "birthday", "folder": "Things", "limit": 50, "offset": 50 }));
+    assert_eq!((n, ans["total"].as_i64()), (20, Some(70)), "{ans}");
+}

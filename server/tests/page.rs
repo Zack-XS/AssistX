@@ -148,3 +148,12 @@ fn page_escapes_model_text_with_text_content_only() {
     // The page only ever uses a data: image source; there is no remote <img> tag.
     assert!(!s.contains("<img "));
 }
+
+#[test]
+fn task_lists_use_a_short_title_not_the_raw_prompt() {
+    let p = page();
+    assert!(p.contains("function taskTitle(j)") && p.contains("function taskNote(j)"));
+    assert!(!p.contains("u.j.name || u.j.text") && !p.contains("(j.name || j.text)"), "a list still shows the raw prompt");
+    // The edit form still holds the full prompt.
+    assert!(p.contains("text.value = j ? j.text : \"\";"));
+}

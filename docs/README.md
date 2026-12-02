@@ -15,7 +15,9 @@ New here? Read [What AssistX is](overview/what-is-assistx.md), then [Getting sta
 | You want to | Go to |
 |---|---|
 | Know what it is | [What AssistX is](overview/what-is-assistx.md) |
+| Try it fast | [First 10 minutes](getting-started/first-10-minutes.md) |
 | Run it | [Getting started](getting-started/README.md) |
+| Use it away from home | [HTTPS and remote use](security/https-remote.md) |
 | See how it looks | [Design](design/README.md) |
 | See what each skill does | [Plugins](plugins/README.md) |
 | See what is built and what is next | [Roadmap](roadmap/README.md) |
@@ -37,6 +39,7 @@ What AssistX is, the rules it follows, and the words it uses.
 
 Run the server, run the Android app, and set it up.
 
+- [First 10 minutes](getting-started/first-10-minutes.md): Install, start, first chat, first skill and a backup.
 - [Run the server](getting-started/run-server.md): Build, test and start the Rust server, and make tokens.
 - [Run the Android app](getting-started/run-android.md): Build or install the app and connect it to your server.
 - [Configuration](getting-started/configuration.md): Every environment setting, its default, and what changes at run time.
@@ -111,6 +114,7 @@ One page per shipped plugin, with its tools and limits.
 
 Threat model, safety rules, and how to report a problem.
 
+- [HTTPS and remote use](security/https-remote.md): Put the server behind HTTPS, with token and rate limit settings.
 - [Threat model](security/threat-model.md): What we protect, who attacks, and what stops them.
 - [Safety rules](security/safety-rules.md): The rules every change must keep: core, plugins, page and app.
 - [Reporting a problem](security/reporting.md): How to report a security problem, scope and safe harbor.

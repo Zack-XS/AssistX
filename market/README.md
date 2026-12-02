@@ -56,7 +56,7 @@ printf 'SKILL.md\0%s\n' "$h" | shasum -a 256
 An app fetches the file at
 
 ```
-https://raw.githubusercontent.com/Zack-XS/AssistX/main/market/skills/<id>/SKILL.md
+https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/skills/<id>/SKILL.md
 ```
 
 and passes it with the bundle hash to its own server. The server keeps it in quarantine until the owner approves.

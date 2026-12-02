@@ -461,19 +461,30 @@ fn add_timeline_line(old: &str, text: &str, day: i64, today: i64) -> String {
 
 /// Write or extend one entry in a folder, found by its title.
 #[allow(clippy::too_many_arguments)]
-fn upsert(app: &App, folder: &str, title: &str, summary: &str, detail: &str, sources: &[String], trust: Trust, by: &str, confidence: Option<f64>, people: &[String]) -> Option<Entry> {
+fn upsert(app: &App, folder: &str, title: &str, summary: &str, detail: &str, sources: &[String], trust: Trust, by: &str, confidence: Option<f64>, people: &[String]) -> Result<Entry, String> {
     if let Some(old) = memory::find_by_title(&app.db, title, folder) {
-        let mut patch = json!({ "summary": summary, "detail": detail, "sources": sources, "people": people });
+        // A lower-trust source may not change what a higher-trust source set (it would drop its trust and confidence).
+        if trust < Trust::parse(&old.source_trust) {
+            return Err("a lower-trust source cannot change a higher-trust entry; create a separate entry about the source, or mark disputed and ask".into());
+        }
+        // People are merged in, never replaced: a call without `with` must not wipe the links.
+        let mut all = old.people.clone();
+        for p in people {
+            if !all.iter().any(|q| q.eq_ignore_ascii_case(p)) {
+                all.push(p.clone());
+            }
+        }
+        let mut patch = json!({ "summary": summary, "detail": detail, "sources": sources, "people": all });
         if let Some(c) = confidence {
             patch["confidence"] = json!(c);
         }
-        return memory::update(&app.db, &old.id, &patch, by, None, Some(trust)).ok();
+        return memory::update(&app.db, &old.id, &patch, by, None, Some(trust)).map_err(|_| "could not save the entry".to_string());
     }
     let e = Entry {
         title: title.into(), summary: summary.into(), detail: detail.into(), topic_path: folder.into(),
         people: people.to_vec(), importance: 0.6, confidence: confidence.unwrap_or(0.0), sources: sources.to_vec(), ..Default::default()
     };
-    Some(memory::create(&app.db, e, trust, by))
+    Ok(memory::create(&app.db, e, trust, by))
 }
 
 fn old_detail(app: &App, folder: &str, title: &str) -> String {
@@ -580,8 +591,7 @@ pub fn remember(app: &App, a: &Value, sources: &[String], trust: Trust, by: &str
         groups: &groups, facts: &plain, replaces: &replaces, today: t,
     });
     let others: Vec<String> = dated.iter().flat_map(|d| d.2.clone()).collect();
-    let prof = upsert(app, &folder, &ptitle, &profile_summary(&name, &merged), &merged, sources, trust, by, confidence, &others)
-        .ok_or("could not save the profile")?;
+    let prof = upsert(app, &folder, &ptitle, &profile_summary(&name, &merged), &merged, sources, trust, by, confidence, &others)?;
 
     // The timeline.
     let mut timeline_id = None;
@@ -592,7 +602,7 @@ pub fn remember(app: &App, a: &Value, sources: &[String], trust: Trust, by: &str
             detail = add_timeline_line(&detail, text, *day, t);
         }
         let e = upsert(app, &folder, &ttitle, &timeline_summary(&name, &detail, t), &detail, sources, trust, by, confidence, &others);
-        timeline_id = e.map(|e| e.id);
+        timeline_id = e.ok().map(|e| e.id);
     }
 
     // The other people in the same facts get them too (and a folder, if they had none).

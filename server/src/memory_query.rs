@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 pub const KINDS: [&str; 5] = ["profile", "timeline", "group", "question", "fact"];
 const DEFAULT_LIMIT: usize = 15;
 const MAX_LIMIT: usize = 50;
-/// Candidates taken from word search per query before the filters apply.
+/// Candidates taken from word search per query when no filter is set (with a filter, all entries are ranked).
 const CANDIDATES: i64 = 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +48,9 @@ pub struct Query {
     pub source: Option<String>,
     pub since: Option<i64>,
     pub until: Option<i64>,
+    /// The days as asked (YYYY-MM-DD), for the answer.
+    pub since_day: Option<String>,
+    pub until_day: Option<String>,
     pub min_confidence: Option<f64>,
     pub sort: Sort,
     pub limit: usize,
@@ -65,13 +68,14 @@ fn text(a: &Value, k: &str) -> Option<String> {
     a[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
-/// `2026-11-15` -> start of that day (unix seconds, local day as everywhere else in memory).
-fn day_start(s: &str) -> Result<i64, String> {
-    crate::remember::day_of(s).map(|d| d * 86_400).ok_or_else(|| format!("'{s}' is not a date. Use YYYY-MM-DD, like 2026-11-15."))
+/// `2026-11-15` -> start of that day, plus `days` more days, in the user's zone (a real instant, like `memory.updated`).
+fn day_start(s: &str, tz: &str, days: i64) -> Result<i64, String> {
+    crate::remember::day_of(s).map(|d| crate::scheduler::zone(tz).local_to_utc((d + days) * 86_400)).ok_or_else(|| format!("'{s}' is not a date. Use YYYY-MM-DD, like 2026-11-15."))
 }
 
 /// Read the tool arguments. Plain-language errors, so a small model can fix its call.
-pub fn from_args(a: &Value) -> Result<Query, String> {
+/// `tz` is the user's time zone name: `since` and `until` are days in that zone.
+pub fn from_args(a: &Value, tz: &str) -> Result<Query, String> {
     let mut words: Vec<String> = a["queries"].as_array().map(|l| l.iter().filter_map(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default();
     if let Some(q) = text(a, "query") {
         words.insert(0, q);
@@ -98,11 +102,13 @@ pub fn from_args(a: &Value) -> Result<Query, String> {
         Some(_) => Sort::Relevance,
         None => if words.is_empty() { Sort::Newest } else { Sort::Relevance },
     };
-    let since = text(a, "since").map(|s| day_start(&s)).transpose()?;
+    let since_day = text(a, "since");
+    let since = since_day.as_deref().map(|s| day_start(s, tz, 0)).transpose()?;
     // `until` is a day too, and that day is included.
-    let until = text(a, "until").map(|s| day_start(&s).map(|t| t + 86_400)).transpose()?;
+    let until_day = text(a, "until");
+    let until = until_day.as_deref().map(|s| day_start(s, tz, 1)).transpose()?;
     Ok(Query {
-        words, folder: text(a, "folder"), direct: a["direct"].as_bool().unwrap_or(false), person: text(a, "person"), kind, status, source, since, until,
+        words, folder: text(a, "folder"), direct: a["direct"].as_bool().unwrap_or(false), person: text(a, "person"), kind, status, source, since, until, since_day, until_day,
         min_confidence: a["min_confidence"].as_f64().map(|c| c.clamp(0.0, 1.0)),
         sort,
         limit: a["limit"].as_u64().map(|n| n as usize).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT),
@@ -111,6 +117,12 @@ pub fn from_args(a: &Value) -> Result<Query, String> {
 }
 
 impl Query {
+    /// True when any filter besides the default status narrows the result.
+    fn filtered(&self) -> bool {
+        self.folder.is_some() || self.person.is_some() || self.kind.is_some() || self.source.is_some() || self.since.is_some() || self.until.is_some()
+            || self.min_confidence.is_some() || self.status.as_deref().is_some_and(|s| s != "current")
+    }
+
     /// The filters that were really used, for the answer (so the model sees what it asked).
     pub fn used(&self) -> Value {
         let mut m = serde_json::Map::new();
@@ -118,8 +130,8 @@ impl Query {
         for (k, v) in [("folder", &self.folder), ("person", &self.person), ("kind", &self.kind), ("status", &self.status), ("source", &self.source)] {
             if let Some(v) = v { m.insert(k.into(), json!(v)); }
         }
-        if let Some(t) = self.since { m.insert("since".into(), json!(util::iso(t).get(..10).unwrap_or(""))); }
-        if let Some(t) = self.until { m.insert("until".into(), json!(util::iso(t - 86_400).get(..10).unwrap_or(""))); }
+        if let Some(d) = &self.since_day { m.insert("since".into(), json!(d)); }
+        if let Some(d) = &self.until_day { m.insert("until".into(), json!(d)); }
         if let Some(c) = self.min_confidence { m.insert("min_confidence".into(), json!(c)); }
         Value::Object(m)
     }
@@ -237,12 +249,12 @@ fn order_sql(s: Sort) -> &'static str {
 }
 
 /// Entries that hold every word, for the statuses word search leaves out (`outdated`, `any`).
-fn plain_text_ids(db: &Db, words: &[String]) -> Vec<String> {
+fn plain_text_ids(db: &Db, words: &[String], take: i64) -> Vec<String> {
     let c = db.lock();
     let mut out: Vec<String> = Vec::new();
     for w in words {
         let r = c.prepare("SELECT id FROM memory WHERE lower(title || ' ' || summary || ' ' || detail) LIKE ?1 ORDER BY updated DESC LIMIT ?2")
-            .and_then(|mut st| st.query_map(rusqlite::params![like(w), CANDIDATES], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect::<Vec<_>>()));
+            .and_then(|mut st| st.query_map(rusqlite::params![like(w), take], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect::<Vec<_>>()));
         match r {
             Ok(v) => out.extend(v),
             Err(e) => eprintln!("memory: text search failed: {e}"),
@@ -283,11 +295,14 @@ fn search(app: &App, q: &Query) -> Page {
     let words = with_names(&q.words, &resolved);
     // Candidates in relevance order: by words and meaning, or plain text for the statuses search skips.
     let plain = matches!(q.status.as_deref(), Some("outdated") | Some("any"));
+    // With a filter, rank the whole store: the filters run after ranking, so a cut at CANDIDATES would drop matches.
+    // shortcut: this ranks every entry per word when filtering; move the filter into the ranking query if stores get very large.
+    let take = if q.filtered() { db.lock().query_row("SELECT COUNT(*) FROM memory", [], |r| r.get::<_, i64>(0)).unwrap_or(CANDIDATES).max(CANDIDATES) } else { CANDIDATES };
     let ids: Vec<String> = if plain {
-        plain_text_ids(db, &words)
+        plain_text_ids(db, &words, take)
     } else {
         let mut seen = std::collections::HashSet::new();
-        words.iter().flat_map(|w| crate::embed::search(app, w, CANDIDATES)).map(|e| e.id).filter(|i| seen.insert(i.clone())).collect()
+        words.iter().flat_map(|w| crate::embed::search(app, w, take)).map(|e| e.id).filter(|i| seen.insert(i.clone())).collect()
     };
     if ids.is_empty() {
         return Page { items: vec![], total: 0, resolved };
@@ -558,7 +573,7 @@ mod tests {
     }
 
     fn q(a: Value) -> Query {
-        from_args(&a).unwrap()
+        from_args(&a, "UTC").unwrap()
     }
 
     fn ids(p: &Page) -> Vec<String> {
@@ -638,11 +653,11 @@ mod tests {
 
     #[test]
     fn bad_arguments_get_plain_errors() {
-        assert!(from_args(&json!({ "kind": "banana" })).unwrap_err().contains("must be one of"));
-        assert!(from_args(&json!({ "since": "last week" })).unwrap_err().contains("YYYY-MM-DD"));
-        assert_eq!(from_args(&json!({ "limit": 9999 })).unwrap().limit, MAX_LIMIT);
-        assert_eq!(from_args(&json!({})).unwrap().sort, Sort::Newest);
-        assert_eq!(from_args(&json!({ "query": "x" })).unwrap().sort, Sort::Relevance);
+        assert!(from_args(&json!({ "kind": "banana" }), "UTC").unwrap_err().contains("must be one of"));
+        assert!(from_args(&json!({ "since": "last week" }), "UTC").unwrap_err().contains("YYYY-MM-DD"));
+        assert_eq!(from_args(&json!({ "limit": 9999 }), "UTC").unwrap().limit, MAX_LIMIT);
+        assert_eq!(from_args(&json!({}), "UTC").unwrap().sort, Sort::Newest);
+        assert_eq!(from_args(&json!({ "query": "x" }), "UTC").unwrap().sort, Sort::Relevance);
     }
 
     fn person(db: &Db, name: &str, detail: &str) {

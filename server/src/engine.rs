@@ -780,7 +780,7 @@ impl Turn {
             }
             "search_memory" => {
                 // Words (`query` / `queries`, up to 3), label filters, or both. With no words it browses.
-                let query = match crate::memory_query::from_args(&call.args) {
+                let query = match crate::memory_query::from_args(&call.args, &self.app.cfg.timezone) {
                     Ok(q) => q,
                     Err(e) => return Ok((format!("{e} Call search_memory again."), "core")),
                 };

@@ -49,7 +49,7 @@ html[data-resolved=dark] .card{border:1px solid var(--line)}
 .lead{font-size:18px;margin:0 4px 16px;color:var(--text)}
 .big{font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1}
 .sub{color:var(--mute);font-size:15px}
-.overview{display:flex;align-items:center;justify-content:space-between}
+.overview{display:flex;align-items:center;justify-content:space-between;gap:12px}.overview>div:first-child{min-width:0}
 .ring{position:relative;width:96px;height:96px}
 .ring svg{width:96px;height:96px;transform:rotate(-90deg)}
 .ring .pct{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;font-size:19px}
@@ -281,7 +281,7 @@ select{background:var(--field);color:var(--text);border:1px solid var(--line);bo
 #subpage.fresh #subBody>*{animation:rise .38s cubic-bezier(.2,.8,.2,1) both}
 #subpage.fresh #subBody>:nth-child(2){animation-delay:.04s}#subpage.fresh #subBody>:nth-child(3){animation-delay:.08s}#subpage.fresh #subBody>:nth-child(n+4){animation-delay:.12s}
 #tabs button svg{transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
-#tabs button[aria-current=page] svg{transform:translateY(-2px) scale(1.15)}
+#tabs button[aria-current=page] svg{transform:translateY(-2px)}
 }
 /* ---------- feel: one motion language, grouped lists, loading, toasts (matches the sign-in screens) ---------- */
 :root{--ease:cubic-bezier(.2,0,0,1);--ease-in:cubic-bezier(.4,0,1,1);--spring:cubic-bezier(.3,1.35,.5,1)}
@@ -394,7 +394,7 @@ button:active,.setrow:active,.item:active,.start:active{transform:none}
 .pill,.iconbtn,#send,#tabs button svg{transition:transform .35s var(--spring),background-color .18s,box-shadow .2s,opacity .18s}
 .pill:active,.iconbtn:active,#send:active{transform:scale(.96);transition:transform .1s var(--emph)}
 #tabs button:active svg{transform:scale(.9)}
-#tabs button[aria-current=page]:active svg{transform:translateY(-2px) scale(1.05)}
+#tabs button[aria-current=page]:active svg{transform:translateY(-2px) scale(.95)}
 .seg button:active{transform:none}
 /* Ripple: softer, slower, and the same tint in light and dark. */
 .ripple{background:var(--text);opacity:.08;animation:ripple .6s var(--emph) forwards}
@@ -676,7 +676,7 @@ details.more>summary{min-height:28px}
 #cards{padding:0 20px}
 .starts{gap:10px}.start{padding:14px 16px}
 #hello p{margin:0 0 24px}
-#composer{padding:8px 16px 12px}
+#composer{padding:8px 16px 20px}
 /* Sign-in and setup. */
 #connect .cx-perm{padding:16px 0;gap:14px}
 #connect .cx-step{padding:12px 0}
@@ -758,7 +758,7 @@ input,textarea,select{border-radius:var(--r-ctl)}
 @media (prefers-reduced-motion:no-preference){.card,.setrow,.pill,.item{transition:transform .22s var(--press),box-shadow .22s var(--press),background-color .18s}
 .setrow:active,.card:active{transform:scale(.985)}.pill:active{transform:scale(.96)}}
 @media (prefers-reduced-motion:reduce){.card:active,.setrow:active,.pill:active{transform:none}}
-@media (max-width:360px){.top h1,.greet{font-size:28px}.big{font-size:38px}.card{padding:16px}.scroll{padding:0 14px 24px}#tabs{margin:0 10px 10px}#tabs button{font-size:11px}}
+@media (max-width:360px){.top h1,.greet{font-size:28px}.big{font-size:38px}.card{padding:16px}.scroll{padding:0 14px 24px}.overview .big{font-size:32px}.overview .sub{font-size:13px}#tabs{margin:0 10px 10px}#tabs button{font-size:11px}}
 </style></head>
 <body>
 <div id="app">
@@ -1246,11 +1246,11 @@ const SECTIONS = [
   ["bolt", "Status", "Is everything working?", subStatus],
   ["mic", "Voice", "Dictation and speech", subVoice],
   ["puzzle", "Integrations", "Plugins and what they may do", subIntegrations],
-  ["puzzle", "Skill market", "Browse skills and ask the admin to add one", subMarket],
+  ["box", "Skill market", "Browse skills and ask the admin to add one", subMarket],
   ["shield", "Privacy", "Phone capture and your data", subPrivacy],
   ["brain", "Intelligence", "Model and memory processing", subIntelligence],
   ["folder", "Memory", "Folders, facts and how sure it is", subMemory],
-  ["brain", "Mind map", "How people, places and groups connect", subMind],
+  ["share", "Mind map", "How people, places and groups connect", subMind],
   ["bolt", "Automation", "Reminders and recent actions", subAutomation],
   ["list", "Recipes", "Saved steps the assistant can run again", subRecipes],
   ["clock", "Alarms", "Opens Plan: alarms, sounds, ringing", goPlan("alarms")],

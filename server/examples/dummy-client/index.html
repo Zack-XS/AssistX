@@ -794,6 +794,14 @@ html[data-resolved=dark] .qa{border:1px solid var(--line)}
 <script>
 const $ = id => document.getElementById(id);
 /* ---------- tiny helpers: DOM builders only, no innerHTML with data ---------- */
+// A short human line for a task: its name, else the first sentence of its prompt (never the whole prompt). Shown with textContent only.
+function taskTitle(j) {
+  if (j.name && j.name.trim()) return j.name.trim();
+  const first = String(j.description || j.text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, "");
+  if (!first) return "Automation";
+  return first.length > 90 ? first.slice(0, 89).replace(/\s+\S*$/, "") + "\u2026" : first;
+}
+function taskNote(j) { return j.name && j.name.trim() ? (j.description || "") : (j.description && j.description !== taskTitle(j) ? j.description : ""); }
 function h(tag, a = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(a)) {
@@ -1152,7 +1160,7 @@ async function renderHome() {
     ? h("button", { class: "item", type: "button", onclick: () => editEvent(u.e.event_id) }, h("span", { class: "chip" }, icon("calendar", 18)),
         h("span", { class: "grow" }, h("div", { class: "t", text: u.e.title }), h("div", { class: "sub", text: u.e.all_day ? dayName(u.e.start.slice(0, 10)) + " · all day" : when(u.at.toISOString()) + (u.e.location ? " · " + u.e.location : "") })), icon("chev", 18))
     : h("button", { class: "item", type: "button", onclick: () => u.j.kind === "alarm" ? editAlarm(u.j) : openSub("Automation", subAutomation) }, h("span", { class: "chip" }, icon(u.j.kind === "task" ? "bolt" : u.j.kind === "alarm" ? "clock" : "bell", 18)),
-        h("span", { class: "grow" }, h("div", { class: "t", text: u.j.kind === "task" ? (u.j.name || u.j.text) : u.j.text }), h("div", { class: "sub", text: (u.j.kind === "task" && u.j.description ? u.j.description + " · " : "") + when(u.j.next_run) })), icon("chev", 18));
+        h("span", { class: "grow" }, h("div", { class: "t", text: u.j.kind === "task" ? taskTitle(u.j) : u.j.text }), h("div", { class: "sub", text: (u.j.kind === "task" && taskNote(u.j) ? taskNote(u.j) + " · " : "") + when(u.j.next_run) })), icon("chev", 18));
   const ins = insightsOf(d);
   $("bell").replaceChildren(...[icon("bell", 24), ins.length ? h("span", { class: "badge" }) : null].filter(Boolean));
   const R = 42, C = 2 * Math.PI * R;
@@ -1910,8 +1918,8 @@ async function subAutomation(b) {
     const paused = j.status === "paused";
     return h("div", { class: "item", style: "flex-wrap:wrap;" + (paused ? "opacity:.6" : "") },
       h("span", { class: "chip" }, icon(j.trigger === "notification" ? "bell" : "bolt", 18)),
-      h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: (j.name || j.text) + (paused ? " (paused)" : "") }),
-        j.description ? h("div", { class: "sub", text: j.description }) : null,
+      h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: taskTitle(j) + (paused ? " (paused)" : "") }),
+        taskNote(j) ? h("div", { class: "sub", text: taskNote(j) }) : null,
         h("div", { class: "sub", text: every(j.schedule) + (j.next_run ? " \u00b7 next " + when(j.next_run) : "") + " \u00b7 ran " + (j.runs || 0) + "\u00d7" + (j.schedule && j.schedule.model ? " \u00b7 " + j.schedule.model : "") + (j.schedule && j.schedule.quiet ? " \u00b7 quiet" : "") }),
         j.last_result ? h("div", { class: "sub", style: "margin-top:4px", text: "Last: " + j.last_result.slice(0, 140) }) : null),
       h("div", { class: "row", style: "width:100%;margin-top:10px;gap:10px" },
@@ -2190,7 +2198,7 @@ async function planCalendar(body, gen) {
       h("button", { class: "pill", type: "button", style: "flex:none;font-size:13px", onclick: async () => { await fn(); hap("success"); try { syncPhone(); } catch (e) {} renderPlan(); } }, label));
     const jobRow = j => h("button", { class: "item", type: "button", onclick: () => j.kind === "alarm" ? editAlarm(j) : openSub("Automation", subAutomation) },
       h("span", { class: "chip" }, icon(j.kind === "alarm" ? "clock" : "bell", 18)),
-      h("span", { class: "grow" }, h("div", { class: "t", text: j.kind === "task" ? (j.name || j.text) : j.text }),
+      h("span", { class: "grow" }, h("div", { class: "t", text: j.kind === "task" ? taskTitle(j) : j.text }),
         h("div", { class: "sub", text: j.next_run_local.slice(11, 16) + " \u00b7 " + (j.kind === "alarm" ? "alarm" : j.kind === "task" ? "automation" : j.ring ? "rings" : "reminder") + (j.skipped ? " \u00b7 skipped today" : j.repeats ? " \u00b7 repeats" : "") })), icon("chev", 18));
     const rows = [
       ...dayEvs.map(e => e.repeat !== "none" ? (e.skipped ? withAction(evRow(e), "Restore", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel, undo: true }), true)

@@ -118,8 +118,8 @@ Known gaps are listed in [Accounts](../architecture/accounts.md), As built.
 A review on 2026-11-22 planned a design doc and a safe-code doc for the app. Both are written: [Screens](../design/screens.md), [Tokens](../design/tokens.md) and [Safety rules](../security/safety-rules.md). Round 2 risks and acceptance:
 
 What can break:
-- **`NativeApp.pageReady()`** (`index.html`, 2 calls; `MainActivity.kt:765`). If a reshape throws before it runs, the app shows the rescue dialog after 8 s (`:151`) for every user. Keep the call first, guarded.
-- **Native -> page callbacks:** the app calls `window.__open`, `__ready`, `__captureChanged`, `__updateChanged`, `__locationChanged`, `__voiceChanged`, `__healthChanged`, `__dictation`, `__dictationState`, `__oauthCheck`, `__shared`, `__photoText`, `__setupChanged` (`MainActivity.kt:74-729`).
+- **`NativeApp.pageReady()`** (`index.html`, 2 calls; `MainActivity.kt:765`). If a reshape throws before it runs, the app shows the rescue dialog after 8 s (`:151`) for every user. The page calls it last, after `init()` begins; keep it guarded.
+- **Native -> page callbacks:** the app calls `window.__open`, `__captureChanged`, `__updateChanged`, `__locationChanged`, `__voiceChanged`, `__healthChanged`, `__dictation`, `__dictationState`, `__oauthCheck`, `__shared`, `__photoText`, `__setupChanged` (`MainActivity.kt:74-729`).
 
   Renaming or dropping any = silent breakage. Done: it is the [bridge contract](../android/app-structure.md#bridge-contract-frozen).
 - **Deep links by name:** `openPendingView` and `goPlan("calendar"|"new-event"|"alarms"|"new-alarm"|"lists")` (`index.html:1188-1190`) are hit by home-screen shortcuts (`android/app/src/main/res/xml/shortcuts.xml`, extra `open`), allowed by `OPEN_VIEWS = calendar, alarms, new-event, new-alarm, new-chat` (`MainActivity.kt:1025`). Keep names, or change both sides.

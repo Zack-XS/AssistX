@@ -16,6 +16,9 @@ order: 3
 6. **Few dependencies, exact pins** (`=x.y.z`), with the reason next to each in `Cargo.toml`.
 7. **Local first.** Bind `127.0.0.1`. Token on every route but `/v1/health`. `Host` must match; `Origin` must be allowlisted.
 8. **Every change ships with a test.** Golden conversations live in `tests/golden.rs`.
+9. **Every change adds logs** for actions, errors, skips and model calls ([Logging](../quality/logging.md)).
+10. **Android battery rules.** App changes keep the [battery rules](../quality/android-battery.md): no new wake locks, services or wake-ups without a reason and a measure.
+11. **Agents checklist.** Before you say done, run the [agents checklist](../quality/agents-checklist.md).
 
 ## Writing docs
 

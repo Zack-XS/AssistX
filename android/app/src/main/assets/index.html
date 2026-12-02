@@ -3570,6 +3570,22 @@ function showForgot(user0) {
   connectView(h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new passphrase." }), fld("Username", user), fld("Recovery key", key), fld("New passphrase", np), go, err,
     h("button", { class: "link", type: "button", style: "margin-top:10px", onclick: () => showAccount("in") }, "Back"));
 }
+// First run: signed in, but no model is ready. One short screen: pick a model, make a token, read the guide.
+// Shown until a model works or you tap Skip (setupAsked). Tokens are shown once and never stored.
+async function firstRun() {
+  if (localStorage.getItem("setupAsked")) return;
+  let m; try { m = await api("GET", "/v1/models"); } catch (e) { return; }
+  const profs = (m && m.profiles) || []; if (!profs.length || profs.some(p => p.ready)) return;
+  const err = errLine(), out = h("div", {}), sel = h("select", { "aria-label": "Model" }, profs.map(p => h("option", { value: p.id, text: p.label.split(",")[0] + (p.ready ? "" : " (needs a key)") })));
+  const save = h("button", { class: "pill solid", type: "button", text: "Use this model" });
+  save.onclick = () => run(save, async () => { const x = await api("PATCH", "/v1/models", { mode: sel.value }); if (x && x.error) return fail(err, sel, x.error.message); localStorage.setItem("setupAsked", "1"); $("connect").hidden = true; });
+  const tok = h("button", { class: "pill", type: "button", text: "Make a token" });
+  tok.onclick = () => run(tok, async () => { const x = await api("POST", "/v1/tokens", { scope: "client", label: "setup" }); if (!x || x.error || !x.token) return fail(err, tok, (x && x.error && x.error.message) || "Could not make a token."); err.textContent = ""; out.replaceChildren(h("code", { text: x.token, style: "word-break:break-all;display:block;margin:10px 0" }), h("div", { class: "sub", text: "Shown once. Copy it now." })); });
+  const guide = h("a", { text: "Read the first 10 minutes guide", href: "https://github.com/Zack-XS/AssistX/blob/production/docs/getting-started/first-10-minutes.md", target: "_blank", rel: "noopener noreferrer" });
+  connectPage([h("h1", { text: "Set up AssistX" }), h("p", { class: "sub", text: "No model is ready yet. Pick one to start." }), fld("Model", sel), save,
+    h("div", { class: "sect", text: "Token" }), h("p", { class: "sub", text: "Need to connect another device? Make a token for it." }), tok, out, err,
+    h("p", { style: "margin:18px 0" }, guide)], [h("span", {}), footLink("Skip for now", () => { localStorage.setItem("setupAsked", "1"); $("connect").hidden = true; })], 4);
+}
 async function connect() {
   sessionStorage.setItem("base", cfg.base); sessionStorage.setItem("tok", cfg.tok);
   try {
@@ -3578,7 +3594,7 @@ async function connect() {
     if (r.status === 423 && NA && NA.unlockNow) { try { if (NA.unlockNow()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
     if (!r.ok) throw new Error(String(r.status));
     $("connect").hidden = true; srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
-    show(view); window.__ready = true; tourWelcome(); return true;
+    show(view); window.__ready = true; firstRun().finally(tourWelcome); return true;
   } catch (e) { showConnect("Cannot reach the server, or you need to sign in again."); return false; }
 }
 

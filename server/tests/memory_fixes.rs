@@ -102,3 +102,21 @@ fn remember_from_an_outside_source_cannot_demote_a_user_profile() {
     assert_eq!((after.version, &after.detail, &after.source_trust, after.confidence), (before.version, &before.detail, &before.source_trust, before.confidence));
     assert!(after.detail.contains("2011-03-14") && !after.detail.contains("2011-04-01"));
 }
+
+#[test]
+fn since_and_until_are_days_in_the_users_zone() {
+    use agent_core::memory_query::{from_args, run};
+    let zone = "America/Los_Angeles";
+    let app = app_in(zone);
+    let e = memory::create(&app.db, Entry { title: "Evening note".into(), summary: "saved at 6 pm local".into(), topic_path: "Things".into(), ..Default::default() }, Trust::User, "test");
+    // 2026-12-02 02:00 UTC is 2026-12-01 18:00 in Los Angeles (UTC-8).
+    let at = agent_core::detect::parse_iso("2026-12-02T02:00:00Z").unwrap();
+    app.db.lock().execute("UPDATE memory SET updated = ?1 WHERE id = ?2", rusqlite::params![at, e.id]).unwrap();
+    let found = |a: Value| run(&app, &from_args(&a, zone).unwrap()).items.len();
+    assert_eq!(found(json!({ "until": "2026-12-01" })), 1, "6 pm on Dec 1 local is on Dec 1");
+    assert_eq!(found(json!({ "since": "2026-12-01", "until": "2026-12-01" })), 1);
+    assert_eq!(found(json!({ "since": "2026-12-02" })), 0, "and not on Dec 2");
+    assert_eq!(found(json!({ "until": "2026-11-30" })), 0);
+    let q = from_args(&json!({ "since": "2026-12-02" }), zone).unwrap();
+    assert_eq!(q.since, agent_core::detect::parse_iso("2026-12-02T08:00:00Z"), "local midnight is 08:00 UTC");
+}

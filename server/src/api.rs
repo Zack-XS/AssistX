@@ -827,7 +827,7 @@ async fn search_memory(State(app): State<AppState>, Query(q): Query<MemQ>) -> Ap
     let limit = q.limit.unwrap_or(50).clamp(1, 200) as usize;
     let args = json!({ "query": q.q, "folder": q.folder, "direct": q.direct, "person": q.person, "kind": q.kind, "status": q.status, "source": q.source,
         "since": q.since, "until": q.until, "min_confidence": q.min_confidence, "sort": q.sort, "offset": q.offset });
-    let mut query = crate::memory_query::from_args(&args).map_err(ApiError::invalid)?;
+    let mut query = crate::memory_query::from_args(&args, &app.cfg.timezone).map_err(ApiError::invalid)?;
     query.limit = limit;
     let a = app.clone();
     let (page, info) = tokio::task::spawn_blocking(move || { let p = crate::memory_query::run(&a, &query); let i = crate::memory_query::answer(&query, &p); (p, i) })

@@ -48,6 +48,9 @@ pub struct Query {
     pub source: Option<String>,
     pub since: Option<i64>,
     pub until: Option<i64>,
+    /// The days as asked (YYYY-MM-DD), for the answer.
+    pub since_day: Option<String>,
+    pub until_day: Option<String>,
     pub min_confidence: Option<f64>,
     pub sort: Sort,
     pub limit: usize,
@@ -65,13 +68,14 @@ fn text(a: &Value, k: &str) -> Option<String> {
     a[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
-/// `2026-11-15` -> start of that day (unix seconds, local day as everywhere else in memory).
-fn day_start(s: &str) -> Result<i64, String> {
-    crate::remember::day_of(s).map(|d| d * 86_400).ok_or_else(|| format!("'{s}' is not a date. Use YYYY-MM-DD, like 2026-11-15."))
+/// `2026-11-15` -> start of that day, plus `days` more days, in the user's zone (a real instant, like `memory.updated`).
+fn day_start(s: &str, tz: &str, days: i64) -> Result<i64, String> {
+    crate::remember::day_of(s).map(|d| crate::scheduler::zone(tz).local_to_utc((d + days) * 86_400)).ok_or_else(|| format!("'{s}' is not a date. Use YYYY-MM-DD, like 2026-11-15."))
 }
 
 /// Read the tool arguments. Plain-language errors, so a small model can fix its call.
-pub fn from_args(a: &Value) -> Result<Query, String> {
+/// `tz` is the user's time zone name: `since` and `until` are days in that zone.
+pub fn from_args(a: &Value, tz: &str) -> Result<Query, String> {
     let mut words: Vec<String> = a["queries"].as_array().map(|l| l.iter().filter_map(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default();
     if let Some(q) = text(a, "query") {
         words.insert(0, q);
@@ -98,11 +102,13 @@ pub fn from_args(a: &Value) -> Result<Query, String> {
         Some(_) => Sort::Relevance,
         None => if words.is_empty() { Sort::Newest } else { Sort::Relevance },
     };
-    let since = text(a, "since").map(|s| day_start(&s)).transpose()?;
+    let since_day = text(a, "since");
+    let since = since_day.as_deref().map(|s| day_start(s, tz, 0)).transpose()?;
     // `until` is a day too, and that day is included.
-    let until = text(a, "until").map(|s| day_start(&s).map(|t| t + 86_400)).transpose()?;
+    let until_day = text(a, "until");
+    let until = until_day.as_deref().map(|s| day_start(s, tz, 1)).transpose()?;
     Ok(Query {
-        words, folder: text(a, "folder"), direct: a["direct"].as_bool().unwrap_or(false), person: text(a, "person"), kind, status, source, since, until,
+        words, folder: text(a, "folder"), direct: a["direct"].as_bool().unwrap_or(false), person: text(a, "person"), kind, status, source, since, until, since_day, until_day,
         min_confidence: a["min_confidence"].as_f64().map(|c| c.clamp(0.0, 1.0)),
         sort,
         limit: a["limit"].as_u64().map(|n| n as usize).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT),
@@ -118,8 +124,8 @@ impl Query {
         for (k, v) in [("folder", &self.folder), ("person", &self.person), ("kind", &self.kind), ("status", &self.status), ("source", &self.source)] {
             if let Some(v) = v { m.insert(k.into(), json!(v)); }
         }
-        if let Some(t) = self.since { m.insert("since".into(), json!(util::iso(t).get(..10).unwrap_or(""))); }
-        if let Some(t) = self.until { m.insert("until".into(), json!(util::iso(t - 86_400).get(..10).unwrap_or(""))); }
+        if let Some(d) = &self.since_day { m.insert("since".into(), json!(d)); }
+        if let Some(d) = &self.until_day { m.insert("until".into(), json!(d)); }
         if let Some(c) = self.min_confidence { m.insert("min_confidence".into(), json!(c)); }
         Value::Object(m)
     }
@@ -558,7 +564,7 @@ mod tests {
     }
 
     fn q(a: Value) -> Query {
-        from_args(&a).unwrap()
+        from_args(&a, "UTC").unwrap()
     }
 
     fn ids(p: &Page) -> Vec<String> {
@@ -638,11 +644,11 @@ mod tests {
 
     #[test]
     fn bad_arguments_get_plain_errors() {
-        assert!(from_args(&json!({ "kind": "banana" })).unwrap_err().contains("must be one of"));
-        assert!(from_args(&json!({ "since": "last week" })).unwrap_err().contains("YYYY-MM-DD"));
-        assert_eq!(from_args(&json!({ "limit": 9999 })).unwrap().limit, MAX_LIMIT);
-        assert_eq!(from_args(&json!({})).unwrap().sort, Sort::Newest);
-        assert_eq!(from_args(&json!({ "query": "x" })).unwrap().sort, Sort::Relevance);
+        assert!(from_args(&json!({ "kind": "banana" }), "UTC").unwrap_err().contains("must be one of"));
+        assert!(from_args(&json!({ "since": "last week" }), "UTC").unwrap_err().contains("YYYY-MM-DD"));
+        assert_eq!(from_args(&json!({ "limit": 9999 }), "UTC").unwrap().limit, MAX_LIMIT);
+        assert_eq!(from_args(&json!({}), "UTC").unwrap().sort, Sort::Newest);
+        assert_eq!(from_args(&json!({ "query": "x" }), "UTC").unwrap().sort, Sort::Relevance);
     }
 
     fn person(db: &Db, name: &str, detail: &str) {

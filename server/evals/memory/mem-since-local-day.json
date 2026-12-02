@@ -1,0 +1,12 @@
+{
+  "name": "mem-since-local-day",
+  "about": "Needs no model. Start the test server with AGENT_TIMEZONE=America/Los_Angeles. An entry saved at 18:00 local on Dec 1 (02:00 UTC Dec 2) belongs to Dec 1 for `until`, and not to Dec 2 for `since`.",
+  "steps": [
+    { "do": "clock", "set": "2026-12-02T02:00:00Z" },
+    { "do": "account", "name": "t" },
+    { "do": "memory_add", "as": "t", "title": "Evening note", "summary": "Saved at six in the evening.", "folder": "Things" },
+    { "do": "memory", "note": "found by until Dec 1", "as": "t", "until": "2026-12-01", "min": 1, "expect": { "has": ["Evening note"] } },
+    { "do": "memory", "note": "not found by since Dec 2", "as": "t", "since": "2026-12-02", "count": 0 },
+    { "do": "clock", "reset": true }
+  ]
+}

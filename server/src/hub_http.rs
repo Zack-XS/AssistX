@@ -146,7 +146,7 @@ fn with_cors(mut r: Response, origin: Option<HeaderValue>) -> Response {
 /// Behind a proxy on this same computer (for example `tailscale serve`), every caller would be 127.0.0.1 and one
 /// person's typos would slow down everyone (security review #18). With `AGENT_TRUST_PROXY=1`, and only when the peer
 /// is loopback, the first `X-Forwarded-For` address is used instead.
-fn caller(req: &Request) -> String {
+pub(crate) fn caller(req: &Request) -> String {
     let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
     if peer.is_some_and(|ip| ip.is_loopback()) && std::env::var("AGENT_TRUST_PROXY").is_ok_and(|v| v == "1")
         && let Some(f) = req.headers().get("x-forwarded-for").and_then(|h| h.to_str().ok()).and_then(|v| v.split(',').next())

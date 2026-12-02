@@ -209,9 +209,14 @@ async fn guard(State(app): State<AppState>, mut req: Request, next: Next) -> Res
     }
     if req.uri().path() != "/v1/health" {
         let token = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer "));
-        let source = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_else(|| "unknown".into());
+        let source = crate::hub_http::caller(&req);
         if app.auth_blocked(&source) {
-            return cors(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many wrong tokens. Wait a minute.").into_response());
+            let wait = 60 - (crate::util::unix_now() % 60);
+            let mut r = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many wrong tokens. Wait a minute.").into_response();
+            if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
+                r.headers_mut().insert(header::RETRY_AFTER, v);
+            }
+            return cors(r);
         }
         let Some(caller) = token.and_then(|t| auth::check_token(&app.db, t)) else {
             app.auth_failed(&source);

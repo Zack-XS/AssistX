@@ -107,6 +107,7 @@ impl Db {
         c.execute_batch(crate::lists::SCHEMA)?;
         c.execute_batch(crate::skills::SCHEMA)?;
         c.execute_batch(crate::skill_requests::SCHEMA)?;
+        crate::skill_requests::settle_stuck(&c);
         c.execute_batch(crate::location::SCHEMA)?;
         c.execute_batch(crate::health::SCHEMA)?;
         c.execute_batch(crate::phone::SCHEMA)?;

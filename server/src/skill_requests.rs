@@ -27,6 +27,17 @@ CREATE TABLE IF NOT EXISTS skill_requests (
 );
 "#;
 
+/// A request left 'working' by a crash or restart can never finish: mark it failed so it stops using the request cap.
+pub fn settle_stuck(c: &rusqlite::Connection) {
+    let _ = c.execute(
+        "UPDATE skill_requests SET status = 'failed', reason = 'interrupted by a restart', decided = ?1 WHERE status = 'working'",
+        [util::unix_now()],
+    );
+}
+
+/// Longest an approve may run (download + install) before the request is marked failed.
+const APPROVE_SECS: u64 = 120;
+
 const MAX_PENDING: i64 = 20;
 const COLS: &str = "id, url, sha256, name, note, requester, status, reason, decided_by, created, decided, skill_id";
 
@@ -107,6 +118,21 @@ pub async fn approve(app: &Arc<App>, id: &str, by: &str) -> Result<Value, String
     if took == 0 {
         return Err(if one(app, id).is_some() { "this request was already decided".into() } else { "No such request.".to_string() });
     }
+    // Whatever happens next (error, timeout), the request must leave 'working'.
+    let run = tokio::time::timeout(std::time::Duration::from_secs(APPROVE_SECS), run_approve(app, id, by));
+    let out = match run.await {
+        Ok(r) => r,
+        Err(_) => return fail(app, id, by, "timed out"),
+    };
+    if let Err(e) = &out
+        && one(app, id).is_some_and(|r| r["status"] == "working")
+    {
+        return fail(app, id, by, e);
+    }
+    out
+}
+
+async fn run_approve(app: &Arc<App>, id: &str, by: &str) -> Result<Value, String> {
     let r = one(app, id).ok_or("No such request.")?;
     let (url, sha) = (r["url"].as_str().unwrap_or("").to_string(), r["sha256"].as_str().unwrap_or("").to_string());
     let fake = app.skill_fake.lock().unwrap().get(&url).cloned();
@@ -222,4 +248,18 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/v1/skills/requests", get(r_list).post(r_create))
         .route("/v1/skills/requests/{id}/approve", post(r_approve))
         .route("/v1/skills/requests/{id}/reject", post(r_reject))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_working_request_is_settled_on_open() {
+        let db = crate::db::Db::open_memory().unwrap();
+        let c = db.lock();
+        c.execute("INSERT INTO skill_requests (id, url, sha256, requester, status, created) VALUES ('rq_a', 'u', 's', 'r', 'working', 1), ('rq_b', 'u2', 's', 'r', 'pending', 1)", []).unwrap();
+        super::settle_stuck(&c);
+        let st = |id: &str| c.query_row("SELECT status FROM skill_requests WHERE id = ?1", [id], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(st("rq_a"), "failed");
+        assert_eq!(st("rq_b"), "pending");
+    }
 }

@@ -4265,6 +4265,10 @@ fn load_skill_returns_outside_text_and_marks_the_turn_outside() {
     assert!(sys.contains("<outside source=\"skill:trip-notes\" trust=\"low\">"), "{sys}");
     assert!(sys.contains("Pack light."), "{sys}");
     assert!(!sys.contains("Pack light. </outside>"), "the skill's own close tag must be broken");
-    let (_, t) = s.call("GET", &format!("/v1/threads/{th}"), None);
-    assert_eq!(t["summary"]["outside"], true, "the turn is marked outside");
+    let trusts: Vec<String> = {
+        let c = s.app.db.lock();
+        let mut st = c.prepare("SELECT trust FROM messages WHERE turn_id = ?1").unwrap();
+        st.query_map([&turn], |r| r.get(0)).unwrap().flatten().collect()
+    };
+    assert!(trusts.iter().any(|x| x == "outside"), "the turn is marked outside: {trusts:?}");
 }

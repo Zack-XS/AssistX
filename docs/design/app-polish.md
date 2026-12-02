@@ -6,7 +6,7 @@ order: 13
 
 # App polish
 
-Status: built on the local branch `conductor/ui-polish` (commit `5624864`). Not merged, not deployed. It touches only CSS in the app page, so no server code changes.
+Status: built and merged into the integration branch `conductor/assistx-2026-12-02`. Not pushed, not deployed. It touches only CSS in the app page, so no server code changes.
 
 The pass makes Home, Chat and Plan roomier and easier to tap. It uses the existing [tokens](tokens.md) and follows [Spacing and layout](spacing-and-layout.md) and [Accessibility](accessibility.md).
 

@@ -11,6 +11,12 @@ Code: `server/src/skills.rs`, `skill_pack.rs`, `skill_fetch.rs`. Tests: `server/
 
 A skill is a folder with `SKILL.md` (frontmatter `name`, `description`) and optional files. An imported skill is **text**. It never runs, and it never grants a tool, a network host, a file path or a rule.
 
+## Bundle hash
+
+The pin is the **bundle hash**, not `sha256sum SKILL.md`. It is the SHA-256 of the bytes `SKILL.md`, a zero byte, the file's own SHA-256 hex, and a newline (one line per file, sorted by path). The preview shows it. Pass it as `sha256` on import-url and again on approve. A plain file hash never matches.
+
+There is no app screen and no web install. Install is an owner-token API call. The market page in the docs site is sample data: its URLs and hashes are made up.
+
 ## Flow
 
 1. **Import** a `SKILL.md`, a folder (files sent as text), or one HTTPS URL. The core writes it to `data/skills/.quarantine/<id>/` (dirs 0700, files 0600). `data/` is already empty to tool runs (docs/security). No model call, no run.
@@ -25,7 +31,7 @@ A skill is a folder with `SKILL.md` (frontmatter `name`, `description`) and opti
 |---|---|
 | `GET /v1/skills` | list (no bodies) |
 | `POST /v1/skills/import` | `{skill_md}` or `{files:[{path,content}]}` -> quarantine, 201 with preview |
-| `POST /v1/skills/import-url` | `{url, sha256?}` -> fetch one `SKILL.md` -> quarantine |
+| `POST /v1/skills/import-url` | `{url, sha256?}` (two separate fields; no `#sha256=` fragment) -> fetch one `SKILL.md` (not a zip) -> quarantine |
 | `GET /v1/skills/{id}` | preview |
 | `POST /v1/skills/{id}/approve` | `{sha256}` |
 | `POST /v1/skills/{id}/reject` | delete the quarantine copy |
@@ -42,7 +48,7 @@ HTTPS only, no user info, 500 characters. One `SKILL.md`, at most 1 MiB, 15 s. I
 
 ## Scripts
 
-Files such as `scripts/*`, `#!` files and common script extensions are stored and labelled. No tool is made for them and nothing reads them.
+Files such as `scripts/*`, `#!` files and common script extensions are stored and labelled. Scripts never run in this version. There is no switch to allow them. No tool is made for them and nothing reads them.
 
 ## Logs
 

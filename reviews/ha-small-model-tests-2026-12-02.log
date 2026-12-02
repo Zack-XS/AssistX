@@ -1,0 +1,42 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running tests/golden.rs (target/debug/build/agent-core/0a221651df97a862/out/golden-0a221651df97a862)
+
+running 2 tests
+test home_assistant_integration_dials_out_and_answers_instead_of_the_saved_address ... ok
+test home_assistant_needs_its_secrets_lists_reads_and_refuses_dangerous_services ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 146 filtered out; finished in 0.07s
+
+     Running tests/ha_small_model.rs (target/debug/build/agent-core/ef9ab583835e80e2/out/ha_small_model-ef9ab583835e80e2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/skill_guides.rs (target/debug/build/agent-core/686a90ae8de06795/out/skill_guides-686a90ae8de06795)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.04s
+     Running tests/ha_small_model.rs (target/debug/build/agent-core/ef9ab583835e80e2/out/ha_small_model-ef9ab583835e80e2)
+
+running 5 tests
+test status_reads_only_and_refused_services_never_leave_the_core ... ok
+test ambiguous_names_never_pick_a_device_silently ... ok
+test without_secrets_nothing_is_sent_anywhere ... ok
+test missing_and_unavailable_devices_change_nothing_and_say_what_to_do ... ok
+test plain_names_find_one_device_and_skip_sensors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/skill_guides.rs (target/debug/build/agent-core/686a90ae8de06795/out/skill_guides-686a90ae8de06795)
+
+running 3 tests
+test every_tool_a_guide_table_calls_exists ... ok
+test guides_have_the_small_model_sections ... ok
+test risky_tools_keep_their_approval ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

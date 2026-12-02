@@ -38,6 +38,7 @@ If a tool says Home Assistant is not connected, tell the user to open Settings, 
 |---|---|
 | several devices match | Read the names to the user and ask which. Or call again with one exact name. |
 | nothing matches | `entities` `{search: "light"}` (one short word), then call again with a real name. |
+| unavailable / offline | Nothing was changed. Tell the user the device looks offline. Do not retry. `status` `{name}` shows it. |
 | not connected | Tell the user: Settings, Integrations, home-assistant. Do not retry. |
 | refused (restart, stop, shell) | Say it is not allowed. Do not try another way. |
 | `value` missing or out of range | Ask for the number (brightness 0-100, heating in degrees). |
@@ -46,7 +47,7 @@ If a tool says Home Assistant is not connected, tell the user to open Settings, 
 
 1. Use `control` and `status`. Do not look up ids first.
 2. Read the RESULT line. Say it worked only if it says ok. `state_now` shows the new state.
-3. If it says several devices match, ask the user which one, or call again with the exact name.
+3. If it says several devices match, ask the user which one, or call again with the exact name. Never pick one yourself, even if one looks likely.
 4. If nothing matches, call `entities` `{search: "one short word"}` to see the real names, then try again.
 5. Locks, alarms, garage doors: do only what the user said, for the one device named.
 

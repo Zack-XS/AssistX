@@ -113,7 +113,13 @@ async fn resolve(app: &Arc<App>, name: &str, action: &str) -> Result<(String, St
             None => hits,
             Some(prev) => {
                 let both: Vec<_> = prev.iter().filter(|p| hits.iter().any(|h| h.0 == p.0)).cloned().collect();
-                if both.is_empty() { prev } else { both }
+                if both.is_empty() {
+                    // Words point at different devices: never keep one silently, let the caller ask.
+                    let new: Vec<_> = hits.into_iter().filter(|h| !prev.iter().any(|p| p.0 == h.0)).collect();
+                    [prev, new].concat()
+                } else {
+                    both
+                }
             }
         });
     }
@@ -122,8 +128,9 @@ async fn resolve(app: &Arc<App>, name: &str, action: &str) -> Result<(String, St
         0 => Err(format!("No device matches \"{name}\". Try status or entities with one short word to see the names.")),
         1 => Ok(found[0].clone()),
         _ => {
-            if let Some(x) = found.iter().find(|f| f.1.to_lowercase() == lower) {
-                return Ok(x.clone());
+            let exact: Vec<_> = found.iter().filter(|f| f.1.to_lowercase() == lower).collect();
+            if exact.len() == 1 {
+                return Ok(exact[0].clone());
             }
             let list: Vec<String> = found.iter().take(8).map(|f| format!("{} ({})", f.1, f.0)).collect();
             Err(format!("Several devices match: {}. Call again with the exact name or the entity_id.", list.join(", ")))
@@ -169,6 +176,10 @@ async fn control(app: &Arc<App>, args: &Value) -> Result<Value, String> {
         ("set", "input_number" | "number") => ("set_value", json!({ "value": value })),
         _ => return Err(format!("Cannot {action} {friendly} ({id}).")),
     };
+    let before = call_raw(app, "state", &json!({ "entity_id": id })).await?;
+    if matches!(before["state"].as_str(), Some("unavailable" | "unknown")) {
+        return Err(format!("{friendly} ({id}) is unavailable right now, so nothing was changed. Tell the user it looks offline; do not retry."));
+    }
     call_raw(app, "call", &json!({ "domain": domain, "service": service, "entity_id": id, "data": data })).await?;
     let now = call_raw(app, "state", &json!({ "entity_id": id })).await.ok().and_then(|v| v["state"].as_str().map(String::from));
     Ok(json!({ "ok": true, "device": friendly, "entity_id": id, "did": format!("{domain}.{service}"), "state_now": now }))

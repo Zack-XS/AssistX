@@ -712,8 +712,8 @@ html[data-resolved=dark] .qa{border:1px solid var(--line)}
 #tour .tlog div div{color:var(--mute);line-height:1.45;white-space:pre-wrap}
 @media (prefers-reduced-motion:no-preference){#tour .tspot{transition:all .3s var(--ease)}#tour .tcard{animation:rise .35s var(--ease) both}}
 /* Polish pass (Home, Chat, Plan): tokens only; wraps long text, bigger tap areas, clearer focus. */
-.top{padding:20px 24px 10px;gap:12px}.top h1{min-width:0;overflow-wrap:anywhere}
-.scroll{padding:0 20px 24px}
+.top{padding:max(28px,env(safe-area-inset-top)) 24px 14px;gap:12px}.top h1{min-width:0;overflow-wrap:anywhere}
+.scroll{padding:4px 20px 28px}
 .card,.item .grow,.ltext,.arow .grow,.quickacts>*{min-width:0;overflow-wrap:anywhere}
 .card h3{font-size:17px;line-height:1.35}
 .cardhead h3{letter-spacing:-.01em}

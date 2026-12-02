@@ -26,6 +26,8 @@ AGENT_MODEL_BASE_URL=http://127.0.0.1:11434/v1 AGENT_MODEL_NAME=llama3.1 \
 
 No model yet? Add `AGENT_MODEL_KIND=mock` and `AGENT_MOCK_SCRIPT=script.json` instead ([Run the server](run-server.md)).
 
+Shortcut: `tools/install.sh` builds the server and prints your owner token.
+
 In a second window:
 
 ```sh

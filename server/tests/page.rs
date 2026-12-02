@@ -187,3 +187,12 @@ fn page_ready_is_the_last_call_so_a_script_error_leaves_it_unsent() {
     assert!(ready > init, "pageReady must come after init");
     assert!(s[ready..].lines().count() <= 2, "nothing runs after the ready call");
 }
+
+#[test]
+fn first_run_setup_screen_is_in_the_page() {
+    let p = page();
+    let s = script(&p);
+    assert!(s.contains("async function firstRun()") && s.contains("firstRun().finally(tourWelcome)"));
+    assert!(s.contains("first-10-minutes.md") && s.contains("\"/v1/tokens\"") && s.contains("setupAsked"));
+    assert!(!s.contains("localStorage.setItem(\"tok"), "the setup token is never stored");
+}

@@ -31,6 +31,15 @@ More exact calls:
 | "call the packing list 'Trip'" | `rename_list {list: "packing", name: "Trip"}` |
 | "delete the gifts list" | `delete_list {list: "gifts"}` (asks the user first) |
 
+Several things in one message ("milk and eggs on shopping, call the bank on my to-do"): one call per list. Several items for one list go in one call.
+
+| If the RESULT says | You do |
+|---|---|
+| `already_there` | Say it was already on the list. |
+| `not_found` | Call `show_list`, then use the ids. |
+| more than one list has it | Ask which list, or call again with `list`. |
+| nothing found | Say so; offer to add it. |
+
 ## How to
 
 - `list` is the list's name or id. "shopping", "shopping list" and "groceries" find the same list; "todo", "to do" and "to-do" too.

@@ -25,6 +25,23 @@ If a tool says Home Assistant is not connected, tell the user to open Settings, 
 | "movie time" | `control` `{name: "movie", action: "activate"}` |
 | "is the porch light on?" | `status` `{name: "porch light"}` |
 
+## Questions first, then actions
+
+- A question ("is", "are", "what", "which", "how warm") is `status`. It never changes anything.
+- Before `lock`, `unlock`, `open`, `close` on a door, garage or alarm, or when the user is not sure ("turn it off" with no device), call `status` first and say what you see. Then `control` only if the user still wants it.
+- Several devices ("turn off the kitchen and hall lights") are one `control` call per device, each by its own name. Name each one back in your answer.
+- "Everything", "all the lights", "the whole house": do not guess. Call `entities` `{domain: "light"}`, list the names, and ask which ones.
+
+## Errors -> what to do
+
+| The RESULT says | You do |
+|---|---|
+| several devices match | Read the names to the user and ask which. Or call again with one exact name. |
+| nothing matches | `entities` `{search: "light"}` (one short word), then call again with a real name. |
+| not connected | Tell the user: Settings, Integrations, home-assistant. Do not retry. |
+| refused (restart, stop, shell) | Say it is not allowed. Do not try another way. |
+| `value` missing or out of range | Ask for the number (brightness 0-100, heating in degrees). |
+
 ## Rules
 
 1. Use `control` and `status`. Do not look up ids first.

@@ -25,6 +25,7 @@ In order. The roadmap page draws these as the road ahead.
 | 11 | Improved secret storage | Secrets in the OS keychain, not only inside the database. |
 | 12 | Better storage reading | Faster, smarter reading of files and stored data. |
 | 13 | Memory follow-ups | The open items under "Memory follow-ups" below. |
+| 14 | Skill market | A way to share and install skills from a link, with preview and approval. A static sample browser exists in the docs site. The server side (import, install by URL, quarantine, hash pins) is a design only. Usernames stay claims until a signing key or a registry exists. No hosted registry is planned yet. |
 
 ## Gaps against the design
 
@@ -36,7 +37,7 @@ In order. The roadmap page draws these as the road ahead.
   A plain DB from an older version is encrypted at start and the plain copy kept as `data/core.db.plain-backup` (delete it by hand).
 
   The key file sits next to the DB, so this guards copies, backups and exports of the DB file, not a full copy of `data/`; set `AGENT_DB_KEY` from elsewhere for that. Secrets live inside the encrypted DB; the OS keychain (`keyring`) is still not used.
-- **OAuth** only for Spotify (`src/oauth.rs`, PKCE); **no install by URL**, **no signing**, **no MCP-wrapped plugins**.
+- **OAuth** only for Spotify (`src/oauth.rs`, PKCE); **no install by URL** (designed, not built), **no signing**, **no MCP-wrapped plugins**.
 - **Forget** removes other entries built only from the forgotten messages; an entry with other sources stays, loses the forgotten ones and is marked `disputed` + `review-after-forget` for a person to check. No model rewrite yet.
 - Long chats are summed up (`src/summary.rs`, [Prompt system](../architecture/prompt-system.md)): past `AGENT_SUMMARY_AT_TOKENS` (default 12000) or 40 messages, the older part is folded into one stored summary by the turn's model; the newest 12 stay word for word.
 - Vectors are plain BLOBs scanned in Rust (no `sqlite-vec`). They are loaded once and cached until memory changes, and an entry is embedded again only when its version moves. Fine for tens of thousands of entries; see Memory follow-ups.
@@ -48,6 +49,10 @@ In order. The roadmap page draws these as the road ahead.
 - `serde_yaml` is archived upstream.
 - **Android build in CI:** the APK still builds from the Mac with `assistantx-app-release`. Moving it to the `production` release needs the signing key as a CI secret ([Branches](../contributing/branches.md)).
 - **No license file** yet. Pick one before asking outside people to contribute.
+
+## Built on branches, waiting for review
+
+These are done on local branches and are not merged or deployed: [App polish](../design/app-polish.md), [Task descriptions](../plugins/task-descriptions.md), [Skill guides](../plugins/skill-guides.md) and [Memory fixes](../plugins/memory-fixes.md).
 
 ## Memory follow-ups
 

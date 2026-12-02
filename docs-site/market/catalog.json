@@ -1,0 +1,135 @@
+{
+  "format": 1,
+  "catalog": {
+    "name": "Sample catalog",
+    "url": "https://example.com/skills/index.json",
+    "updated": "2026-12-02T00:00:00Z",
+    "note": "SAMPLE DATA. These three skills are made up to show the page. Usernames are claims, not verified."
+  },
+  "skills": [
+    {
+      "label": "@alice/meal-planner",
+      "name": "meal-planner",
+      "publisher_claim": "alice",
+      "sample": true,
+      "description": "SAMPLE: plans a week of meals from a shopping list.",
+      "tags": [
+        "food",
+        "lists"
+      ],
+      "license": "MIT",
+      "deprecated": false,
+      "versions": [
+        {
+          "version": "1.2.0",
+          "released": "2026-11-20",
+          "url": "https://example.com/skills/meal-planner-1.2.0.zip",
+          "sha256": "0153414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
+          "size": 18342,
+          "files": 4,
+          "has_scripts": false,
+          "requests": {
+            "tools": [
+              "lists.add_items"
+            ],
+            "hosts": [],
+            "paths": []
+          },
+          "signature": null,
+          "changelog": "Adds a vegetarian option."
+        },
+        {
+          "version": "1.1.0",
+          "released": "2026-10-30",
+          "url": "https://example.com/skills/meal-planner-1.1.0.zip",
+          "sha256": "0253414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
+          "size": 16110,
+          "files": 4,
+          "has_scripts": false,
+          "requests": {
+            "tools": [
+              "lists.add_items"
+            ],
+            "hosts": [],
+            "paths": []
+          },
+          "signature": null,
+          "changelog": "First public version."
+        }
+      ]
+    },
+    {
+      "label": "@bob/home-assistant-scenes",
+      "name": "home-assistant-scenes",
+      "publisher_claim": "bob",
+      "sample": true,
+      "description": "SAMPLE: turns a phrase like \"movie night\" into a set of device changes.",
+      "tags": [
+        "home",
+        "scenes"
+      ],
+      "license": "Apache-2.0",
+      "deprecated": false,
+      "versions": [
+        {
+          "version": "0.4.1",
+          "released": "2026-11-28",
+          "url": "https://example.com/skills/home-assistant-scenes-0.4.1.zip",
+          "sha256": "0353414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
+          "size": 9876,
+          "files": 3,
+          "has_scripts": false,
+          "requests": {
+            "tools": [
+              "home-assistant.control",
+              "home-assistant.status"
+            ],
+            "hosts": [
+              "homeassistant.local"
+            ],
+            "paths": []
+          },
+          "signature": null,
+          "changelog": "Adds a dim-the-lights scene."
+        }
+      ]
+    },
+    {
+      "label": "@carol/gym-notes",
+      "name": "gym-notes",
+      "publisher_claim": "carol",
+      "sample": true,
+      "description": "SAMPLE: keeps short notes after each workout and sums up the week. Ships a script.",
+      "tags": [
+        "health",
+        "notes"
+      ],
+      "license": "MIT",
+      "deprecated": false,
+      "versions": [
+        {
+          "version": "2.0.0",
+          "released": "2026-11-25",
+          "url": "https://example.com/skills/gym-notes-2.0.0.zip",
+          "sha256": "0453414d504c4553414d504c4553414d504c4553414d504c4553414d504c4553",
+          "size": 52408,
+          "files": 7,
+          "has_scripts": true,
+          "requests": {
+            "tools": [
+              "files.read",
+              "files.write"
+            ],
+            "hosts": [],
+            "paths": [
+              "~/Documents/gym"
+            ]
+          },
+          "signature": null,
+          "changelog": "Adds a weekly sum-up script. Scripts stay off until you turn them on."
+        }
+      ]
+    }
+  ],
+  "deny": []
+}

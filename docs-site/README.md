@@ -28,6 +28,10 @@ swatches in light and dark, the type scale, spacing and corners, motion demos
 (with a play button, and still under reduced motion), the icon grid, and live
 buttons, bubbles, cards, a sheet and a toast. The `.md` pages stay plain.
 
+## Skill browser
+
+`build` also writes `out/market/` (`index.html`, `market.css`, `market.js`, `catalog.json`) from `market/` in this crate. It is a static page over a sample catalog (format 1). `check` and `build` refuse a catalog that fails validation. The page makes no request, keeps no state, has no form, and cannot install anything: a visitor copies a link and hash into their own assistant. Usernames in the catalog are claims, not verified. Design: `reviews/local-skill-marketplace-design-2026-12-02.md`.
+
 ## Tests
 
 `cargo test -j1` runs golden tests for each check, plus the front matter and

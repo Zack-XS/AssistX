@@ -2,7 +2,7 @@
 
 use crate::db::Db;
 use crate::util;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde::Serialize;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -97,17 +97,31 @@ pub fn revoke_sign_in_tokens(db: &Db) -> usize {
     db.lock().execute("UPDATE tokens SET revoked = 1 WHERE ttl IS NOT NULL AND revoked = 0", []).unwrap_or(0)
 }
 
+/// Byte compare that looks at every byte whatever the first difference is.
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut d = (a.len() ^ b.len()) as u8;
+    for i in 0..a.len().max(b.len()) {
+        d |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+    }
+    std::hint::black_box(d) == 0
+}
+
 pub fn check_token(db: &Db, plain: &str) -> Option<Caller> {
-    // Lookup is by hash of the secret, so timing does not leak the stored value.
+    // Every live token's hash is compared in constant time, with no early exit.
+    // shortcut: scans all live tokens per request; fine for a handful, move to an indexed lookup if tokens reach thousands.
     let hash = util::sha256_hex(plain.as_bytes());
-    db.lock()
-        .query_row("SELECT id, scope, label FROM tokens WHERE hash = ?1 AND revoked = 0 AND (expires IS NULL OR expires > ?2)", params![hash, util::unix_now()], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-        })
-        .optional()
-        .ok()
-        .flatten()
-        .and_then(|(id, s, label)| Scope::parse(&s).map(|scope| Caller { token_id: id, scope, label }))
+    let rows: Vec<(String, String, String, String)> = {
+        let c = db.lock();
+        let mut st = c.prepare("SELECT id, scope, label, hash FROM tokens WHERE revoked = 0 AND (expires IS NULL OR expires > ?1)").ok()?;
+        st.query_map(params![util::unix_now()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).ok()?.filter_map(Result::ok).collect()
+    };
+    let mut found = None;
+    for (id, s, label, h) in rows {
+        if ct_eq(h.as_bytes(), hash.as_bytes()) {
+            found = Some((id, s, label));
+        }
+    }
+    found.and_then(|(id, s, label)| Scope::parse(&s).map(|scope| Caller { token_id: id, scope, label }))
 }
 
 /// First run: make an owner token and write it to a 0600 file.
@@ -158,6 +172,39 @@ pub fn revoke_token(db: &Db, id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn constant_time_compare_is_used() {
+        assert!(ct_eq(b"abc", b"abc"));
+        assert!(!ct_eq(b"abc", b"abd"));
+        assert!(!ct_eq(b"abc", b"abcd"));
+        assert!(!ct_eq(b"", b"a"));
+        let db = Db::open_memory().unwrap();
+        let (_, t) = create_token(&db, Scope::Owner, "x");
+        assert!(check_token(&db, &t).is_some());
+        assert!(check_token(&db, &format!("{t}0")).is_none());
+        assert!(check_token(&db, "").is_none());
+    }
+
+    #[test]
+    fn wrong_tokens_are_limited_and_success_resets() {
+        let mut c = crate::config::Config::from_env();
+        c.model.kind = "mock".into();
+        c.limits.auth_fails_per_minute = 3;
+        let app = crate::App::new(c, Db::open_memory().unwrap(), std::sync::Arc::new(crate::model::Mock::new(&[])));
+        for _ in 0..2 {
+            app.auth_failed("a");
+        }
+        assert!(!app.auth_blocked("a"), "under the cap");
+        app.auth_ok("a");
+        for _ in 0..3 {
+            app.auth_failed("a");
+        }
+        assert!(app.auth_blocked("a"), "blocked after N failures");
+        assert!(!app.auth_blocked("b"), "other sources are unaffected");
+        app.auth_ok("a");
+        assert!(!app.auth_blocked("a"), "success resets");
+    }
 
     #[test]
     fn sign_in_tokens_end_and_slide() {

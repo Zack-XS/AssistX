@@ -446,6 +446,29 @@ impl App {
         e.1 <= per_minute
     }
 
+    /// True while `source` has used up its wrong-token tries for this minute.
+    pub fn auth_blocked(&self, source: &str) -> bool {
+        let max = self.cfg.limits.auth_fails_per_minute;
+        let minute = util::unix_now() / 60;
+        max > 0 && self.rate.lock().unwrap().get(&format!("authfail:{source}")).is_some_and(|e| e.0 == minute && e.1 >= max)
+    }
+
+    /// Count one wrong token from `source`.
+    pub fn auth_failed(&self, source: &str) {
+        let minute = util::unix_now() / 60;
+        let mut m = self.rate.lock().unwrap();
+        let e = m.entry(format!("authfail:{source}")).or_insert((minute, 0));
+        if e.0 != minute {
+            *e = (minute, 0);
+        }
+        e.1 += 1;
+    }
+
+    /// A good token clears that source's count.
+    pub fn auth_ok(&self, source: &str) {
+        self.rate.lock().unwrap().remove(&format!("authfail:{source}"));
+    }
+
     /// Create a system or user thread if missing (system threads have fixed ids).
     pub fn ensure_thread(&self, id: &str, kind: &str, title: &str) {
         let _ = self.db.lock().execute(

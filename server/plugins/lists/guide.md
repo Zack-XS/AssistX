@@ -6,6 +6,17 @@ The index shows each list with open items and how many. For the items themselves
 
 ## Pick the right tool
 
+Use the one-step tools first.
+
+| The user says | You call |
+|---|---|
+| "add milk and eggs" | `add {text: "milk, eggs"}` (no list named: your only list, else "shopping") |
+| "add milk and eggs to the shopping list" | `add {text: "milk, eggs", list: "shopping"}` |
+| "got the milk" / "done with the bank" | `done {text: "milk"}` (finds the list itself) |
+| "is milk on a list?" / "where did I put the bank thing?" | `find_item {text: "milk"}` |
+
+More exact calls:
+
 | The user says | You call |
 |---|---|
 | "what lists do I have?" | `list_lists {}` |

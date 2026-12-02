@@ -2133,6 +2133,48 @@ fn google_health_sign_in_asks_for_a_secret_and_the_data_tool_reads_points() {
     assert!(call(json!({ "data_type": "steps", "from": "2025-02-01", "to": "2025-01-31" })).is_err());
 }
 
+// ---------------- email: Gmail or Proton Mail (Bridge) ----------------
+
+#[test]
+fn email_account_can_be_switched_to_proton_and_the_bridge_is_kept_safe() {
+    let s = start_with("email", json!([]), |_| {});
+    let call = |tool: &str, args: Value| s.rt.block_on(agent_core::email::call(&s.app, tool, &args));
+    // Gmail is the default.
+    let (code, st) = s.call("GET", "/v1/email", None);
+    assert_eq!((code, st["provider"].as_str(), st["proton"]["connected"].as_bool()), (200, Some("gmail"), Some(false)));
+    assert!(call("inbox", json!({})).unwrap_err().contains("Gmail") || call("inbox", json!({})).unwrap_err().contains("gmail"));
+    // Switch. With no Bridge saved, the tools say how to connect it instead of failing in a strange way.
+    assert_eq!(s.call("PUT", "/v1/email/provider", Some(json!({ "provider": "yahoo" }))).0, 400);
+    let (code, st) = s.call("PUT", "/v1/email/provider", Some(json!({ "provider": "proton" })));
+    assert_eq!((code, st["provider"].as_str()), (200, Some("proton")));
+    assert!(call("inbox", json!({})).unwrap_err().contains("Proton Mail is not connected"));
+    // The password goes only to this computer or the home network, and a bad user name is refused before any connection.
+    let (code, e) = s.call("PUT", "/v1/email/proton", Some(json!({ "user": "me@proton.me", "password": "abc", "host": "evil.example.com" })));
+    assert_eq!(code, 400, "{e}");
+    assert!(e.to_string().contains("home network"), "{e}");
+    assert_eq!(s.call("PUT", "/v1/email/proton", Some(json!({ "user": "not an address", "password": "abc" }))).0, 400);
+    assert_eq!(s.call("PUT", "/v1/email/proton", Some(json!({ "user": "me@proton.me", "password": "abc", "imap_port": 70000 }))).0, 400);
+    // Nothing was saved by the failed tries, and nothing shows a password.
+    let (_, st) = s.call("GET", "/v1/email", None);
+    assert_eq!((st["proton"]["connected"].as_bool(), st["proton"]["user"].is_null()), (Some(false), true));
+    assert!(agent_core::store::secret_get(&s.app, "PROTON_BRIDGE_PASSWORD").is_none());
+    // A Bridge that is not running gives a plain answer.
+    let (code, e) = s.call("PUT", "/v1/email/proton", Some(json!({ "user": "me@proton.me", "password": "abc", "imap_port": 9 })));
+    assert_eq!(code, 400);
+    assert!(e.to_string().contains("Bridge"), "{e}");
+    // Only the owner may touch any of it.
+    let (_, tok) = agent_core::auth::create_token(&s.app.db, agent_core::auth::Scope::Client, "app");
+    for (m, path) in [("GET", "/v1/email"), ("PUT", "/v1/email/provider"), ("PUT", "/v1/email/proton"), ("POST", "/v1/email/proton/check"), ("DELETE", "/v1/email/proton")] {
+        assert_eq!(s.with_token(&tok, m, path, Some(json!({ "provider": "gmail" }))).0, 403, "{m} {path}");
+    }
+    // Disconnecting also puts Gmail back.
+    agent_core::store::secret_set(&s.app, "PROTON_BRIDGE_USER", "me@proton.me");
+    let (code, off) = s.call("DELETE", "/v1/email/proton", None);
+    assert_eq!((code, off["connected"].as_bool()), (200, Some(false)));
+    let (_, st) = s.call("GET", "/v1/email", None);
+    assert_eq!((st["provider"].as_str(), st["proton"]["user"].is_null()), (Some("gmail"), true));
+}
+
 // ---------------- email (Gmail) ----------------
 
 #[test]

@@ -7,6 +7,21 @@ needs:
   network: []
   secrets: []
 tools:
+  - name: agenda
+    tags: [reads]
+    autonomy: auto                  # one step: agenda {when: "today" | "tomorrow" | "friday" | "this week" | "next week" | "weekend" | a date}
+  - name: quick_add
+    tags: [writes]
+    autonomy: auto                  # one step: quick_add {title, when: "tomorrow 3pm", minutes?}
+    undo: undo_add_event
+  - name: move_event
+    tags: [writes]
+    autonomy: auto                  # one step: move_event {event: "dentist", when: "friday 2pm"}
+    undo: restore_event
+  - name: cancel_event
+    tags: [writes, deletes]
+    autonomy: ask                   # one step: cancel_event {event: "dentist"}
+    undo: restore_event
   - name: list_events
     tags: [reads]
     autonomy: auto

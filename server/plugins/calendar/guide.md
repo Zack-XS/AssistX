@@ -6,13 +6,22 @@ The index shows the next 24 hours of events, if any. For anything else, use the 
 
 ## Pick the right tool (start here)
 
+Use the one-step tools first. Give days and times in plain words; the core works out the date.
+
 | The user says | You call |
 |---|---|
-| "what's on tomorrow?" | `list_events {from: "<tomorrow>", to: "<tomorrow>"}` |
+| "what's on today?" / "what's on tomorrow?" / "what's on Friday?" | `agenda {when: "today"}` / `"tomorrow"` / `"friday"` |
+| "what's my week like?" / "next week?" / "this weekend?" | `agenda {when: "this week"}` / `"next week"` / `"weekend"` |
 | "when is my dentist appointment?" | `find_events {query: "dentist"}` |
-| "add lunch with Sam Friday at 12" | `add_event {title: "Lunch with Sam", start: "<Friday date> 12:00"}` |
-| "move book club to 8pm" / "move it to 3" | `update_event {title: "book club", start: "<its date> 20:00"}` (a title finds the event; or `find_events` first for the id). Do not ask the user to confirm; just move it and say the new time |
-| "remind me 10 minutes before" | add `remind: [10]` to `add_event` / `update_event` |
+| "add lunch with Sam Friday at 12" | `quick_add {title: "Lunch with Sam", when: "friday 12:00"}` |
+| "dentist tomorrow at 3 for an hour" | `quick_add {title: "Dentist", when: "tomorrow 3pm", minutes: 60}` |
+| "move book club to 8pm Thursday" | `move_event {event: "book club", when: "thursday 8pm"}` (keeps its length). Do not ask the user to confirm; just move it and say the new time |
+| "cancel my dentist appointment" | `cancel_event {event: "dentist"}` (asks the user first) |
+| "remind me 10 minutes before" | add `remind: [10]` to `quick_add` / `move_event` |
+
+`when` takes: today, tomorrow, a day name (the next one), `2026-12-05`, `Dec 5`, "in 3 days", with a time like `3pm`, `3:30pm`, `15:00`, `noon`. No time means an all-day event. If it says it could not read the day, ask the user. If more than one event matches, it lists them: call again with the `id`.
+
+The older tools (`list_events`, `add_event`, `update_event`, `delete_event`) still work for exact dates and other fields.
 
 After a tool: read the `[core] RESULT:` line. Only say it was added or changed when it says DONE, and say the date and time back from the result.
 

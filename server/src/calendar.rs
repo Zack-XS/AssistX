@@ -437,9 +437,175 @@ fn find_one(app: &App, words: Option<&str>) -> Result<String, String> {
     }
 }
 
+
+// ---------------- plain words for days and times (one-step tools) ----------------
+
+const WEEKDAY_NAMES: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTH_NAMES: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+fn today_day(app: &App) -> i64 {
+    let now = util::unix_now();
+    (now + scheduler::zone(&app.cfg.timezone).offset_at(now)).div_euclid(86_400)
+}
+
+fn weekday_of(day: i64) -> i64 {
+    (day + 4).rem_euclid(7)
+}
+
+fn words_of(w: &str) -> Vec<String> {
+    w.to_lowercase().split(|c: char| !(c.is_alphanumeric() || c == '-' || c == ':' || c == '.')).map(|t| t.trim_matches('.').to_string()).filter(|t| !t.is_empty()).collect()
+}
+
+/// A day (days since 1970) from words: today, tomorrow, a weekday, "in 3 days", "2026-12-05", "Dec 5".
+/// A weekday name is the next one after today, as the clock line in the prompt lists them.
+fn day_from_words(today: i64, w: &str) -> Option<i64> {
+    let t = words_of(w);
+    let has = |x: &str| t.iter().any(|y| y == x);
+    if let Some(iso) = t.iter().find(|x| x.len() == 10 && x.matches('-').count() == 2) {
+        return local_secs(iso).map(|l| l.div_euclid(86_400));
+    }
+    if t.windows(3).any(|x| x[0] == "day" && x[1] == "after" && x[2] == "tomorrow") {
+        return Some(today + 2);
+    }
+    if has("tomorrow") || has("tmrw") || has("tmr") {
+        return Some(today + 1);
+    }
+    if has("today") || has("tonight") || has("now") {
+        return Some(today);
+    }
+    if has("yesterday") {
+        return Some(today - 1);
+    }
+    if let Some(i) = t.iter().position(|x| x == "in")
+        && let Some(n) = t.get(i + 1).and_then(|n| n.parse::<i64>().ok())
+    {
+        match t.get(i + 2).map(|u| u.trim_end_matches('s')) {
+            Some("day") => return Some(today + n),
+            Some("week") => return Some(today + 7 * n),
+            _ => {}
+        }
+    }
+    for x in &t {
+        if x.len() >= 3 && let Some(target) = WEEKDAY_NAMES.iter().position(|d| d == x || (x.len() == 3 && d.starts_with(x.as_str())) || (matches!(x.as_str(), "tues" | "weds" | "thur" | "thurs") && d.starts_with(&x[..3]))) {
+            let d = (target as i64 - weekday_of(today)).rem_euclid(7);
+            return Some(today + if d == 0 { 7 } else { d });
+        }
+    }
+    // "Dec 5", "december 5th", "5 dec"
+    for (i, x) in t.iter().enumerate() {
+        let Some(m) = (x.len() >= 3).then(|| MONTH_NAMES.iter().position(|n| n == x || (x.len() == 3 && n.starts_with(x.as_str())))).flatten() else { continue };
+        let num = |s: Option<&String>| s.and_then(|s| s.trim_end_matches(|c: char| c.is_alphabetic()).parse::<u32>().ok()).filter(|d| (1..=31).contains(d));
+        let Some(d) = num(t.get(i + 1)).or_else(|| i.checked_sub(1).and_then(|j| num(t.get(j)))) else { continue };
+        let (y, ..) = tz::civil(today * 86_400);
+        let make = |y: i64| local_secs(&format!("{y:04}-{:02}-{d:02}", m + 1)).map(|l| l.div_euclid(86_400));
+        return match make(y) { Some(day) if day >= today => Some(day), _ => make(y + 1) };
+    }
+    None
+}
+
+/// A time of day (hour, minute) from words: "3pm", "3:30 pm", "15:00", "at 9", "noon".
+fn time_from_words(w: &str) -> Option<(i64, i64)> {
+    let t = words_of(w);
+    if t.iter().any(|x| x == "noon") {
+        return Some((12, 0));
+    }
+    if t.iter().any(|x| x == "midnight") {
+        return Some((0, 0));
+    }
+    for (i, x) in t.iter().enumerate() {
+        if x.contains('-') {
+            continue;
+        }
+        let next_ampm = t.get(i + 1).map(|n| n.replace('.', "")).filter(|n| n == "am" || n == "pm");
+        let x = x.replace('.', "");
+        let (body, ampm) = if let Some(b) = x.strip_suffix("am") { (b.to_string(), Some("am".to_string())) } else if let Some(b) = x.strip_suffix("pm") { (b.to_string(), Some("pm".to_string())) } else { (x.clone(), next_ampm) };
+        let at = i > 0 && t[i - 1] == "at";
+        if !(ampm.is_some() || at || body.contains(':')) {
+            continue;
+        }
+        let (h, m) = match body.split_once(':') {
+            Some((h, m)) => (h.parse::<i64>().ok()?, m.parse::<i64>().ok()?),
+            None => match body.parse::<i64>() { Ok(h) => (h, 0), Err(_) => continue },
+        };
+        let h = match ampm.as_deref() { Some("pm") if h < 12 => h + 12, Some("am") if h == 12 => 0, _ => h };
+        if (0..24).contains(&h) && (0..60).contains(&m) {
+            return Some((h, m));
+        }
+    }
+    None
+}
+
+/// The days (first, last, both included) a few words mean: "today", "this week", "next week", "weekend", a date.
+fn range_from_words(today: i64, w: &str) -> Option<(i64, i64)> {
+    let lw = w.to_lowercase();
+    let wd = weekday_of(today);
+    if lw.contains("next week") {
+        let m = (1 - wd).rem_euclid(7);
+        let start = today + if m == 0 { 7 } else { m };
+        return Some((start, start + 6));
+    }
+    if lw.contains("weekend") {
+        if wd == 0 { return Some((today, today)); }
+        let s = today + (6 - wd).rem_euclid(7);
+        return Some((s, s + 1));
+    }
+    if lw.contains("this week") || lw.trim() == "week" || lw.contains("next 7 days") || lw.contains("coming week") || lw.contains("next seven days") {
+        return Some((today, today + 6));
+    }
+    if lw.contains("this month") || lw.contains("next 30 days") {
+        return Some((today, today + 29));
+    }
+    day_from_words(today, w).map(|d| (d, d))
+}
+
+/// The start time a call means: `start`, `when`, `date`, `day`, `time` or `at`, in plain words or as a date.
+/// None when the call names no time at all.
+fn resolve_start(app: &App, a: &Value) -> Result<Option<String>, String> {
+    let words = ["when", "start", "date", "day", "time", "at"].iter().filter_map(|k| a[*k].as_str()).collect::<Vec<_>>().join(" ");
+    if words.trim().is_empty() {
+        return Ok(None);
+    }
+    let today = today_day(app);
+    let time = time_from_words(&words);
+    let day = day_from_words(today, &words).or(time.map(|_| today)).ok_or_else(|| format!("I could not read '{}' as a day. Say it like \"tomorrow 3pm\", \"friday 14:00\", \"2026-12-05 09:30\" or \"Dec 5 at 9am\".", words.trim()))?;
+    let (y, m, d, _) = tz::civil(day * 86_400);
+    Ok(Some(match time { Some((h, mi)) => format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}"), None => format!("{y:04}-{m:02}-{d:02}") }))
+}
+
+/// `agenda {when}`: what is on, for a day or a stretch of days in plain words.
+fn agenda(app: &App, a: &Value) -> Result<Value, String> {
+    let words = a["when"].as_str().or(a["date"].as_str()).or(a["day"].as_str()).unwrap_or("today");
+    let today = today_day(app);
+    let (d1, d2) = range_from_words(today, if words.trim().is_empty() { "today" } else { words })
+        .ok_or_else(|| format!("I could not read '{words}' as a day. Use today, tomorrow, friday, this week, next week, weekend or a date like 2026-12-05."))?;
+    let iso = crate::recall::iso_day;
+    let mut v = list(app, Some(&iso(d1)), Some(&iso(d2)), a["query"].as_str().filter(|q| !q.trim().is_empty()))?;
+    v["asked"] = json!({ "words": words, "first_day": iso(d1), "last_day": iso(d2) });
+    Ok(v)
+}
+
 /// `calendar` plugin tools.
 pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, String> {
     let given = a["id"].as_str().or(a["event_id"].as_str()).unwrap_or_default();
+    // One-step tools: `agenda`, `quick_add`, `move_event`, `cancel_event`. Days and times arrive as plain words.
+    let tool = match tool { "move_event" => "update_event", "cancel_event" => "delete_event", t => t };
+    let mut aa = a.clone();
+    if matches!(tool, "add_event" | "quick_add" | "update_event") {
+        let start_ok = a["start"].as_str().is_some_and(|s| local_secs(&s.trim().replace('T', " ")).is_some());
+        if !start_ok && let Some(s) = resolve_start(app, a)? {
+            aa["start"] = json!(s);
+        }
+        if tool == "quick_add" && aa["title"].as_str().is_none_or(|t| t.trim().is_empty()) {
+            aa["title"] = json!(a["event"].as_str().or(a["text"].as_str()).or(a["name"].as_str()).unwrap_or_default());
+        }
+        if let (Some(mins), Some(st)) = (a["minutes"].as_i64().or(a["duration"].as_i64()).filter(|m| *m > 0), aa["start"].as_str().filter(|s| s.len() > 10))
+            && aa.get("end").is_none_or(|e| e.is_null())
+            && let Some(l) = local_secs(st)
+        {
+            aa["end"] = json!(fmt_local(l + mins * 60, false));
+        }
+    }
+    let a = &aa;
     // Small models change "my dentist appointment" without looking up its id first. With no
     // known id, an event whose title matches `title`, `query` or `event` (one match only) is used.
     let resolved;
@@ -459,8 +625,21 @@ pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, St
             list(app, Some(&from), Some(&to), Some(q))
         }
         "get_event" => get(app, id).filter(|e| e.status == "active").map(|e| e.json()).ok_or_else(|| "no such event".into()),
-        "add_event" => add(app, a, outside),
-        "update_event" => update(app, id, a, outside),
+        "agenda" => agenda(app, a),
+        "add_event" | "quick_add" => add(app, a, outside),
+        "update_event" => {
+            // Moving an event keeps its length unless a new end is given.
+            let mut b = a.clone();
+            if b.get("end").is_none()
+                && let Some(old) = get(app, id)
+                && !old.all_day
+                && let (Some(oe), Some(os), Some(ns)) = (old.end.as_deref().and_then(local_secs), local_secs(&old.start), b["start"].as_str().filter(|s| s.len() > 10).and_then(local_secs))
+                && oe > os
+            {
+                b["end"] = json!(fmt_local(ns + (oe - os), false));
+            }
+            update(app, id, &b, outside)
+        }
         "delete_event" => delete(app, id),
         "skip_occurrence" => skip_day(app, id, a["date"].as_str().unwrap_or_default(), false),
         "unskip_occurrence" => skip_day(app, a["result"]["event_id"].as_str().unwrap_or(id), a["result"]["date"].as_str().or(a["date"].as_str()).unwrap_or_default(), true),
@@ -473,6 +652,33 @@ pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_words_become_days_and_times() {
+        // 2026-12-01 is a Tuesday
+        let today = local_secs("2026-12-01").unwrap().div_euclid(86_400);
+        let iso = |d: i64| crate::recall::iso_day(d);
+        assert_eq!(iso(day_from_words(today, "tomorrow 3pm").unwrap()), "2026-12-02");
+        assert_eq!(iso(day_from_words(today, "Friday").unwrap()), "2026-12-04");
+        assert_eq!(iso(day_from_words(today, "next tuesday").unwrap()), "2026-12-08");
+        assert_eq!(iso(day_from_words(today, "in 3 days").unwrap()), "2026-12-04");
+        assert_eq!(iso(day_from_words(today, "day after tomorrow").unwrap()), "2026-12-03");
+        assert_eq!(iso(day_from_words(today, "Dec 5 at 9am").unwrap()), "2026-12-05");
+        assert_eq!(iso(day_from_words(today, "5 january").unwrap()), "2027-01-05");
+        assert_eq!(iso(day_from_words(today, "2026-12-09 09:30").unwrap()), "2026-12-09");
+        assert_eq!(day_from_words(today, "banana"), None);
+        assert_eq!(time_from_words("tomorrow 3pm"), Some((15, 0)));
+        assert_eq!(time_from_words("friday 3:30 pm"), Some((15, 30)));
+        assert_eq!(time_from_words("friday 14:00"), Some((14, 0)));
+        assert_eq!(time_from_words("friday at 9"), Some((9, 0)));
+        assert_eq!(time_from_words("12am"), Some((0, 0)));
+        assert_eq!(time_from_words("noon"), Some((12, 0)));
+        assert_eq!(time_from_words("Dec 5"), None, "a bare day number is not a time");
+        assert_eq!(time_from_words("in 3 days"), None);
+        assert_eq!(range_from_words(today, "next week").map(|(a, b)| (iso(a), iso(b))), Some(("2026-12-07".into(), "2026-12-13".into())));
+        assert_eq!(range_from_words(today, "this weekend").map(|(a, b)| (iso(a), iso(b))), Some(("2026-12-05".into(), "2026-12-06".into())));
+        assert_eq!(range_from_words(today, "this week").map(|(a, b)| (iso(a), iso(b))), Some(("2026-12-01".into(), "2026-12-07".into())));
+    }
 
     #[test]
     fn when_words_say_the_day_and_time_plainly() {

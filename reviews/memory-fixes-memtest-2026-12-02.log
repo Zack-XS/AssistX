@@ -1,0 +1,54 @@
+0
+### 01-store-find-forget
+  PASS  5 a finds the tea fact: 1 entry: Mia likes oolong tea
+  PASS  6 b cannot see a's memory: 0 entries: 
+  PASS  7 forget the tea fact: POST /v1/memory/m_a580a771f077aa3cd2ab/forget -> 200
+  PASS  8 the tea fact is gone from search: 0 entries: 
+  PASS  9 memory: 1 entry: Dentist visit
+  PASS 10 erase the dentist entry: DELETE /v1/memory/m_e8554ae50c6a8a75ec38 -> 200
+  PASS 11 nothing left to find: 0 entries: 
+  PASS 12 drop_account: account t-a deleted
+  PASS 13 drop_account: account t-b deleted
+== PASS
+
+1 scenario(s), 0 failed. Server time was 2026-12-02T21:18:42Z.
+### 02-fake-time
+   Needs no model. A dated line says 'upcoming'; moving the clock past the date and running the timer flips it to 'done'.
+  PASS  1 clock: clock is 2026-03-01T09:00:00Z
+  PASS  2 account: account t-t ready
+  PASS  3 memory_add: saved entry m_1924bdb666f06d19b9a6
+  PASS  4 before the date: 1 entry: Sam birthday party
+  PASS  5 clock: clock is 2026-03-11T09:00:04Z
+  PASS  6 tick: timer ran 3x
+  PASS  7 after the date it reads done: 1 entry: Sam birthday party
+  PASS  8 clock: clock is 2026-12-02T21:18:46Z
+== PASS
+
+1 scenario(s), 0 failed. Server time was 2026-12-02T21:18:46Z.
+### mem-since-local-day
+
+== mem-since-local-day (6 steps)
+   Needs no model. Start the test server with AGENT_TIMEZONE=America/Los_Angeles. An entry saved at 18:00 local on Dec 1 (02:00 UTC Dec 2) belongs to Dec 1 for `until`, and not to Dec 2 for `since`.
+  PASS  1 clock: clock is 2026-12-02T02:00:00Z
+  PASS  2 account: account t-t ready
+  PASS  3 memory_add: saved entry m_2a64190cf18a0d6c3de1
+  PASS  4 found by until Dec 1: 1 entry: Evening note
+  PASS  5 not found by since Dec 2: 0 entries: 
+  PASS  6 clock: clock is 2026-12-02T21:18:49Z
+== PASS
+
+1 scenario(s), 0 failed. Server time was 2026-12-02T21:18:49Z.
+### mem-search-filter-before-limit
+  PASS 67 memory_add: saved entry m_6fa8e0c00ae4526a4085
+  PASS 68 memory_add: saved entry m_482b560298e467187b8d
+  PASS 69 memory_add: saved entry m_4a7d3348b915f3788f9a
+  PASS 70 memory_add: saved entry m_48a24331498bd66186a1
+  PASS 71 memory_add: saved entry m_86be0a44e331665d0e1d
+  PASS 72 memory_add: saved entry m_5fb1004e76307889744e
+  PASS 73 unfiltered: a page of fillers: 50 entries: Filler 0 | Filler 1 | Filler 2 | Filler 3 | Filler 4
+  PASS 74 filtered: Mia is found though 70 others rank higher: 1 entry: Mia profile
+  PASS 75 drop_account: account t-t deleted
+== PASS
+
+1 scenario(s), 0 failed. Server time was 2026-12-02T21:18:53Z.
+0

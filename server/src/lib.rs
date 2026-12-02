@@ -3,6 +3,7 @@
 
 pub mod ambient;
 pub mod audit;
+pub mod backup;
 pub mod autoreport;
 pub mod eval;
 pub mod api;

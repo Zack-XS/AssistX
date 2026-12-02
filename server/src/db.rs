@@ -57,7 +57,7 @@ impl Db {
     /// Open the database file, encrypted with SQLCipher (docs/06). The key comes from
     /// `AGENT_DB_KEY` (any passphrase) or else from `db.key` next to the file (32 random bytes,
     /// mode 0600, made on first run). A plain database from an older version is encrypted in
-    /// place; the plain copy is kept as `core.db.plain-backup` for the owner to delete.
+    /// place; the plain copy is removed once the encrypted one reads back.
     pub fn open(path: &Path) -> rusqlite::Result<Db> {
         let key = db_key(path).map_err(rusqlite::Error::InvalidParameterName)?;
         // A plain SQLite file starts with this header; an encrypted one looks like noise.
@@ -172,13 +172,13 @@ pub fn migrate(c: &Connection, steps: &[Migration]) -> rusqlite::Result<()> {
 }
 
 /// The key as SQLCipher wants it: a passphrase from the environment, or raw hex from `db.key`.
-fn db_key(path: &Path) -> Result<String, String> {
+pub(crate) fn db_key(path: &Path) -> Result<String, String> {
     key_from("AGENT_DB_KEY", &key_file(path, "db.key"))
 }
 
 /// Where a key file lives: systemd's credentials folder (`LoadCredential=`), else `AGENT_KEY_DIR`, else beside the
 /// database. A key kept apart from `data/` means a copy of `data/` alone cannot be opened (security review #10).
-fn key_file(path: &Path, name: &str) -> std::path::PathBuf {
+pub(crate) fn key_file(path: &Path, name: &str) -> std::path::PathBuf {
     // The credentials folder is read-only and holds only what the unit lists: use it only when the key is there.
     if let Ok(d) = std::env::var("CREDENTIALS_DIRECTORY")
         && Path::new(d.trim()).join(name).is_file()
@@ -239,7 +239,7 @@ fn key_from(var: &str, file: &Path) -> Result<String, String> {
     Ok(format!("\"x'{hex}'\""))
 }
 
-fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;
@@ -253,12 +253,12 @@ fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
-fn set_key(c: &Connection, key: &str) -> rusqlite::Result<()> {
+pub(crate) fn set_key(c: &Connection, key: &str) -> rusqlite::Result<()> {
     c.execute_batch(&format!("PRAGMA key = {key};"))
 }
 
 /// Can this file be read with this key (`None` = as a plain database)?
-fn opens_with(path: &Path, key: Option<&str>) -> bool {
+pub(crate) fn opens_with(path: &Path, key: Option<&str>) -> bool {
     let Ok(c) = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else { return false };
     if let Some(k) = key
         && set_key(&c, k).is_err()
@@ -268,7 +268,7 @@ fn opens_with(path: &Path, key: Option<&str>) -> bool {
     c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).is_ok()
 }
 
-/// Copy a plain database into an encrypted one, then swap them. The plain file is kept.
+/// Copy a plain database into an encrypted one, check it, swap them, then remove the plain file.
 fn encrypt_in_place(path: &Path, key: &str) -> Result<(), String> {
     let tmp = path.with_extension("db.encrypting");
     let _ = std::fs::remove_file(&tmp);
@@ -295,7 +295,11 @@ fn encrypt_in_place(path: &Path, key: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(path.with_extension(side));
     }
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
-    eprintln!("note: the database is now encrypted. The old plain copy is {}; delete it once all is well.", backup.display());
+    // The encrypted copy was read back with the key above, so the plain copy is no longer the only one.
+    match std::fs::remove_file(&backup) {
+        Ok(()) => eprintln!("security: the database is now encrypted; the plain copy was checked and removed"),
+        Err(e) => eprintln!("security: the database is now encrypted, but the plain copy {} could not be removed: {e}", backup.display()),
+    }
     Ok(())
 }
 
@@ -371,7 +375,7 @@ mod tests {
         drop(db);
         assert!(!opens_with(&p, None), "the file can no longer be read without the key");
         assert!(std::fs::read(&p).unwrap().windows(4).all(|w| w != b"kept"), "no plain text in the file");
-        assert!(p.with_extension("db.plain-backup").exists());
+        assert!(!p.with_extension("db.plain-backup").exists(), "plain copy removed after the check");
         let key = std::fs::read_to_string(dir.join("db.key")).unwrap();
         assert_eq!(key.len(), 64);
         // Opens again with the same key; a wrong key is refused, not silently replaced.

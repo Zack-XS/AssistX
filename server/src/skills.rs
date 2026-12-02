@@ -341,7 +341,7 @@ pub fn clean_quarantine(app: &App) {
 
 // ---------------- routes ----------------
 
-fn err(code: StatusCode, m: impl Into<String>) -> Response {
+pub(crate) fn err(code: StatusCode, m: impl Into<String>) -> Response {
     let c = match code {
         StatusCode::FORBIDDEN => "forbidden_scope",
         StatusCode::NOT_FOUND => "not_found",
@@ -351,9 +351,10 @@ fn err(code: StatusCode, m: impl Into<String>) -> Response {
 }
 
 /// Owner token only, and a well-formed id when the route has one.
-fn gate(c: &Caller, id: Option<&str>) -> Result<(), Response> {
-    if c.scope != Scope::Owner {
-        return Err(err(StatusCode::FORBIDDEN, "This needs an owner token."));
+fn gate(app: &App, c: &Caller, id: Option<&str>) -> Result<(), Response> {
+    if c.scope != Scope::Owner || app.hub_account.load(std::sync::atomic::Ordering::Relaxed) {
+        // An account on a multi-account server is not the admin: it asks (src/skill_requests.rs).
+        return Err(err(StatusCode::FORBIDDEN, "This needs the admin. Ask for the skill from the market instead."));
     }
     if id.is_some_and(|i| !valid_id(i)) {
         return Err(err(StatusCode::NOT_FOUND, "No such skill."));
@@ -361,7 +362,7 @@ fn gate(c: &Caller, id: Option<&str>) -> Result<(), Response> {
     Ok(())
 }
 
-fn done(r: Result<Value, String>) -> Response {
+pub(crate) fn done(r: Result<Value, String>) -> Response {
     match r {
         Ok(v) => Json(v).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
@@ -369,7 +370,7 @@ fn done(r: Result<Value, String>) -> Response {
 }
 
 async fn r_list(State(app): St, Extension(c): Extension<Caller>) -> Response {
-    if let Err(r) = gate(&c, None) { return r }
+    if let Err(r) = gate(&app, &c, None) { return r }
     let all = query(&app, &format!("SELECT {COLS} FROM skills WHERE status NOT IN ('rejected','removed') ORDER BY created DESC"));
     Json(json!({ "skills": all.iter().map(summary).collect::<Vec<_>>() })).into_response()
 }
@@ -384,7 +385,7 @@ async fn quarantine(app: Arc<App>, files: Vec<(String, Vec<u8>)>, url: String) -
 
 /// `{files: [{path, content}]}` (a folder) or `{skill_md: "..."}` (one file). Text only.
 async fn r_import(State(app): St, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> Response {
-    if let Err(r) = gate(&c, None) { return r }
+    if let Err(r) = gate(&app, &c, None) { return r }
     let mut files: Vec<(String, Vec<u8>)> = vec![];
     if let Some(t) = b["skill_md"].as_str() {
         files.push(("SKILL.md".into(), t.as_bytes().to_vec()));
@@ -401,7 +402,7 @@ async fn r_import(State(app): St, Extension(c): Extension<Caller>, Json(b): Json
 
 /// `{url, sha256?}`: fetch one `SKILL.md` over HTTPS into quarantine.
 async fn r_import_url(State(app): St, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> Response {
-    if let Err(r) = gate(&c, None) { return r }
+    if let Err(r) = gate(&app, &c, None) { return r }
     let Some(url) = b["url"].as_str().map(String::from) else { return err(StatusCode::BAD_REQUEST, "url is required") };
     match skill_fetch::fetch(&app, &url, b["sha256"].as_str()).await {
         Ok(bytes) => quarantine(app, vec![("SKILL.md".into(), bytes)], url).await,
@@ -410,7 +411,7 @@ async fn r_import_url(State(app): St, Extension(c): Extension<Caller>, Json(b): 
 }
 
 async fn r_get(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<String>) -> Response {
-    if let Err(r) = gate(&c, Some(&id)) { return r }
+    if let Err(r) = gate(&app, &c, Some(&id)) { return r }
     match preview(&app, &id) {
         Some(v) => Json(v).into_response(),
         None => err(StatusCode::NOT_FOUND, "No such skill."),
@@ -418,27 +419,27 @@ async fn r_get(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<S
 }
 
 async fn r_approve(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<String>, Json(b): Json<Value>) -> Response {
-    if let Err(r) = gate(&c, Some(&id)) { return r }
+    if let Err(r) = gate(&app, &c, Some(&id)) { return r }
     done(approve(&app, &id, b["sha256"].as_str().unwrap_or_default(), &c.token_id))
 }
 
 async fn r_reject(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<String>) -> Response {
-    if let Err(r) = gate(&c, Some(&id)) { return r }
+    if let Err(r) = gate(&app, &c, Some(&id)) { return r }
     done(reject(&app, &id))
 }
 
 async fn r_disable(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<String>) -> Response {
-    if let Err(r) = gate(&c, Some(&id)) { return r }
+    if let Err(r) = gate(&app, &c, Some(&id)) { return r }
     done(disable(&app, &id))
 }
 
 async fn r_enable(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<String>) -> Response {
-    if let Err(r) = gate(&c, Some(&id)) { return r }
+    if let Err(r) = gate(&app, &c, Some(&id)) { return r }
     done(enable(&app, &id))
 }
 
 async fn r_remove(State(app): St, Extension(c): Extension<Caller>, Path(id): Path<String>) -> Response {
-    if let Err(r) = gate(&c, Some(&id)) { return r }
+    if let Err(r) = gate(&app, &c, Some(&id)) { return r }
     done(remove(&app, &id))
 }
 
@@ -453,6 +454,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/v1/skills/{id}/reject", post(r_reject))
         .route("/v1/skills/{id}/disable", post(r_disable))
         .route("/v1/skills/{id}/enable", post(r_enable))
+        .merge(crate::skill_requests::routes())
 }
 
 #[cfg(test)]

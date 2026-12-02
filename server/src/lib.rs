@@ -51,6 +51,7 @@ pub mod scheduler;
 pub mod signals;
 pub mod skill_fetch;
 pub mod skill_pack;
+pub mod skill_requests;
 pub mod skills;
 pub mod sounds;
 pub mod spotify;
@@ -179,6 +180,10 @@ pub struct App {
     pub down: Mutex<Option<std::collections::BTreeSet<String>>>,
     /// Set when the account is locked or removed: its background loop ends.
     pub shutdown: AtomicBool,
+    /// True for an account on a multi-account server: its token is not the server's admin (src/skill_requests.rs).
+    pub hub_account: AtomicBool,
+    /// Tests only: url -> bytes served instead of the network for a skill request. Empty in production.
+    pub skill_fake: Mutex<std::collections::HashMap<String, Vec<u8>>>,
 }
 
 pub const MAX_LOADED_ITEMS: usize = 8;
@@ -217,6 +222,8 @@ impl App {
             clock: Default::default(),
             down: Mutex::new(None),
             shutdown: AtomicBool::new(false),
+            hub_account: AtomicBool::new(false),
+            skill_fake: Default::default(),
         });
         memory::normalize_topics(&app.db);
         // Plain files left by older versions (security review #3, #4): move them into the database, then delete them.

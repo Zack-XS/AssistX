@@ -566,3 +566,32 @@ async fn test_routes_are_shut_unless_test_mode_is_on() {
     let (_, h) = t.call("GET", "/v1/server/accounts", Some(&t.server), None).await;
     assert!(!h.to_string().contains("t-alice"), "no test account is made while test mode is off");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skill_request_from_an_account_is_decided_in_the_admin_dashboard() {
+    let t = T::new("skillreq");
+    let (tok, _) = t.make("ann", "a long enough passphrase").await;
+    let acct = tok.split('.').next().unwrap().to_string();
+    let url = "https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/skills/packing-list/SKILL.md";
+    let md = "---\nname: packing-list\ndescription: Packs bags.\n---\nMake a list.\n";
+    let sha = agent_core::skill_pack::bundle_hash(&[("SKILL.md".to_string(), md.as_bytes().to_vec())]);
+    t.hub.app_of(&acct).unwrap().skill_fake.lock().unwrap().insert(url.into(), md.as_bytes().to_vec());
+    // The account asks; it cannot install or approve, whatever its token scope.
+    let (c, v) = t.call("POST", "/v1/skills/requests", Some(&tok), Some(json!({ "url": url, "sha256": sha, "name": "packing-list" }))).await;
+    assert_eq!(c, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    assert_eq!(t.call("POST", "/v1/skills/import", Some(&tok), Some(json!({ "skill_md": md }))).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.call("POST", &format!("/v1/skills/requests/{id}/approve"), Some(&tok), Some(json!({}))).await.0, StatusCode::FORBIDDEN);
+    // The admin dashboard lists it and approves it; no admin session, no access.
+    let (c, v) = t.call("GET", "/v1/server/admin/skill-requests", Some(&t.server), None).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    assert_eq!((v["items"][0]["username"].as_str().unwrap(), v["items"][0]["account"].as_str().unwrap()), ("ann", acct.as_str()));
+    let (c, v) = t.srv("/v1/server/admin/skill-requests/approve", json!({ "account": acct, "id": id })).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    assert_eq!(v["status"], "approved");
+    let app = t.hub.app_of(&acct).unwrap();
+    assert!(agent_core::skills::loaded_text(&app, "packing-list").is_ok(), "installed in that account");
+    let (_, v) = t.call("GET", "/v1/skills/requests", Some(&tok), None).await;
+    assert_eq!(v["requests"][0]["status"], "approved");
+    assert!(t.call("GET", "/v1/server/admin/skill-requests", Some(&t.server), None).await.1["items"].as_array().unwrap().is_empty());
+}

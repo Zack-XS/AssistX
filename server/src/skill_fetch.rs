@@ -43,7 +43,7 @@ pub async fn fetch(app: &Arc<App>, url: &str, expect_sha256: Option<&str>) -> Re
     Ok(body)
 }
 
-fn check_pin(body: &[u8], expect_sha256: Option<&str>) -> Result<(), String> {
+pub(crate) fn check_pin(body: &[u8], expect_sha256: Option<&str>) -> Result<(), String> {
     if let Some(p) = expect_sha256 {
         let got = skill_pack::bundle_hash(&[("SKILL.md".to_string(), body.to_vec())]);
         if !got.eq_ignore_ascii_case(p) {

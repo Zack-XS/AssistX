@@ -106,6 +106,7 @@ impl Db {
         c.execute_batch(crate::calendar::SCHEMA)?;
         c.execute_batch(crate::lists::SCHEMA)?;
         c.execute_batch(crate::skills::SCHEMA)?;
+        c.execute_batch(crate::skill_requests::SCHEMA)?;
         let _ = c.execute("ALTER TABLE calendar_events ADD COLUMN skip TEXT NOT NULL DEFAULT '[]'", []); // older databases
         c.execute_batch(crate::location::SCHEMA)?;
         c.execute_batch(crate::health::SCHEMA)?;

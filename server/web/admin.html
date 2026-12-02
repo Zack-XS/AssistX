@@ -208,6 +208,7 @@ function h(tag, attrs, ...kids) {
 }
 // Small line icons, drawn from fixed path data only.
 const ICON = {
+  puzzle: "M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", users: "M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 20v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
   pulse: "M3 12h4l3-8 4 16 3-8h4", gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3", plus: "M12 5v14M5 12h14", x: "M18 6 6 18M6 6l12 12", chev: "m9 18 6-6-6-6", out: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
@@ -270,7 +271,7 @@ const upFor = s => s >= 86400 ? Math.floor(s / 86400) + " days" : s >= 3600 ? Ma
 const STATE = a => ({ invited: ["wait", a.invite_expired ? "Invite expired" : "Invited"], pending: ["wait", "Finishing sign-up"], disabled: ["off", "Switched off"],
   active: [a.unlocked ? "on" : "", a.unlocked ? "Active" : "Locked"] }[a.status] || ["", a.status]);
 const pill = a => { const [c, t] = STATE(a); return h("span", { class: "pill " + c }, h("i"), t); };
-const WORDS = { invite: "was invited", invite_code: "got a new invite code", signup: "finished sign-up", recover: "used their recovery key", lock: "was locked", disable: "was switched off", enable: "was switched on",
+const WORDS = { skill_approve: "got a skill installed", skill_reject: "had a skill request turned down", invite: "was invited", invite_code: "got a new invite code", signup: "finished sign-up", recover: "used their recovery key", lock: "was locked", disable: "was switched off", enable: "was switched on",
   delete: "was removed", revoke_device: "had a phone forgotten", revoke_devices: "had all phones forgotten", admin_login: "signed in as admin", admin_setup: "created the admin login", admin_password: "changed the admin password" };
 const ACT_ICON = { invite: "mail", invite_code: "key", signup: "check", recover: "key", lock: "lock", disable: "power", enable: "power", delete: "trash", revoke_device: "phone", revoke_devices: "phone", admin_login: "lock", admin_setup: "gear", admin_password: "key" };
 const GROUPS = { all: () => true, active: a => a.status === "active", waiting: a => a.status === "invited" || a.status === "pending", off: a => a.status === "disabled" };
@@ -338,13 +339,13 @@ function start(d) { session = d.session; adminName = d.username || adminName; vi
 async function load(quiet) {
   if (!quiet && !cache) renderView();
   try {
-    const [a, o, l] = await Promise.all([api("GET", "/v1/server/accounts"), api("GET", "/v1/server/overview"), api("GET", "/v1/server/log?limit=200")]);
+    const [a, o, l, sk] = await Promise.all([api("GET", "/v1/server/accounts"), api("GET", "/v1/server/overview"), api("GET", "/v1/server/log?limit=200"), api("GET", "/v1/server/admin/skill-requests")]);
     if (!a.ok) { toast(why(a), true); return; }
-    cache = { accounts: a.data.items || [], ov: o.ok ? o.data : null, log: (l.ok && l.data.items) || [] };
+    cache = { accounts: a.data.items || [], ov: o.ok ? o.data : null, log: (l.ok && l.data.items) || [], skills: (sk.ok && sk.data.items) || [] };
     renderNav(); renderView(); if (openId) drawer(openId, true);
   } catch (e) { /* session ended: already back at sign-in */ }
 }
-const NAV = [["overview", "Overview", "grid"], ["accounts", "Accounts", "users"], ["activity", "Activity", "pulse"], ["settings", "Settings", "gear"]];
+const NAV = [["overview", "Overview", "grid"], ["accounts", "Accounts", "users"], ["skills", "Skills", "puzzle"], ["activity", "Activity", "pulse"], ["settings", "Settings", "gear"]];
 function navBtn([k, t, ic], count) {
   return h("button", { class: "nav", type: "button", "aria-current": view === k ? "page" : null, onclick: () => { if (view !== k) { view = k; renderNav(); renderView(); } } },
     icon(ic), h("span", { text: t }), count != null ? h("span", { class: "count num", text: String(count) }) : null);
@@ -362,7 +363,7 @@ function shell() {
 }
 function renderNav() {
   const n = cache ? cache.accounts.length : null;
-  $("sidenav").replaceChildren(...NAV.map(x => navBtn(x, x[0] === "accounts" ? n : null)));
+  $("sidenav").replaceChildren(...NAV.map(x => navBtn(x, x[0] === "accounts" ? n : x[0] === "skills" && cache && cache.skills.length ? cache.skills.length : null)));
   $("tabs").replaceChildren(...NAV.map(x => navBtn(x)));
 }
 function topBar(title, ...right) { return h("div", { class: "top" }, h("h1", { text: title }), ...right); }
@@ -370,7 +371,7 @@ const inviteBtn = () => h("button", { class: "btn primary", type: "button", oncl
 function renderView() {
   const m = $("main"); if (!m) return;
   const v = h("div", { class: "view" });
-  ({ overview: vOverview, accounts: vAccounts, activity: vActivity, settings: vSettings }[view])(v);
+  ({ overview: vOverview, accounts: vAccounts, skills: vSkills, activity: vActivity, settings: vSettings }[view])(v);
   m.replaceChildren(v);
 }
 function skeleton(n) { return h("div", { class: "card", style: "padding:18px" }, Array.from({ length: n }, (_, i) => h("div", { class: "sk", style: "height:18px;margin:" + (i ? "14px" : "0") + " 0 0;width:" + (90 - i * 9) + "%" }))); }
@@ -429,6 +430,29 @@ function vAccounts(v) {
   card.append(h("div", { class: "toolbar" }, h("div", { class: "search" }, icon("search", 15), s), seg),
     h("table", {}, h("thead", {}, h("tr", {}, h("th", { text: "User" }), h("th", { text: "Status" }), h("th", { class: "hide-m", text: "Phones" }), h("th", { class: "hide-m", text: "Storage" }), h("th", { class: "hide-m", text: "Last sign-in" }), h("th"))), body));
   draw();
+}
+// Skills that people asked for. Approve downloads it to that person's account after checking its hash; Reject needs a reason.
+function vSkills(v) {
+  v.append(topBar("Skills"));
+  const card = h("div", { class: "card" }); v.append(card);
+  if (!cache) { card.append(skeleton(4)); return; }
+  const b = h("div", { class: "card-b", style: "padding-top:14px" }); card.append(b);
+  if (!cache.skills.length) { b.append(h("div", { class: "empty", text: "No skill requests are waiting." })); return; }
+  for (const r of cache.skills) {
+    const body = { account: r.account, id: r.id };
+    const reason = input("text", "Reason, if you say no");
+    const done = (res, ok) => { if (res.ok) { toast(ok(res.data)); load(true); } else toast(why(res), true); };
+    b.append(h("div", { class: "act", style: "flex-wrap:wrap;gap:10px" },
+      h("div", { class: "txt", style: "min-width:60%" }, h("b", { text: r.name || "A skill" }), " ", h("span", { class: "mute", text: "asked for by " + (r.username || "an account") }),
+        h("div", { class: "mute", text: r.url }), h("div", { class: "mute mono", text: "sha256 " + r.sha256 }), r.note ? h("div", { text: r.note }) : null,
+        h("time", { title: full(new Date(r.created * 1000).toISOString()), text: when(new Date(r.created * 1000).toISOString()) })),
+      reason,
+      h("button", { class: "btn primary", type: "button", text: "Approve", onclick: ev => run(ev.currentTarget, async () => done(await api("POST", "/v1/server/admin/skill-requests/approve", body), d => d.status === "approved" ? "Installed for " + (r.username || "the account") + "." : "Could not install: " + (d.reason || d.status))) }),
+      h("button", { class: "btn", type: "button", text: "Reject", onclick: ev => run(ev.currentTarget, async () => {
+        if (!reason.value.trim()) { toast("Write a reason first.", true); return; }
+        done(await api("POST", "/v1/server/admin/skill-requests/reject", Object.assign({ reason: reason.value }, body)), () => "Rejected.");
+      }) })));
+  }
 }
 function vActivity(v) {
   v.append(topBar("Activity"));

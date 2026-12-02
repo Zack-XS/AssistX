@@ -690,6 +690,35 @@ impl Hub {
         Ok(())
     }
 
+    /// Skill requests waiting for the admin, from every unlocked account (a locked account's wait until it signs in).
+    pub fn skill_requests(&self) -> Vec<Value> {
+        let open: Vec<(String, Arc<App>)> = self.apps.read().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let names: std::collections::HashMap<String, String> = self.list().iter().filter_map(|a| Some((a["id"].as_str()?.to_string(), a["username"].as_str()?.to_string()))).collect();
+        let mut out = vec![];
+        for (id, app) in open {
+            for mut r in crate::skill_requests::pending(&app) {
+                r["account"] = json!(id);
+                r["username"] = json!(names.get(&id).cloned().unwrap_or_default());
+                out.push(r);
+            }
+        }
+        out.sort_by_key(|r| r["created"].as_i64().unwrap_or(0));
+        out
+    }
+
+    /// The admin decides one request on one account. Approve fetches and installs into that account.
+    pub fn skill_decide(&self, account: &str, id: &str, approve: bool, reason: &str) -> Result<Value, String> {
+        let app = self.app_of(account).ok_or("That account is locked. It must sign in before its request can be decided.")?;
+        let by = self.admin_name();
+        let r = if approve {
+            tokio::runtime::Handle::current().block_on(crate::skill_requests::approve(&app, id, &by))?
+        } else {
+            crate::skill_requests::reject(&app, id, reason, &by)?
+        };
+        self.log_admin(if approve { "skill_approve" } else { "skill_reject" }, account, r["name"].as_str().unwrap_or(""));
+        Ok(r)
+    }
+
     pub fn app_of(&self, id: &str) -> Option<Arc<App>> {
         self.apps.read().unwrap().get(id).cloned()
     }
@@ -715,6 +744,7 @@ pub fn build_account(base: &Config, id: &str, key: &[u8; 32], model: Arc<dyn mod
     let routed = cfg.model.kind == "openai";
     let app = App::new(cfg, db, model);
     app.routed.store(routed, std::sync::atomic::Ordering::Relaxed);
+    app.hub_account.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::scheduler::ensure_system_jobs(&app);
     crate::scheduler::ensure_reports(&app);
     crate::mind::ensure(&app);

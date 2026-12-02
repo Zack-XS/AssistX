@@ -1,3 +1,9 @@
+---
+title: Backup and restore
+description: Back up and restore the database and its key.
+order: 4
+---
+
 # Backup and restore
 
 Losing `data/db.key` loses the database. Keep a backup file somewhere safe.

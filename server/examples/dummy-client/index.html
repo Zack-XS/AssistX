@@ -711,6 +711,32 @@ html[data-resolved=dark] .qa{border:1px solid var(--line)}
 #tour .tlog b{display:block;margin-bottom:2px}
 #tour .tlog div div{color:var(--mute);line-height:1.45;white-space:pre-wrap}
 @media (prefers-reduced-motion:no-preference){#tour .tspot{transition:all .3s var(--ease)}#tour .tcard{animation:rise .35s var(--ease) both}}
+/* Polish pass (Home, Chat, Plan): tokens only; wraps long text, bigger tap areas, clearer focus. */
+.top{padding:20px 24px 10px;gap:12px}.top h1{min-width:0;overflow-wrap:anywhere}
+.scroll{padding:0 20px 24px}
+.card,.item .grow,.ltext,.arow .grow,.quickacts>*{min-width:0;overflow-wrap:anywhere}
+.card h3{font-size:17px;line-height:1.35}
+.cardhead h3{letter-spacing:-.01em}
+.link{min-height:44px;padding:4px 2px}
+@media (max-width:359px){.greet,.top h1{font-size:30px}.big{font-size:38px}.quickacts{gap:10px}.qa{padding:14px;min-height:108px}.card{padding:18px}.scroll{padding:0 16px 24px}}
+.qa:active,.start:active{background:var(--field)}
+#planSeg{margin:0 20px 16px}
+#planSeg button,.seg button{min-height:44px}
+.card.alarm{padding:18px 22px}
+#tabs{margin:0 16px 14px;padding:6px 8px}
+#tabs button{min-height:48px;justify-content:center;border-radius:24px}
+#tabs button[aria-current=page]{background:var(--field)}
+#chatScroll{padding:0 22px}
+.start{min-height:52px;font-size:16px}
+.me,.bot{line-height:1.5}
+.acts button{min-height:44px;min-width:44px}
+.meta{margin:4px 8px 0}
+#f{padding:6px 6px 6px 10px}
+#f:focus-within{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.round{width:44px;height:44px}
+#msg{padding:11px 4px;font-size:16px}
+#net{margin:0 20px 10px}
+.seg button[aria-pressed=true]{box-shadow:0 0 0 1px var(--line)}
 </style></head>
 <body>
 <div id="app">

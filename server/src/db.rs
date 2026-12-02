@@ -140,21 +140,31 @@ pub const MIGRATIONS: &[Migration] = &[
 /// The schema version this build expects.
 pub const CURRENT_VERSION: i64 = MIGRATIONS.len() as i64;
 
+/// Add a column unless the table has it already. A real failure (no such table, bad type) is
+/// logged and returned, never swallowed. Safe to run on every start.
+pub fn add_column(c: &Connection, table: &str, column: &str, def: &str) -> rusqlite::Result<()> {
+    let has = c
+        .prepare(&format!("PRAGMA table_info({table})"))?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .any(|name| name.map(|x| x == column).unwrap_or(false));
+    if has {
+        return Ok(());
+    }
+    c.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {def}"), []).map(|_| ()).map_err(|e| {
+        eprintln!("schema: could not add {table}.{column}: {e}");
+        e
+    })
+}
+
 /// Run the steps after the stored version, one at a time, saving the version after each.
 /// A failed step is logged and returned; the version stays at the last good step.
 pub fn migrate(c: &Connection, steps: &[Migration]) -> rusqlite::Result<()> {
     let from: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     for (i, m) in steps.iter().enumerate().skip(from.max(0) as usize) {
         let n = i as i64 + 1;
-        let has: bool = c
-            .prepare(&format!("PRAGMA table_info({})", m.table))?
-            .query_map([], |r| r.get::<_, String>(1))?
-            .any(|name| name.map(|x| x == m.column).unwrap_or(false));
-        if !has {
-            if let Err(e) = c.execute(&format!("ALTER TABLE {} ADD COLUMN {} {}", m.table, m.column, m.def), []) {
-                eprintln!("migration {n} failed ({}.{}): {e}", m.table, m.column);
-                return Err(e);
-            }
+        if let Err(e) = add_column(c, m.table, m.column, m.def) {
+            eprintln!("migration {n} failed");
+            return Err(e);
         }
         c.execute_batch(&format!("PRAGMA user_version = {n}"))?;
     }
@@ -313,6 +323,24 @@ mod tests {
         c.prepare("SELECT skip FROM calendar_events").unwrap();
         c.prepare("SELECT ver FROM memory_vectors").unwrap();
         migrate(&c, MIGRATIONS).unwrap(); // running again changes nothing
+    }
+
+    #[test]
+    fn add_column_is_idempotent_and_reports_a_missing_table() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE t (x TEXT);").unwrap();
+        add_column(&c, "t", "a", "TEXT").unwrap();
+        add_column(&c, "t", "a", "TEXT").unwrap();
+        assert!(add_column(&c, "nope", "a", "TEXT").is_err(), "a missing table is an error, not ignored");
+    }
+
+    #[test]
+    fn a_failed_column_in_hub_is_reported() {
+        // admin_log is a view here, so the column cannot be added; the upgrade must say so.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE VIEW admin_log AS SELECT 1 AS id;").unwrap();
+        let e = crate::hub::open_schema(&c).unwrap_err();
+        assert!(e.contains("admin_log.name"), "{e}");
     }
 
     #[test]

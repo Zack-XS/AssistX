@@ -54,7 +54,8 @@ pub struct Caller {
 pub fn upgrade_tokens(c: &rusqlite::Connection) {
     // `expires` (unix seconds, NULL = never) and `ttl` (seconds a sign-in token stays good after its last use).
     for col in ["last_seen TEXT", "user_agent TEXT NOT NULL DEFAULT ''", "uses INTEGER NOT NULL DEFAULT 0", "expires INTEGER", "ttl INTEGER"] {
-        let _ = c.execute(&format!("ALTER TABLE tokens ADD COLUMN {col}"), []);
+        let (name, def) = col.split_once(' ').unwrap_or((col, ""));
+        let _ = crate::db::add_column(c, "tokens", name, def);
     }
 }
 

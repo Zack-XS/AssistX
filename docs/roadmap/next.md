@@ -34,7 +34,7 @@ In order. The roadmap page draws these as the road ahead.
 - **HTTPS through the proxy** is checked by host only (CONNECT), so build-mode "GET only" holds for plain HTTP, not inside TLS.
 - **The DB is encrypted** with SQLCipher (`src/db.rs`). Key: `AGENT_DB_KEY` (a passphrase) or else `data/db.key` (made on first run, 0600).
 
-  A plain DB from an older version is encrypted at start and the plain copy kept as `data/core.db.plain-backup` (delete it by hand).
+  A plain DB from an older version is encrypted at start; the plain copy is removed once the encrypted one reads back. Back up with `agent-core backup <file>` (see docs/getting-started/backup-restore.md).
 
   The key file sits next to the DB, so this guards copies, backups and exports of the DB file, not a full copy of `data/`; set `AGENT_DB_KEY` from elsewhere for that. Secrets live inside the encrypted DB; the OS keychain (`keyring`) is still not used.
 - **OAuth** only for Spotify (`src/oauth.rs`, PKCE); **no install by URL** (designed, not built), **no signing**, **no MCP-wrapped plugins**.

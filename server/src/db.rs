@@ -107,7 +107,6 @@ impl Db {
         c.execute_batch(crate::lists::SCHEMA)?;
         c.execute_batch(crate::skills::SCHEMA)?;
         c.execute_batch(crate::skill_requests::SCHEMA)?;
-        let _ = c.execute("ALTER TABLE calendar_events ADD COLUMN skip TEXT NOT NULL DEFAULT '[]'", []); // older databases
         c.execute_batch(crate::location::SCHEMA)?;
         c.execute_batch(crate::health::SCHEMA)?;
         c.execute_batch(crate::phone::SCHEMA)?;
@@ -117,12 +116,49 @@ impl Db {
         c.execute_batch(crate::travel::SCHEMA)?;
         c.execute_batch(crate::detect::SCHEMA)?;
         c.execute_batch(crate::embed::SCHEMA)?;
-        let _ = c.execute("ALTER TABLE memory_vectors ADD COLUMN ver INTEGER NOT NULL DEFAULT 0", []); // older databases
         c.execute_batch(crate::recipes::SCHEMA)?;
         c.execute_batch(crate::summary::SCHEMA)?;
+        migrate(&c, MIGRATIONS)?;
         crate::auth::upgrade_tokens(&c);
         Ok(Db(Mutex::new(c)))
     }
+}
+
+/// One upgrade step: add `column` to `table` (skipped when the table already has it).
+pub struct Migration {
+    pub table: &'static str,
+    pub column: &'static str,
+    pub def: &'static str,
+}
+
+/// Steps in order. Step N brings `PRAGMA user_version` to N. Only ever append.
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { table: "calendar_events", column: "skip", def: "TEXT NOT NULL DEFAULT '[]'" },
+    Migration { table: "memory_vectors", column: "ver", def: "INTEGER NOT NULL DEFAULT 0" },
+];
+
+/// The schema version this build expects.
+pub const CURRENT_VERSION: i64 = MIGRATIONS.len() as i64;
+
+/// Run the steps after the stored version, one at a time, saving the version after each.
+/// A failed step is logged and returned; the version stays at the last good step.
+pub fn migrate(c: &Connection, steps: &[Migration]) -> rusqlite::Result<()> {
+    let from: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, m) in steps.iter().enumerate().skip(from.max(0) as usize) {
+        let n = i as i64 + 1;
+        let has: bool = c
+            .prepare(&format!("PRAGMA table_info({})", m.table))?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .any(|name| name.map(|x| x == m.column).unwrap_or(false));
+        if !has {
+            if let Err(e) = c.execute(&format!("ALTER TABLE {} ADD COLUMN {} {}", m.table, m.column, m.def), []) {
+                eprintln!("migration {n} failed ({}.{}): {e}", m.table, m.column);
+                return Err(e);
+            }
+        }
+        c.execute_batch(&format!("PRAGMA user_version = {n}"))?;
+    }
+    Ok(())
 }
 
 /// The key as SQLCipher wants it: a passphrase from the environment, or raw hex from `db.key`.
@@ -256,6 +292,40 @@ fn encrypt_in_place(path: &Path, key: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn version(c: &Connection) -> i64 {
+        c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_fresh_db_reaches_the_current_version() {
+        let db = Db::open_memory().unwrap();
+        assert_eq!(version(&db.lock()), CURRENT_VERSION);
+    }
+
+    #[test]
+    fn a_db_at_the_old_version_upgrades() {
+        let db = Db::open_memory().unwrap();
+        let c = db.lock();
+        c.execute_batch("ALTER TABLE calendar_events DROP COLUMN skip; ALTER TABLE memory_vectors DROP COLUMN ver; PRAGMA user_version = 0;").unwrap();
+        migrate(&c, MIGRATIONS).unwrap();
+        assert_eq!(version(&c), CURRENT_VERSION);
+        c.prepare("SELECT skip FROM calendar_events").unwrap();
+        c.prepare("SELECT ver FROM memory_vectors").unwrap();
+        migrate(&c, MIGRATIONS).unwrap(); // running again changes nothing
+    }
+
+    #[test]
+    fn a_failing_migration_is_reported_not_swallowed() {
+        let c = Connection::open_in_memory().unwrap();
+        let steps = [
+            Migration { table: "t", column: "a", def: "TEXT" },
+            Migration { table: "t", column: "b", def: "NOT A TYPE ((" },
+        ];
+        c.execute_batch("CREATE TABLE t (x TEXT);").unwrap();
+        assert!(migrate(&c, &steps).is_err());
+        assert_eq!(version(&c), 1, "stops at the last good step");
+    }
 
     #[test]
     fn the_file_is_encrypted_and_an_old_plain_one_is_converted() {

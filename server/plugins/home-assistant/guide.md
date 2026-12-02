@@ -38,7 +38,7 @@ If a tool says Home Assistant is not connected, tell the user to open Settings, 
 |---|---|
 | several devices match | Read the names to the user and ask which. Or call again with one exact name. |
 | nothing matches | `entities` `{search: "light"}` (one short word), then call again with a real name. |
-| unavailable / offline | Nothing was changed. Tell the user the device looks offline. Do not retry. `status` `{name}` shows it. |
+| unavailable (offline) | Nothing was changed. Tell the user the device looks offline. Do not retry. `status` `{name}` shows it. A state of `unknown` is not offline: scenes and scripts show it until first used, so go ahead. |
 | not connected | Tell the user: Settings, Integrations, home-assistant. Do not retry. |
 | refused (restart, stop, shell) | Say it is not allowed. Do not try another way. |
 | `value` missing or out of range | Ask for the number (brightness 0-100, heating in degrees). |

@@ -176,8 +176,9 @@ async fn control(app: &Arc<App>, args: &Value) -> Result<Value, String> {
         ("set", "input_number" | "number") => ("set_value", json!({ "value": value })),
         _ => return Err(format!("Cannot {action} {friendly} ({id}).")),
     };
+    // "unknown" is normal for scenes, scripts and buttons until first used, so only "unavailable" blocks.
     let before = call_raw(app, "state", &json!({ "entity_id": id })).await?;
-    if matches!(before["state"].as_str(), Some("unavailable" | "unknown")) {
+    if matches!(before["state"].as_str(), Some("unavailable")) {
         return Err(format!("{friendly} ({id}) is unavailable right now, so nothing was changed. Tell the user it looks offline; do not retry."));
     }
     call_raw(app, "call", &json!({ "domain": domain, "service": service, "entity_id": id, "data": data })).await?;

@@ -22,6 +22,8 @@ const DEVICES: &[(&str, &str, &str)] = &[
     ("light.den_b", "Den Light", "off"),
     ("light.porch", "Porch Light", "unavailable"),
     ("lock.front_door", "Front Door", "locked"),
+    ("scene.movie_time", "Movie Time", "unknown"),
+    ("scene.dead_scene", "Dead Scene", "unavailable"),
 ];
 
 /// A fake Home Assistant on 127.0.0.1. Logs every request line; `POST` lines are device actions.
@@ -185,4 +187,17 @@ fn without_secrets_nothing_is_sent_anywhere() {
     let e = rt.block_on(home_assistant::call(&app, "control", &json!({ "name": "kitchen light", "action": "off" }))).unwrap_err();
     assert!(e.contains("not connected"), "{e}");
     assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn unknown_scene_runs_but_unavailable_scene_is_refused() {
+    let (base, seen) = fake_ha();
+    let (app, rt) = start(Some(&base));
+    let call = |t: &str, a: Value| rt.block_on(home_assistant::call(&app, t, &a));
+    let e = call("control", json!({ "name": "dead scene", "action": "activate" })).unwrap_err();
+    assert!(e.contains("unavailable") && e.contains("nothing was changed"), "{e}");
+    assert!(posts(&seen).is_empty());
+    let r = call("control", json!({ "name": "movie time", "action": "activate" })).unwrap();
+    assert_eq!(r["entity_id"], "scene.movie_time");
+    assert_eq!(posts(&seen), ["POST /api/services/scene/turn_on"]);
 }

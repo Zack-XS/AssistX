@@ -14,6 +14,8 @@ fn main() {
         Some("token") => std::process::exit(token_cli(&args[2..])),
         Some("eval") => std::process::exit(agent_core::eval::cli(&args[2..])),
         Some("memtest") => std::process::exit(agent_core::memtest::cli(&args[2..])),
+        Some("backup") if args.len() == 3 => std::process::exit(backup_cli(true, &args[2])),
+        Some("restore") if args.len() == 3 => std::process::exit(backup_cli(false, &args[2])),
         Some("admin-password") => {
             // Two lines on stdin: the admin username, then the password. Not in a command line or the shell history.
             let mut user = String::new();
@@ -37,7 +39,7 @@ fn main() {
             }
         }
         Some(other) => {
-            eprintln!("unknown command '{other}'. Use: agent-core | agent-core token create <client|owner|trigger|device> [label] | agent-core eval [--cloud]");
+            eprintln!("unknown command '{other}'. Use: agent-core | agent-core backup <file> | agent-core restore <file> | agent-core token create <client|owner|trigger|device> [label] | agent-core eval [--cloud]");
             std::process::exit(2);
         }
         None => serve(),
@@ -184,5 +186,16 @@ async fn serve() {
     };
     if let Err(e) = axum::serve(listener, router).with_graceful_shutdown(shutdown).await {
         eprintln!("server error: {e}");
+    }
+}
+
+/// `backup <file>` / `restore <file>` on the data folder (`AGENT_DATA_DIR`). Stop the server before a restore.
+fn backup_cli(save: bool, file: &str) -> i32 {
+    let dir = std::path::PathBuf::from(std::env::var("AGENT_DATA_DIR").unwrap_or_else(|_| "data".into()));
+    let file = std::path::Path::new(file);
+    let r = if save { agent_core::backup::backup(&dir, file) } else { agent_core::backup::restore(&dir, file) };
+    match r {
+        Ok(names) => { println!("{} {}: {}", if save { "saved to" } else { "restored from" }, file.display(), names.join(", ")); 0 }
+        Err(e) => { eprintln!("{} failed: {e}", if save { "backup" } else { "restore" }); 1 }
     }
 }

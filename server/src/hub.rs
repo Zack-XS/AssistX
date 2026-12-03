@@ -99,13 +99,13 @@ CREATE TABLE IF NOT EXISTS admin_log (
 );
 "#;
 
-/// Columns added after the first release. `ALTER TABLE` fails when the column is there already; that is fine.
-const COLUMNS: [&str; 3] = ["ALTER TABLE accounts ADD COLUMN invite_hash TEXT", "ALTER TABLE accounts ADD COLUMN invite_expires INTEGER", "ALTER TABLE admin_log ADD COLUMN name TEXT"];
+/// Columns added after the first release: (table, column, definition).
+const COLUMNS: [(&str, &str, &str); 3] = [("accounts", "invite_hash", "TEXT"), ("accounts", "invite_expires", "INTEGER"), ("admin_log", "name", "TEXT")];
 
 pub(crate) fn open_schema(c: &Connection) -> Result<(), String> {
     c.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
-    for sql in COLUMNS {
-        let _ = c.execute(sql, []);
+    for (table, column, def) in COLUMNS {
+        crate::db::add_column(c, table, column, def).map_err(|e| format!("{table}.{column}: {e}"))?;
     }
     Ok(())
 }
@@ -690,6 +690,35 @@ impl Hub {
         Ok(())
     }
 
+    /// Skill requests waiting for the admin, from every unlocked account (a locked account's wait until it signs in).
+    pub fn skill_requests(&self) -> Vec<Value> {
+        let open: Vec<(String, Arc<App>)> = self.apps.read().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let names: std::collections::HashMap<String, String> = self.list().iter().filter_map(|a| Some((a["id"].as_str()?.to_string(), a["username"].as_str()?.to_string()))).collect();
+        let mut out = vec![];
+        for (id, app) in open {
+            for mut r in crate::skill_requests::pending(&app) {
+                r["account"] = json!(id);
+                r["username"] = json!(names.get(&id).cloned().unwrap_or_default());
+                out.push(r);
+            }
+        }
+        out.sort_by_key(|r| r["created"].as_i64().unwrap_or(0));
+        out
+    }
+
+    /// The admin decides one request on one account. Approve fetches and installs into that account.
+    pub fn skill_decide(&self, account: &str, id: &str, approve: bool, reason: &str) -> Result<Value, String> {
+        let app = self.app_of(account).ok_or("That account is locked. It must sign in before its request can be decided.")?;
+        let by = self.admin_name();
+        let r = if approve {
+            tokio::runtime::Handle::current().block_on(crate::skill_requests::approve(&app, id, &by))?
+        } else {
+            crate::skill_requests::reject(&app, id, reason, &by)?
+        };
+        self.log_admin(if approve { "skill_approve" } else { "skill_reject" }, account, r["name"].as_str().unwrap_or(""));
+        Ok(r)
+    }
+
     pub fn app_of(&self, id: &str) -> Option<Arc<App>> {
         self.apps.read().unwrap().get(id).cloned()
     }
@@ -712,9 +741,10 @@ pub fn build_account(base: &Config, id: &str, key: &[u8; 32], model: Arc<dyn mod
     cfg.term_cwd = dir.join("work");
     cfg.plugins_dir = dir.join("plugins");
     let db = crate::db::Db::open_keyed(&dir.join("core.db"), &vault::to_hex(key)).map_err(|e| format!("account database: {e}"))?;
-    let routed = cfg.model.kind == "openai";
+    let routed = matches!(cfg.model.kind.as_str(), "openai" | "kiro");
     let app = App::new(cfg, db, model);
     app.routed.store(routed, std::sync::atomic::Ordering::Relaxed);
+    app.hub_account.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::scheduler::ensure_system_jobs(&app);
     crate::scheduler::ensure_reports(&app);
     crate::mind::ensure(&app);

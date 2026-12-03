@@ -1,0 +1,50 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/main.rs (target/debug/build/docs-site/a7f4fdeda8ca2d11/out/docs_site-a7f4fdeda8ca2d11)
+
+running 43 tests
+test check::tests::loopback_not_flagged ... ok
+test check::tests::openai_key_flagged ... ok
+test check::tests::private_ips_flagged ... ok
+test check::tests::versions_not_flagged ... ok
+test check::golden::page_not_listed_in_readme_fails ... ok
+test frontmatter::tests::handles_quoted_values ... ok
+test check::golden::missing_front_matter_fails ... ok
+test check::golden::loopback_is_not_a_secret ... ok
+test check::golden::leaked_key_fails ... ok
+test check::golden::broken_link_fails ... ok
+test frontmatter::tests::no_front_matter_returns_none ... ok
+test check::golden::private_ip_fails ... ok
+test check::golden::title_mismatch_fails ... ok
+test check::golden::clean_tree_passes ... ok
+test github::tests::bad_or_missing_file_is_empty ... ok
+test frontmatter::tests::parses_three_keys ... ok
+test frontmatter::tests::split_separates_front_matter_and_body ... ok
+test home::tests::empty_data_shows_empty_states_and_nav ... ok
+test check::tests::short_sk_not_flagged ... ok
+test github::tests::parses_and_sorts_and_drops_unsafe_links ... ok
+test home::tests::filled_data_shows_leaderboard_logs_and_apk ... ok
+test market::tests::market_files_never_name_the_product ... ok
+test market::tests::page_and_script_make_no_requests_and_keep_no_state ... ok
+test roadmap::tests::no_visual_for_unknown_stem ... ok
+test market::tests::http_url_fails ... ok
+test roadmap::tests::board_winds_and_combines_all_three ... ok
+test market::tests::duplicate_label_fails ... ok
+test roadmap::tests::parses_done_step_table ... ok
+test market::tests::shipped_catalog_is_valid_with_three_samples ... ok
+test roadmap::tests::parses_next_headings ... ok
+test roadmap::tests::plain_short_strips_markdown_and_cuts ... ok
+test roadmap::tests::separator_row_detected ... ok
+test roadmap::tests::parses_readme_links ... ok
+test market::tests::page_has_the_required_statements_and_no_outside_requests ... ok
+test roadmap::tests::wind_path_alternates_with_curves ... ok
+test roadmap::tests::parses_open_decisions ... ok
+test serve::tests::decodes_percent ... ok
+test market::tests::unknown_format_is_refused ... ok
+test market::tests::inline_json_cannot_close_the_script_block ... ok
+test market::tests::note_must_say_not_verified_and_samples_must_be_marked ... ok
+test roadmap::tests::first_segment_cuts_at_paren_or_comma ... ok
+test market::tests::missing_or_short_hash_fails ... ok
+test market::tests::bad_label_and_name_mismatch_fail ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

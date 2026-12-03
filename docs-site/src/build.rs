@@ -10,6 +10,7 @@ use crate::assets;
 use crate::check;
 use crate::frontmatter;
 use crate::markdown;
+use crate::market;
 use crate::model::{PageRef, Section};
 use crate::roadmap;
 use crate::showcase;
@@ -241,6 +242,7 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
     screens.sort();
     let home = crate::home::page(&gh, &screens, &icons);
     fs::write(out_dir.join("index.html"), home).map_err(|e| e.to_string())?;
+    market::write(out_dir, repo_root, &sun_svg, &moon_svg)?;
 
     Ok(())
 }

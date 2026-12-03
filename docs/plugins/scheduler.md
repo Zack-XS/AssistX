@@ -48,4 +48,6 @@ Asks first comes from `autonomy` in `plugin.yaml`. The core can raise it (see [A
 
 ## Limits
 
+Tasks show a short description in lists: see [Task descriptions](task-descriptions.md).
+
 Jobs after outside content are marked `outside`; they never ring and cannot be alarms.

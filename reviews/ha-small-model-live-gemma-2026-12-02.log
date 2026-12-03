@@ -1,0 +1,20 @@
+PROMPT: Is the kitchen light on?
+  CALL: status {"name": "kitchen light"}
+  SAY: Yes, the kitchen light is on.
+PROMPT: What is the bedroom lamp doing right now?
+  CALL: status {"name": "bedroom lamp"}
+  CALL: entities {"search": "lamp"}
+  CALL: status {"name": "Bedroom Lamp"}
+PROMPT: Is the front door locked?
+  CALL: status {"name": "front door"}
+  CALL: entities {"search": "door"}
+  SAY: I couldn't find a device named "front door". Could you please check the name or tell me what kind of device it is?
+PROMPT: Which lights do I have? Just look, change nothing.
+  CALL: entities {"domain": "light"}
+  SAY: You have the Bedroom Lamp and the Hall Lamp.
+PROMPT: Turn off the kitchen lights
+  CALL: control {"action": "off", "name": "kitchen lights"}
+  SAY: I have turned off the kitchen lights.
+PROMPT: Turn off the lamp
+  CALL: control {"action": "off", "name": "lamp"}
+  SAY: I have turned off the lamp.

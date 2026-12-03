@@ -132,7 +132,7 @@ pub fn tool_defs() -> Vec<Value> {
                   "confidence": { "type": "number" }, "sources": { "type": "array", "items": { "type": "string" } } }),
           &["name", "sources"]),
         f("dream_create", "Create an entry that is not one person, place or thing (use dream_remember for those).", entry, &["title", "summary", "topic_path", "sources"]),
-        f("dream_update", "Update an entry (merge new facts).", upd, &["id"]),
+        f("dream_update", "Update an entry (merge new facts).", upd, &["id", "sources"]),
         f("dream_mark", "Set status: current, outdated (give superseded_by) or disputed.",
           json!({ "id": { "type": "string" }, "status": { "type": "string" }, "superseded_by": { "type": "string" } }), &["id", "status"]),
         f("dream_ask", "Queue a gentle question for the user.", json!({ "question": { "type": "string" }, "entry_ids": { "type": "array", "items": { "type": "string" } } }), &["question"]),
@@ -274,10 +274,13 @@ pub fn tool(app: &Arc<App>, run_id: &str, dry: bool, thread: &str, turn: &str, n
             let cur = memory::get(&app.db, id).ok_or("no such entry")?;
             let new_sources = expand_sources(app, &strs(&a["sources"]));
             let new_trust = memory::trust_of_sources(&app.db, &new_sources);
-            // A lower-trust fact may not rewrite a higher-trust entry's content.
+            if new_sources.is_empty() {
+                return Err("every entry needs at least one valid source".into());
+            }
+            // A lower-trust fact may not change a higher-trust entry (any field, not only the text).
             if let Some(t) = new_trust
                 && t < Trust::parse(&cur.source_trust)
-                && (a.get("summary").is_some() || a.get("detail").is_some() || a.get("title").is_some())
+                && a.as_object().is_some_and(|m| m.keys().any(|k| k != "id" && k != "sources"))
             {
                 return Err("a lower-trust source cannot change a higher-trust entry; create a separate entry about the source, or mark disputed and ask".into());
             }

@@ -1,0 +1,3 @@
+Kiro tool/reply fix, 2026-12-03
+Server (mock, cargo test -j1): kiro_model 10 passed + real_kiro smoke (ignored) 1 passed; golden 154 passed; intelligence_source 7 passed.
+Repro: real kiro-cli titled the old prompt "Jailbreak Attempt", wrote narration before tool_calls, kept ~6.3k tokens of built-in tools; args were intact.

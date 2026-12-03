@@ -57,7 +57,7 @@ impl Db {
     /// Open the database file, encrypted with SQLCipher (docs/06). The key comes from
     /// `AGENT_DB_KEY` (any passphrase) or else from `db.key` next to the file (32 random bytes,
     /// mode 0600, made on first run). A plain database from an older version is encrypted in
-    /// place; the plain copy is kept as `core.db.plain-backup` for the owner to delete.
+    /// place; the plain copy is removed once the encrypted one reads back.
     pub fn open(path: &Path) -> rusqlite::Result<Db> {
         let key = db_key(path).map_err(rusqlite::Error::InvalidParameterName)?;
         // A plain SQLite file starts with this header; an encrypted one looks like noise.
@@ -105,7 +105,9 @@ impl Db {
         c.execute_batch(crate::ambient::SCHEMA)?;
         c.execute_batch(crate::calendar::SCHEMA)?;
         c.execute_batch(crate::lists::SCHEMA)?;
-        let _ = c.execute("ALTER TABLE calendar_events ADD COLUMN skip TEXT NOT NULL DEFAULT '[]'", []); // older databases
+        c.execute_batch(crate::skills::SCHEMA)?;
+        c.execute_batch(crate::skill_requests::SCHEMA)?;
+        crate::skill_requests::settle_stuck(&c);
         c.execute_batch(crate::location::SCHEMA)?;
         c.execute_batch(crate::health::SCHEMA)?;
         c.execute_batch(crate::phone::SCHEMA)?;
@@ -115,22 +117,69 @@ impl Db {
         c.execute_batch(crate::travel::SCHEMA)?;
         c.execute_batch(crate::detect::SCHEMA)?;
         c.execute_batch(crate::embed::SCHEMA)?;
-        let _ = c.execute("ALTER TABLE memory_vectors ADD COLUMN ver INTEGER NOT NULL DEFAULT 0", []); // older databases
         c.execute_batch(crate::recipes::SCHEMA)?;
         c.execute_batch(crate::summary::SCHEMA)?;
+        migrate(&c, MIGRATIONS)?;
         crate::auth::upgrade_tokens(&c);
         Ok(Db(Mutex::new(c)))
     }
 }
 
+/// One upgrade step: add `column` to `table` (skipped when the table already has it).
+pub struct Migration {
+    pub table: &'static str,
+    pub column: &'static str,
+    pub def: &'static str,
+}
+
+/// Steps in order. Step N brings `PRAGMA user_version` to N. Only ever append.
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { table: "calendar_events", column: "skip", def: "TEXT NOT NULL DEFAULT '[]'" },
+    Migration { table: "memory_vectors", column: "ver", def: "INTEGER NOT NULL DEFAULT 0" },
+];
+
+/// The schema version this build expects.
+pub const CURRENT_VERSION: i64 = MIGRATIONS.len() as i64;
+
+/// Add a column unless the table has it already. A real failure (no such table, bad type) is
+/// logged and returned, never swallowed. Safe to run on every start.
+pub fn add_column(c: &Connection, table: &str, column: &str, def: &str) -> rusqlite::Result<()> {
+    let has = c
+        .prepare(&format!("PRAGMA table_info({table})"))?
+        .query_map([], |r| r.get::<_, String>(1))?
+        .any(|name| name.map(|x| x == column).unwrap_or(false));
+    if has {
+        return Ok(());
+    }
+    c.execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {def}"), []).map(|_| ()).map_err(|e| {
+        eprintln!("schema: could not add {table}.{column}: {e}");
+        e
+    })
+}
+
+/// Run the steps after the stored version, one at a time, saving the version after each.
+/// A failed step is logged and returned; the version stays at the last good step.
+pub fn migrate(c: &Connection, steps: &[Migration]) -> rusqlite::Result<()> {
+    let from: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, m) in steps.iter().enumerate().skip(from.max(0) as usize) {
+        let n = i as i64 + 1;
+        if let Err(e) = add_column(c, m.table, m.column, m.def) {
+            eprintln!("migration {n} failed");
+            return Err(e);
+        }
+        c.execute_batch(&format!("PRAGMA user_version = {n}"))?;
+    }
+    Ok(())
+}
+
 /// The key as SQLCipher wants it: a passphrase from the environment, or raw hex from `db.key`.
-fn db_key(path: &Path) -> Result<String, String> {
+pub(crate) fn db_key(path: &Path) -> Result<String, String> {
     key_from("AGENT_DB_KEY", &key_file(path, "db.key"))
 }
 
 /// Where a key file lives: systemd's credentials folder (`LoadCredential=`), else `AGENT_KEY_DIR`, else beside the
 /// database. A key kept apart from `data/` means a copy of `data/` alone cannot be opened (security review #10).
-fn key_file(path: &Path, name: &str) -> std::path::PathBuf {
+pub(crate) fn key_file(path: &Path, name: &str) -> std::path::PathBuf {
     // The credentials folder is read-only and holds only what the unit lists: use it only when the key is there.
     if let Ok(d) = std::env::var("CREDENTIALS_DIRECTORY")
         && Path::new(d.trim()).join(name).is_file()
@@ -191,7 +240,7 @@ fn key_from(var: &str, file: &Path) -> Result<String, String> {
     Ok(format!("\"x'{hex}'\""))
 }
 
-fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;
@@ -205,12 +254,12 @@ fn write_private(file: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
-fn set_key(c: &Connection, key: &str) -> rusqlite::Result<()> {
+pub(crate) fn set_key(c: &Connection, key: &str) -> rusqlite::Result<()> {
     c.execute_batch(&format!("PRAGMA key = {key};"))
 }
 
 /// Can this file be read with this key (`None` = as a plain database)?
-fn opens_with(path: &Path, key: Option<&str>) -> bool {
+pub(crate) fn opens_with(path: &Path, key: Option<&str>) -> bool {
     let Ok(c) = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else { return false };
     if let Some(k) = key
         && set_key(&c, k).is_err()
@@ -220,7 +269,7 @@ fn opens_with(path: &Path, key: Option<&str>) -> bool {
     c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)).is_ok()
 }
 
-/// Copy a plain database into an encrypted one, then swap them. The plain file is kept.
+/// Copy a plain database into an encrypted one, check it, swap them, then remove the plain file.
 fn encrypt_in_place(path: &Path, key: &str) -> Result<(), String> {
     let tmp = path.with_extension("db.encrypting");
     let _ = std::fs::remove_file(&tmp);
@@ -247,13 +296,69 @@ fn encrypt_in_place(path: &Path, key: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(path.with_extension(side));
     }
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
-    eprintln!("note: the database is now encrypted. The old plain copy is {}; delete it once all is well.", backup.display());
+    // The encrypted copy was read back with the key above, so the plain copy is no longer the only one.
+    match std::fs::remove_file(&backup) {
+        Ok(()) => eprintln!("security: the database is now encrypted; the plain copy was checked and removed"),
+        Err(e) => eprintln!("security: the database is now encrypted, but the plain copy {} could not be removed: {e}", backup.display()),
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn version(c: &Connection) -> i64 {
+        c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_fresh_db_reaches_the_current_version() {
+        let db = Db::open_memory().unwrap();
+        assert_eq!(version(&db.lock()), CURRENT_VERSION);
+    }
+
+    #[test]
+    fn a_db_at_the_old_version_upgrades() {
+        let db = Db::open_memory().unwrap();
+        let c = db.lock();
+        c.execute_batch("ALTER TABLE calendar_events DROP COLUMN skip; ALTER TABLE memory_vectors DROP COLUMN ver; PRAGMA user_version = 0;").unwrap();
+        migrate(&c, MIGRATIONS).unwrap();
+        assert_eq!(version(&c), CURRENT_VERSION);
+        c.prepare("SELECT skip FROM calendar_events").unwrap();
+        c.prepare("SELECT ver FROM memory_vectors").unwrap();
+        migrate(&c, MIGRATIONS).unwrap(); // running again changes nothing
+    }
+
+    #[test]
+    fn add_column_is_idempotent_and_reports_a_missing_table() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE t (x TEXT);").unwrap();
+        add_column(&c, "t", "a", "TEXT").unwrap();
+        add_column(&c, "t", "a", "TEXT").unwrap();
+        assert!(add_column(&c, "nope", "a", "TEXT").is_err(), "a missing table is an error, not ignored");
+    }
+
+    #[test]
+    fn a_failed_column_in_hub_is_reported() {
+        // admin_log is a view here, so the column cannot be added; the upgrade must say so.
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE VIEW admin_log AS SELECT 1 AS id;").unwrap();
+        let e = crate::hub::open_schema(&c).unwrap_err();
+        assert!(e.contains("admin_log.name"), "{e}");
+    }
+
+    #[test]
+    fn a_failing_migration_is_reported_not_swallowed() {
+        let c = Connection::open_in_memory().unwrap();
+        let steps = [
+            Migration { table: "t", column: "a", def: "TEXT" },
+            Migration { table: "t", column: "b", def: "NOT A TYPE ((" },
+        ];
+        c.execute_batch("CREATE TABLE t (x TEXT);").unwrap();
+        assert!(migrate(&c, &steps).is_err());
+        assert_eq!(version(&c), 1, "stops at the last good step");
+    }
 
     #[test]
     fn the_file_is_encrypted_and_an_old_plain_one_is_converted() {
@@ -271,7 +376,7 @@ mod tests {
         drop(db);
         assert!(!opens_with(&p, None), "the file can no longer be read without the key");
         assert!(std::fs::read(&p).unwrap().windows(4).all(|w| w != b"kept"), "no plain text in the file");
-        assert!(p.with_extension("db.plain-backup").exists());
+        assert!(!p.with_extension("db.plain-backup").exists(), "plain copy removed after the check");
         let key = std::fs::read_to_string(dir.join("db.key")).unwrap();
         assert_eq!(key.len(), 64);
         // Opens again with the same key; a wrong key is refused, not silently replaced.

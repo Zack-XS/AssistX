@@ -51,7 +51,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:
 .greet{font-size:var(--fs-head);font-weight:600;letter-spacing:-.01em;margin:var(--space-1) var(--space-2) var(--space-5);line-height:var(--lh-snug)}
 .big{font-size:clamp(var(--fs-num),10vw,var(--fs-hero));font-weight:600;letter-spacing:-.03em;line-height:var(--lh-tight)}
 .sub{color:var(--mute);font-size:var(--fs-sm)}
-.overview{display:flex;align-items:center;justify-content:space-between}
+.overview{display:flex;align-items:center;justify-content:space-between;gap:12px}.overview>div:first-child{min-width:0}
 .ring{position:relative;width:96px;height:96px}
 .ring svg{width:96px;height:96px;transform:rotate(-90deg)}
 .ring .pct{position:absolute;inset:0;display:grid;place-items:center;font-weight:600;font-size:var(--fs-head)}
@@ -60,6 +60,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:
 .item .grow{flex:1;min-width:0}
 .item .t{font-weight:500}
 .empty{color:var(--mute);padding:var(--space-4) 0}
+.item.src{cursor:pointer;color:inherit;font:inherit}.item.src:disabled{opacity:.5;cursor:default}.item.src .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex:none}.item.src[aria-checked=true] .dot{border-color:var(--ink);background:radial-gradient(var(--ink) 0 5px,transparent 6px)}
 .pill{border-radius:var(--radius-pill);border:1px solid var(--line);background:var(--field);padding:var(--space-3) var(--space-4);font-size:var(--fs-sm)}
 .pill.solid{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
 .pill.bad{color:var(--bad)}
@@ -927,6 +928,14 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
 <script>
 const $ = id => document.getElementById(id);
 /* ---------- tiny helpers: DOM builders only, no innerHTML with data ---------- */
+// A short human line for a task: its name, else the first sentence of its prompt (never the whole prompt). Shown with textContent only.
+function taskTitle(j) {
+  if (j.name && j.name.trim()) return j.name.trim();
+  const first = String(j.description || j.text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, "");
+  if (!first) return "Automation";
+  return first.length > 90 ? first.slice(0, 89).replace(/\s+\S*$/, "") + "\u2026" : first;
+}
+function taskNote(j) { return j.name && j.name.trim() ? (j.description || "") : (j.description && j.description !== taskTitle(j) ? j.description : ""); }
 function h(tag, a = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(a)) {
@@ -1359,7 +1368,7 @@ async function renderHome() {
     ? h("button", { class: "item", type: "button", onclick: () => editEvent(u.e.event_id) }, h("span", { class: "chip" }, icon("calendar", 18)),
         h("span", { class: "grow" }, h("div", { class: "t", text: u.e.title }), h("div", { class: "sub", text: u.e.all_day ? dayName(u.e.start.slice(0, 10)) + " · all day" : when(u.at.toISOString()) + (u.e.location ? " · " + u.e.location : "") })), icon("chev", 18))
     : h("button", { class: "item", type: "button", onclick: () => u.j.kind === "alarm" ? editAlarm(u.j) : openSub("Automation", subAutomation) }, h("span", { class: "chip" }, icon(u.j.kind === "task" ? "bolt" : u.j.kind === "alarm" ? "clock" : "bell", 18)),
-        h("span", { class: "grow" }, h("div", { class: "t", text: u.j.kind === "task" ? (u.j.name || u.j.text) : u.j.text }), h("div", { class: "sub", text: (u.j.kind === "task" && u.j.description ? u.j.description + " · " : "") + when(u.j.next_run) })), icon("chev", 18));
+        h("span", { class: "grow" }, h("div", { class: "t", text: u.j.kind === "task" ? taskTitle(u.j) : u.j.text }), h("div", { class: "sub", text: (u.j.kind === "task" && taskNote(u.j) ? taskNote(u.j) + " · " : "") + when(u.j.next_run) })), icon("chev", 18));
   const ins = insightsOf(d);
   $("bell").replaceChildren(...[icon("bell", 24), ins.length ? h("span", { class: "badge" }) : null].filter(Boolean));
   $("bell").setAttribute("aria-label", ins.length ? "Notifications, " + ins.length + " need you" : "Notifications");
@@ -1412,7 +1421,7 @@ $("bell").onclick = () => openSub("Notifications", subInsights);
 /* ---------- SETTINGS ---------- */
 const goPlan = what => Object.assign(() => window.__open(what), { go: true });
 // Settings, in groups. Each group is one card; rows are split by thin lines.
-const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations"]],
+const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations", "Skill market"]],
   ["Phone", ["Location", "Health", "Computers", "Privacy"]], ["", ["Noticing", "Developer"]]];
 // Developer settings stay hidden until turned on (tap Version 7 times in General, like Android).
 const devOn = () => localStorage.getItem("devMode") === "1";
@@ -1424,6 +1433,7 @@ const SECTIONS = [
   ["bolt", "Status", "Is everything working?", subStatus],
   ["mic", "Voice", "Dictation and speech", subVoice],
   ["puzzle", "Integrations", "Plugins and what they may do", subIntegrations],
+  ["box", "Skill market", "Browse skills and ask the admin to add one", subMarket],
   ["shield", "Privacy", "Phone capture and your data", subPrivacy],
   ["brain", "Intelligence", "Model and memory processing", subIntelligence],
   ["folder", "Memory", "Folders, facts and how sure it is", subMemory],
@@ -1747,6 +1757,45 @@ async function emailBlock() {
     out,
   ].filter(Boolean);
 }
+// Email: pick Gmail or Proton Mail. Proton goes through Proton Mail Bridge, so it takes a Bridge user name and password, not a sign-in.
+async function emailBlock() {
+  const st = await api("GET", "/v1/email");
+  if (st.error) return [h("div", { class: "sub", style: "padding:10px 0", text: st.error.message })];
+  const px = st.proton || {};
+  const pick = async which => { const r = await api("PUT", "/v1/email/provider", { provider: which }); if (r.error) return alert(r.error.message); subRebuild(); };
+  const seg = h("div", { class: "row", style: "gap:12px;margin:16px 0", role: "group", "aria-label": "Email account" },
+    [["gmail", "Gmail"], ["proton", "Proton Mail"]].map(([k, name]) => h("button", { class: "pill" + (st.provider === k ? " solid" : ""), type: "button", "aria-pressed": String(st.provider === k), onclick: () => pick(k) }, name)));
+  if (st.provider !== "proton") return [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg, ...oauthBlock("gmail", await api("GET", "/v1/oauth/gmail"))];
+  const user = h("input", { type: "email", placeholder: "you@example.com", value: px.user || "", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge user name" });
+  const pass = h("input", { type: "password", placeholder: px.connected ? "Paste a new password to replace it" : "Bridge password", autocomplete: "off", "aria-label": "Bridge password" });
+  const host = h("input", { type: "text", value: px.host || "127.0.0.1", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge address" });
+  const imap = h("input", { type: "number", value: px.imap_port || 1143, min: 1, max: 65535, "aria-label": "IMAP port" });
+  const smtp = h("input", { type: "number", value: px.smtp_port || 1025, min: 1, max: 65535, "aria-label": "SMTP port" });
+  const out = h("div", { class: "sub", role: "status", style: "margin:12px 0 16px" });
+  const run = async fn => { out.textContent = "Testing\u2026"; const r = await fn(); if (r.error) { out.textContent = r.error.message; return false; } return r; };
+  const save = async () => {
+    const body = { user: user.value.trim(), host: host.value.trim(), imap_port: +imap.value, smtp_port: +smtp.value };
+    if (pass.value) body.password = pass.value;
+    const r = await run(() => api("PUT", "/v1/email/proton", body));
+    if (r) { await api("PUT", "/v1/email/provider", { provider: "proton" }); subRebuild(); }
+  };
+  const test = async () => { const r = await run(() => api("POST", "/v1/email/proton/check")); if (r) out.textContent = "\u2713 Works. " + (r.unread ?? 0) + " unread of " + (r.messages ?? 0) + " in the inbox."; };
+  return [
+    h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg,
+    h("div", { class: "kv" }, h("span", { text: "Proton Mail" }), h("b", { text: px.connected ? "\u2713 Connected" : "Not connected" })),
+    px.connected ? h("div", { class: "sub", style: "padding:10px 0", text: "Bridge certificate saved: " + String(px.fingerprint || "").slice(0, 16) + "\u2026. It must match every time you connect." }) :
+      h("div", { class: "sub", style: "padding:10px 0", text: "Proton has no direct link, so mail goes through Proton Mail Bridge (a free program from Proton for paid plans). Run it on this server or on a computer at home, then enter the user name and password the Bridge app shows. That password is not your Proton password. Sending mail always asks you first." }),
+    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge user name" }), user),
+    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge password" }), pass),
+    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge address" }), host),
+    h("div", { class: "row", style: "gap:12px" }, h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "IMAP port" }), imap), h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "SMTP port" }), smtp)),
+    h("div", { class: "row", style: "gap:12px" },
+      h("button", { class: "pill solid", type: "button", onclick: save }, px.connected ? "Save and test again" : "Connect Proton Mail"),
+      px.connected ? h("button", { class: "pill", type: "button", onclick: test }, "Test connection") : null,
+      px.connected ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!confirm("Disconnect Proton Mail? Gmail becomes the email account again.")) return; await api("DELETE", "/v1/email/proton"); subRebuild(); } }, "Disconnect") : null),
+    out,
+  ].filter(Boolean);
+}
 // The provider sent the browser back with a code. The app passes it in; a browser has it in the address.
 async function oauthCheck() {
   let link = null;
@@ -1882,12 +1931,58 @@ async function subIntelligence(b) {
       if (p && p.warning && !await askConfirm(p.label + "\n\n" + p.warning + "\n\nUse it anyway?", { ok: "Use it" })) { mode.value = mdl.mode; return; }
       save({ mode: mode.value });
     };
+    // Who answers: one top-level choice. Claude and Gemini are placeholders. Kiro CLI gets its own model pickers.
+    const srcs = mdl.sources || [];
+    if (srcs.length) {
+      const chosen = srcs.find(x => x.id === mdl.source);
+      const kiroBox = h("div", {});
+      b.append(h("div", { class: "card" },
+        h("div", { class: "t", text: "Intelligence source" }),
+        h("div", { class: "sub", text: "Pick what answers your chats, memory sorting and jobs." }),
+        h("div", { role: "radiogroup", "aria-label": "Intelligence source", style: "margin-top:8px" }, srcs.map(x => h("button", { class: "item src", type: "button", role: "radio", "aria-checked": String(mdl.source === x.id), disabled: !x.built,
+          onclick: () => { if (mdl.source !== x.id) save({ source: x.id }); } },
+          h("span", { class: "dot" }),
+          h("span", { class: "grow" }, h("div", { class: "t", text: x.label }), x.built && mdl.source === x.id ? h("div", { class: "sub", text: x.ready ? "Ready" : "Needs setup" }) : null)))),
+        mdl.source_is_server_default ? h("div", { class: "sub", style: "margin-top:8px", text: "This is the server default. No separate choice is saved." }) : null,
+        mdl.local_only && (mdl.source === "kiro" || mdl.source === "proton") ? h("div", { class: "sub", style: "margin-top:8px;color:var(--bad)", text: "\u26a0 Keep everything on my server is on, so " + (mdl.source === "kiro" ? "Kiro CLI" : "Proton Bridge") + " is not used. A local model answers instead." }) : null,
+        !mdl.source ? h("div", { class: "sub", style: "margin-top:8px", text: "No source picked. The advanced model settings below decide." }) : null,
+        chosen ? h("div", { class: "sub", style: "margin-top:8px" + (chosen.ready ? "" : ";color:var(--bad)"), text: (chosen.ready ? "" : "\u26a0 ") + chosen.note }) : null),
+        mdl.source === "kiro" ? kiroBox : null);
+      if (mdl.source === "kiro" && mdl.kiro) {
+        const kk = mdl.kiro, saveK = body => save({ kiro: body });
+        kiroBox.append(h("div", { class: "card" }, skel()));
+        api("GET", "/v1/models/kiro").then(r => {
+          const list = r && r.models || [];
+          // A list from kiro-cli when we have one; if the call failed, a plain box to type a model id.
+          const pick = (cur, dflt, change) => {
+            if (!list.length) {
+              const i = h("input", { type: "text", "aria-label": "Kiro model id", placeholder: dflt ? "Use default" : "auto", value: cur || "", autocapitalize: "off", spellcheck: "false" });
+              i.onchange = () => change(i.value.trim()); return i;
+            }
+            const ids = list.map(m => m.id), extra = cur && !ids.includes(cur) ? [cur] : [];
+            const sel = h("select", { "aria-label": "Kiro model" }, dflt ? h("option", { value: "", text: "Use default", selected: !cur }) : null,
+              [...extra.map(id => ({ id, label: id })), ...list].map(m => h("option", { value: m.id, text: m.label || m.id, selected: cur === m.id })));
+            sel.onchange = () => change(sel.value); return sel;
+          };
+          const activePlugs = (plug.items || []).filter(p => p.status === "active" && !["plugin-maker", "memory-tools"].includes(p.id)).map(p => p.id);
+          const jobs = [...(kk.tasks || []).map(t => [t.id, t.label, t.model]), ...activePlugs.map(id => ["plugin:" + id, "Plugin: " + id, (kk.plugin_models || {})[id]])];
+          kiroBox.replaceChildren(h("div", { class: "card" },
+            h("div", { class: "t", text: "Kiro models" }),
+            r && r.error ? h("div", { class: "sub", style: "color:var(--bad)", text: "\u26a0 " + r.error + " Type a model id instead (for example auto)." }) : null,
+            h("label", { class: "field", style: "margin-top:8px" }, h("span", { text: "Default model" }), pick(kk.default, false, v => saveK({ default: v || "auto" }))),
+            h("div", { class: "sub", text: "Used for every job without its own model. \u201cauto\u201d lets Kiro choose." }),
+            h("div", { class: "sect", text: "Model for each job" }),
+            jobs.map(([id, label, cur]) => h("label", { class: "field" }, h("span", { text: label }), pick(cur, true, v => saveK({ tasks: { [id]: v || null } }))))));
+        }).catch(() => kiroBox.replaceChildren(h("div", { class: "card" }, h("div", { class: "sub", text: "Could not load the Kiro models." }))));
+      }
+    }
     const modeInfo = (mdl.modes || []).find(m => m.id === mdl.mode), cur = profs.find(p => p.id === mdl.mode);
     const cloud = h("select", { "aria-label": "Cloud model" }, profs.filter(p => !p.local).map(p => h("option", { value: p.id, text: p.label + (p.ready ? "" : " (needs a key)"), selected: mdl.cloud === p.id })));
     cloud.onchange = () => save({ cloud: cloud.value });
     const up = h("select", { "aria-label": "Use the cloud" }, [["ask", "Ask me first"], ["auto", "Yes, without asking"], ["never", "Never"]].map(([v, t]) => h("option", { value: v, text: t, selected: mdl.cloud_upgrade === v })));
     up.onchange = () => save({ cloud_upgrade: up.value });
     b.append(h("div", { class: "card" },
+      mdl.source ? h("div", { class: "sub", style: "margin-bottom:12px", text: "Advanced. The source above answers your chats and jobs. These settings apply when no source is picked." }) : null,
       h("label", { class: "field" }, h("span", { text: "Model" }), mode),
       modeInfo ? h("div", { class: "sub", text: modeInfo.label.split(":").slice(1).join(":").trim() }) : null,
       cur && cur.warning ? h("div", { class: "sub", style: "color:var(--bad)", text: "⚠ " + cur.warning }) : null,
@@ -2093,6 +2188,91 @@ function mindDraw(box, info, ns, ls) {
 }
 function subMemory(b) { b.append(h("div", { id: "memBody" })); loadMem($("memBody")); }
 // Recipes: steps the assistant saved (after you said Save on its card). Delete any you do not want.
+/* ---------- Skill market: browse the catalog, ask the admin to install a skill ---------- */
+// The list lives on GitHub (production branch). The last good copy is kept on this phone and used when GitHub cannot be reached.
+const MARKET_RAW = "https://raw.githubusercontent.com/Zack-XS/AssistX/production/market/";
+async function marketCatalog() {
+  const ok = d => d && d.format === 1 && Array.isArray(d.skills) ? d.skills.filter(s => s && /^[a-z0-9-]{1,64}$/.test(s.id) && typeof s.description === "string" && typeof s.path === "string"
+    && /^skills\/[a-z0-9-]{1,64}\/SKILL\.md$/.test(s.path) && /^[0-9a-f]{64}$/.test(s.sha256) && Array.isArray(s.tags)) : null;
+  try {
+    const r = await fetch(MARKET_RAW + "catalog.json", { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer" });
+    const list = r.ok ? ok(await r.json()) : null;
+    if (!list) throw new Error("bad catalog");
+    try { localStorage.setItem("market.cache", JSON.stringify({ format: 1, skills: list })); } catch (e) { /* storage full */ }
+    return { list, old: false };
+  } catch (e) {
+    let list = null; try { list = ok(JSON.parse(localStorage.getItem("market.cache") || "null")); } catch (x) { list = null; }
+    return { list: list || [], old: true, none: !list };
+  }
+}
+const REQ_WORDS = { pending: "Waiting for the admin", working: "The admin is installing it", approved: "Installed", rejected: "The admin said no", failed: "Could not install" };
+async function subMarket(b) {
+  b.append(skel());
+  const [cat, rq] = await Promise.all([marketCatalog(), api("GET", "/v1/skills/requests").catch(() => ({}))]);
+  const reqs = rq.requests || [], admin = rq.admin === true;
+  const st = { q: "", open: null };
+  const reqFor = s => reqs.find(r => r.url === MARKET_RAW + s.path);
+  const body = h("div", {}); b.replaceChildren(body);
+  const send = async s => {
+    const d = await api("POST", "/v1/skills/requests", { url: MARKET_RAW + s.path, sha256: s.sha256, name: s.id });
+    if (d.error) { toast(d.error.message, true); return; }
+    toast("Asked the admin to install " + s.id + "."); subRebuild();
+  };
+  const installNow = async s => {
+    const p = await api("POST", "/v1/skills/import-url", { url: MARKET_RAW + s.path, sha256: s.sha256 });
+    if (p.error) { toast(p.error.message, true); return; }
+    const a = await api("POST", "/v1/skills/" + encodeURIComponent(p.id) + "/approve", { sha256: p.bundle_sha256 });
+    toast(a.error ? a.error.message : s.id + " is installed.", !!a.error); subRebuild();
+  };
+  const statusLine = r => r ? h("div", { class: "sub", text: (REQ_WORDS[r.status] || r.status) + (r.reason ? ": " + r.reason : "") }) : null;
+  const detail = s => {
+    const r = reqFor(s), want = r && (r.status === "pending" || r.status === "working"), rq2 = s.requests || {};
+    const line = (label, v) => v && v.length ? h("div", { class: "kv" }, h("span", { text: label }), h("span", { text: v.join(", ") })) : null;
+    return h("div", {},
+      h("div", { class: "sect", text: s.id }),
+      h("div", { class: "card" },
+        h("p", { class: "sub", style: "margin:0 0 14px", text: s.description }),
+        h("div", { class: "kv" }, h("span", { text: "Version" }), h("span", { text: String(s.version || "") })),
+        h("div", { class: "kv" }, h("span", { text: "Author" }), h("span", { text: String(s.author || "") + " (not verified)" })),
+        s.license ? h("div", { class: "kv" }, h("span", { text: "License" }), h("span", { text: String(s.license) })) : null,
+        line("Tags", s.tags), line("Asks for tools", rq2.tools), line("Asks for sites", rq2.hosts), line("Asks for folders", rq2.paths),
+        h("div", { class: "kv" }, h("span", { text: "Scripts" }), h("span", { text: s.has_scripts ? "Has scripts (stored, never run)" : "None" })),
+        h("div", { class: "kv" }, h("span", { text: "Hash" }), h("span", { style: "word-break:break-all;font-size:12px", text: s.sha256 })),
+        h("p", { class: "sub", style: "margin:14px 0", text: "A skill is text the assistant reads. It cannot give itself tools or permissions." }),
+        statusLine(r),
+        h("div", { class: "row", style: "margin-top:12px" },
+          h("button", { class: "pill", type: "button", onclick: () => { st.open = null; draw(); } }, "Back"),
+          admin ? h("button", { class: "pill solid", type: "button", onclick: () => installNow(s) }, "Install now")
+            : h("button", { class: "pill solid", type: "button", disabled: !!want || (r && r.status === "approved"), onclick: () => send(s) }, want ? "Requested" : r && r.status === "approved" ? "Installed" : "Request download"))));
+  };
+  const pendingCard = () => {
+    const wait = reqs.filter(r => r.status === "pending");
+    if (!admin || !wait.length) return null;
+    return h("div", {}, h("div", { class: "sect", text: "Waiting for you" }), h("div", { class: "card" }, wait.map(r => {
+      const why = h("input", { type: "text", placeholder: "Reason, if you say no", "aria-label": "Reason", autocomplete: "off", style: "width:100%;margin:10px 0;background:var(--field);border:1px solid var(--line);border-radius:12px;padding:12px 14px" });
+      return h("div", { class: "item", style: "flex-wrap:wrap" },
+        h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: r.name || "A skill" }), h("div", { class: "sub", style: "word-break:break-all", text: r.url }), h("div", { class: "sub", style: "word-break:break-all", text: "sha256 " + r.sha256 }), r.note ? h("div", { class: "sub", text: r.note }) : null, why),
+        h("button", { class: "pill solid", type: "button", onclick: async () => { const d = await api("POST", "/v1/skills/requests/" + encodeURIComponent(r.id) + "/approve", {}); toast(d.error ? d.error.message : d.status === "approved" ? "Installed." : "Could not install: " + (d.reason || d.status), !!d.error || d.status !== "approved"); subRebuild(); } }, "Approve"),
+        h("button", { class: "pill", type: "button", onclick: async () => { if (!why.value.trim()) { toast("Write a reason first.", true); return; } const d = await api("POST", "/v1/skills/requests/" + encodeURIComponent(r.id) + "/reject", { reason: why.value }); toast(d.error ? d.error.message : "Rejected.", !!d.error); subRebuild(); } }, "Reject"));
+    })));
+  };
+  const draw = () => {
+    if (st.open) { body.replaceChildren(detail(st.open)); return; }
+    const search = h("input", { type: "search", placeholder: "Search skills", "aria-label": "Search skills", autocomplete: "off", value: st.q, oninput: e => { st.q = e.target.value; list.replaceChildren(...rows()); } });
+    const rows = () => { const q2 = st.q.trim().toLowerCase(); const h2 = cat.list.filter(s => !q2 || (s.id + " " + s.description + " " + s.tags.join(" ") + " " + (s.author || "")).toLowerCase().includes(q2));
+      return h2.length ? h2.map(s => h("button", { class: "item", type: "button", onclick: () => { st.open = s; draw(); } },
+        h("span", { class: "chip" }, icon("puzzle", 18)), h("span", { class: "grow" }, h("div", { class: "t", text: s.id }), h("div", { class: "sub", text: s.description }), statusLine(reqFor(s))), icon("chev", 18)))
+        : [h("div", { class: "empty", text: cat.none ? "Can't reach the skill list, and none is saved on this phone yet." : "No skill matches." })]; };
+    const list = h("div", { class: "card" }, rows());
+    body.replaceChildren(
+      pendingCard(),
+      cat.old ? h("p", { class: "sub", text: cat.none ? "Could not load the list from GitHub." : "GitHub could not be reached. This is the copy saved on this phone." }) : null,
+      h("label", { class: "field" }, h("span", { text: "Search" }), search),
+      list,
+      admin ? null : h("p", { class: "sub", text: "You ask, the server's admin decides. The admin sees your request in the admin dashboard." }));
+  };
+  draw();
+}
 async function subRecipes(b) {
   b.append(skel());
   const r = await api("GET", "/v1/recipes"); b.replaceChildren();
@@ -2125,8 +2305,8 @@ async function subAutomation(b) {
     const paused = j.status === "paused";
     return h("div", { class: "item", style: "flex-wrap:wrap;" + (paused ? "opacity:.6" : "") },
       h("span", { class: "chip" }, icon(j.trigger === "notification" ? "bell" : "bolt", 18)),
-      h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: (j.name || j.text) + (paused ? " (paused)" : "") }),
-        j.description ? h("div", { class: "sub", text: j.description }) : null,
+      h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: taskTitle(j) + (paused ? " (paused)" : "") }),
+        taskNote(j) ? h("div", { class: "sub", text: taskNote(j) }) : null,
         h("div", { class: "sub", text: every(j.schedule) + (j.next_run ? " \u00b7 next " + when(j.next_run) : "") + " \u00b7 ran " + (j.runs || 0) + "\u00d7" + (j.schedule && j.schedule.model ? " \u00b7 " + j.schedule.model : "") + (j.schedule && j.schedule.quiet ? " \u00b7 quiet" : "") }),
         j.last_result ? h("div", { class: "sub", style: "margin-top:var(--space-1)", text: "Last: " + j.last_result.slice(0, 140) }) : null),
       h("div", { class: "row", style: "width:100%;margin-top:var(--space-3);gap:var(--space-3)" },
@@ -2407,7 +2587,7 @@ async function planCalendar(body, gen) {
       h("button", { class: "pill", type: "button", onclick: async () => { await fn(); hap("success"); try { syncPhone(); } catch (e) {} renderPlan(); } }, label));
     const jobRow = j => h("button", { class: "item", type: "button", onclick: () => j.kind === "alarm" ? editAlarm(j) : openSub("Automation", subAutomation) },
       h("span", { class: "chip" }, icon(j.kind === "alarm" ? "clock" : "bell", 18)),
-      h("span", { class: "grow" }, h("div", { class: "t", text: j.kind === "task" ? (j.name || j.text) : j.text }),
+      h("span", { class: "grow" }, h("div", { class: "t", text: j.kind === "task" ? taskTitle(j) : j.text }),
         h("div", { class: "sub", text: hm12(j.next_run_local.slice(11, 16)) + " \u00b7 " + (j.kind === "alarm" ? "alarm" : j.kind === "task" ? "automation" : j.ring ? "rings" : "reminder") + (j.skipped ? " \u00b7 skipped today" : j.repeats ? " \u00b7 repeats" : "") })), icon("chev", 18));
     const rows = [
       ...dayEvs.map(e => e.repeat !== "none" ? (e.skipped ? withAction(evRow(e), "Restore", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel, undo: true }), true)
@@ -3775,6 +3955,22 @@ function showForgot(user0) {
   connectView(h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new passphrase." }), fld("Username", user), fld("Recovery key", key), fld("New passphrase (10 or more characters)", np), go, err,
     h("button", { class: "link", type: "button", style: "margin-top:var(--space-3)", onclick: () => showAccount("in") }, "Back"));
 }
+// First run: signed in, but no model is ready. One short screen: pick a model, make a token, read the guide.
+// Shown until a model works or you tap Skip (setupAsked). Tokens are shown once and never stored.
+async function firstRun() {
+  if (localStorage.getItem("setupAsked")) return;
+  let m; try { m = await api("GET", "/v1/models"); } catch (e) { return; }
+  const profs = (m && m.profiles) || []; if (!profs.length || profs.some(p => p.ready)) return;
+  const err = errLine(), out = h("div", {}), sel = h("select", { "aria-label": "Model" }, profs.map(p => h("option", { value: p.id, text: p.label.split(",")[0] + (p.ready ? "" : " (needs a key)") })));
+  const save = h("button", { class: "pill solid", type: "button", text: "Use this model" });
+  save.onclick = () => run(save, async () => { const x = await api("PATCH", "/v1/models", { mode: sel.value }); if (x && x.error) return fail(err, sel, x.error.message); localStorage.setItem("setupAsked", "1"); $("connect").hidden = true; });
+  const tok = h("button", { class: "pill", type: "button", text: "Make a token" });
+  tok.onclick = () => run(tok, async () => { const x = await api("POST", "/v1/tokens", { scope: "client", label: "setup" }); if (!x || x.error || !x.token) return fail(err, tok, (x && x.error && x.error.message) || "Could not make a token."); err.textContent = ""; out.replaceChildren(h("code", { text: x.token, style: "word-break:break-all;display:block;margin:10px 0" }), h("div", { class: "sub", text: "Shown once. Copy it now." })); });
+  const guide = h("a", { text: "Read the first 10 minutes guide", href: "https://github.com/Zack-XS/AssistX/blob/production/docs/getting-started/first-10-minutes.md", target: "_blank", rel: "noopener noreferrer" });
+  connectPage([h("h1", { text: "Set up AssistX" }), h("p", { class: "sub", text: "No model is ready yet. Pick one to start." }), fld("Model", sel), save,
+    h("div", { class: "sect", text: "Token" }), h("p", { class: "sub", text: "Need to connect another device? Make a token for it." }), tok, out, err,
+    h("p", { style: "margin:18px 0" }, guide)], [h("span", {}), footLink("Skip for now", () => { localStorage.setItem("setupAsked", "1"); $("connect").hidden = true; })], 4);
+}
 async function connect() {
   sessionStorage.setItem("base", cfg.base); sessionStorage.setItem("tok", cfg.tok);
   try {
@@ -3783,7 +3979,7 @@ async function connect() {
     if (r.status === 423 && NA && NA.unlockNow) { try { if (NA.unlockNow()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
     if (!r.ok) throw new Error(String(r.status));
     $("connect").hidden = true; srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
-    show(view); window.__ready = true; tourWelcome(); return true;
+    show(view); window.__ready = true; firstRun().finally(tourWelcome); return true;
   } catch (e) { showConnect("Cannot reach the server, or you need to sign in again."); return false; }
 }
 

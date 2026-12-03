@@ -117,12 +117,12 @@ body.hide-process .turn{display:none}
 /* plan: calendar and alarms */
 #planSeg{margin:0 var(--space-5) var(--space-4)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:var(--space-0);text-align:center}
-.cal .dow{font-size:var(--fs-cap);color:var(--mute);padding:2px 0 var(--space-1)}
-.cal button{border:0;background:none;border-radius:var(--radius-md);height:var(--touch);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:var(--fs-sm);padding:0;touch-action:pan-y}
+.cal .dow{font-size:var(--fs-cap);color:var(--mute);padding:var(--space-0) 0 var(--space-1)}
+.cal button{border:0;background:none;border-radius:var(--radius-md);height:var(--touch);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-0);font-size:var(--fs-sm);padding:0;touch-action:pan-y}
 .cal button.out{color:var(--mute);font-weight:400}
 .cal button.today{font-weight:700;box-shadow:inset 0 0 0 1.5px var(--ink)}
 .cal button.sel{background:var(--ink);color:var(--on-ink)}
-.cal .dots{display:flex;gap:3px;height:5px}
+.cal .dots{display:flex;gap:var(--space-0);height:5px}
 .cal .dots i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.75}
 .monthbar{display:flex;align-items:center;gap:var(--space-1);margin:-6px -8px var(--space-1)}
 .monthbar h3{flex:1;text-align:center}
@@ -149,7 +149,7 @@ input.bigtime{font-size:var(--fs-hero);font-weight:600;background:none;border:0;
 #msg{flex:1;background:none;border:0;outline:0;resize:none;max-height:140px;padding:var(--space-2) var(--space-1);line-height:var(--lh-snug)}
 .round{width:40px;height:40px;border-radius:50%;border:0;background:none;display:grid;place-items:center;flex:none;color:var(--mute)}
 #send{background:var(--ink);color:var(--on-ink)}
-#send.stop{background:var(--bad);color:#fff}
+#send.stop{background:var(--bad)}
 /* settings */
 .setrow{display:flex;align-items:center;gap:var(--space-4);width:100%;text-align:left;background:var(--card);border:0;border-radius:var(--radius-lg);padding:var(--space-5);margin:0 0 var(--space-3);box-shadow:var(--shadow)}
 .setrow .grow{flex:1;min-width:0}.setrow b{display:block;font-weight:600}.setrow small{color:var(--mute);font-size:var(--fs-sm)}
@@ -239,7 +239,7 @@ input.bigtime{font-size:var(--fs-hero);font-weight:600;background:none;border:0;
 #connect .cx-perm{display:flex;gap:var(--space-3);align-items:center;padding:var(--space-3) 0}
 #connect .cx-perm+.cx-perm{border-top:1px solid var(--line)}
 #connect .cx-perm .t{font-weight:500}
-#connect .cx-perm .sub{font-size:var(--fs-sm);line-height:var(--lh-snug);margin-top:2px}
+#connect .cx-perm .sub{font-size:var(--fs-sm);line-height:var(--lh-snug);margin-top:var(--space-0)}
 #connect .cx-perm.ok .chip{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 #connect .cx-allowed{color:var(--ok);font-weight:500}
 #connect .cx-foot{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);width:100%;max-width:440px;align-self:center;padding-top:var(--space-4)}
@@ -251,7 +251,7 @@ html{overscroll-behavior:none}
 *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .bot,.me,.secret,pre,input,textarea,.step pre{-webkit-user-select:text;user-select:text}
 #chatScroll,#subBody{overscroll-behavior:contain}
-#send.live{background:var(--bad);color:#fff;position:relative;isolation:isolate}
+#send.live{background:var(--bad);position:relative;isolation:isolate}
 @media (prefers-reduced-motion:no-preference){#send.live::after{content:"";position:absolute;inset:0;z-index:var(--z-under);border-radius:50%;background:color-mix(in srgb,var(--bad) 30%,transparent);animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{50%{transform:scale(1.4);opacity:0}}}
 select{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:var(--radius-sm);padding:var(--space-2) var(--space-3)}
 /* ---------- feel: one motion language, grouped lists, loading, toasts (matches the sign-in screens) ---------- */
@@ -284,7 +284,7 @@ button.loading:not(.pill){opacity:.55;pointer-events:none}
 /* toasts */
 #toasts{position:absolute;left:16px;right:16px;display:flex;flex-direction:column;align-items:center;gap:var(--space-2);pointer-events:none}
 .toast{pointer-events:auto;cursor:pointer;background:var(--ink);color:var(--on-ink);padding:var(--space-3) var(--space-4);border-radius:var(--radius-md);font-size:var(--fs-sm);box-shadow:var(--shadow-raised);animation:toastin var(--dur-slow) var(--ease) both;max-width:100%}
-.toast.bad{background:var(--bad);color:#fff}
+.toast.bad{background:var(--bad)}
 .toast.out{animation:toastout var(--dur-base) var(--ease-in) forwards}
 @keyframes toastin{from{opacity:0;transform:translateY(12px) scale(.96)}}
 @keyframes toastout{to{opacity:0;transform:translateY(6px)}}
@@ -392,7 +392,7 @@ button,.setrow,.item,.start{transition:background-color var(--dur-quick) var(--e
 .scroll.quiet .litem,#subBody .litem:not(.ticking){animation:none}
 .lcheck{width:28px;height:28px;border-radius:50%;border:2px solid var(--line-strong);background:none;display:grid;place-items:center;flex:none;color:transparent;transition:background-color var(--dur-quick) var(--ease),border-color var(--dur-quick),color var(--dur-quick),transform var(--dur-slow) var(--spring)}
 .lcheck:active{transform:scale(var(--press))}
-.litem.done .lcheck{background:var(--ok);border-color:var(--ok);color:#fff}
+.litem.done .lcheck{background:var(--ok);border-color:var(--ok)}
 .card>.linkrow:first-child{border-top:0}
 .lcheck svg{stroke-width:3}
 .ltext{flex:1;display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:none;border:0;padding:var(--space-4) 0;cursor:pointer;font:inherit;color:inherit;min-width:0}
@@ -435,7 +435,7 @@ button,.setrow,.item,.start{transition:background-color var(--dur-quick) var(--e
 details.more>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:var(--space-2);font-weight:600}
 details.more>summary::-webkit-details-marker,.mfold>summary::-webkit-details-marker{display:none}
 details.more>summary small{margin-left:auto;color:var(--mute);font-weight:400}
-details.more>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin:-4px var(--space-1) 0 2px;transition:transform var(--dur-quick) var(--ease)}
+details.more>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin:-4px var(--space-1) 0 var(--space-0);transition:transform var(--dur-quick) var(--ease)}
 details.more[open]>summary{margin-bottom:var(--space-4)}details.more[open]>summary::after{transform:rotate(-135deg);margin-top:var(--space-1)}
 .tag.pick{border:1px solid var(--line);padding:var(--space-2) var(--space-4);color:var(--text);transition:background-color var(--dur-quick),color var(--dur-quick)}
 .tag.pick.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
@@ -458,13 +458,13 @@ details.more[open]>summary{margin-bottom:var(--space-4)}details.more[open]>summa
 .mfold.sub{border-top:0}.mfold.sub>summary{padding:var(--space-2) 0}.mfold.sub .chip{width:30px;height:30px}
 .ment{border-radius:var(--radius-md);margin:var(--space-1) 0}
 .mtree>.ment{border-top:1px solid var(--line);border-radius:0;margin:0}.mtree>.ment:first-child{border-top:0}
-.mhead{display:flex;align-items:flex-start;gap:var(--space-3);width:100%;text-align:left;background:none;border:0;padding:var(--space-3) 2px;color:var(--text);font:inherit}
+.mhead{display:flex;align-items:flex-start;gap:var(--space-3);width:100%;text-align:left;background:none;border:0;padding:var(--space-3) var(--space-0);color:var(--text);font:inherit}
 .mhead b{font-weight:600}.mhead .sub{font-size:var(--fs-sm);margin-top:1px}
 .mpath{color:var(--mute);font-size:var(--fs-cap)}
 .mdoubt{flex:none;font-size:var(--fs-cap);color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);border-radius:var(--radius-pill);padding:2px var(--space-2);margin-top:2px}
-.ment .macts{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;padding:var(--space-1) 2px var(--space-4)}
+.ment .macts{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;padding:var(--space-1) var(--space-0) var(--space-4)}
 .ment .macts[hidden]{display:none}
-.ment .msrc{flex-basis:100%;padding:var(--space-2) 2px var(--space-1)}
+.ment .msrc{flex-basis:100%;padding:var(--space-2) var(--space-0) var(--space-1)}
 .mlabel{display:block;margin-top:var(--space-1)}
 .mchips{display:flex;flex-wrap:wrap;gap:var(--space-3)}
 .mover{padding:var(--space-5);margin:var(--space-4) 0}
@@ -486,6 +486,7 @@ details.more[open]>summary{margin-bottom:var(--space-4)}details.more[open]>summa
 #updbar .ubitem+.ubitem{margin-top:var(--space-2)}
 /* mind map: a centre, four branches, leaves; drag to move, pinch or wheel to zoom */
 /* Map text is in graphic units (it zooms) and the script measures it with these same numbers. */
+/* Mind-map sizes are SVG world units under the camera scale, not page px; they stay off the --fs scale on purpose (shortcut: keep until the map text is re-laid out). */
 .mm{--mm-fs:19px;--mm-fs-hub:21px;--mm-fs-root:26px;position:relative;height:460px;margin:-6px -8px 0;border-radius:var(--radius-md);overflow:hidden;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;background:radial-gradient(circle,var(--line) 1px,transparent 1.2px) 0 0/20px 20px}
 .mm.drag{cursor:grabbing}
 .mm>svg{width:100%;height:100%}
@@ -524,7 +525,7 @@ details.more[open]>summary{margin-bottom:var(--space-4)}details.more[open]>summa
 #subBody>.sect:first-child,#setBody>.sect:first-child{margin-top:var(--space-2)}
 /* Text: a little more line height, and a real gap between a title and the line under it. */
 .sub{line-height:var(--lh-body)}
-.item .sub,.ltext .sub,.mhead .sub,.mfold>summary .sub,.setrow small,.cx-perm .sub{display:block;margin-top:3px}
+.item .sub,.ltext .sub,.mhead .sub,.mfold>summary .sub,.setrow small,.cx-perm .sub{display:block;margin-top:var(--space-1)}
 /* Cards: more padding inside, more space between. */
 .card>:last-child{margin-bottom:0}
 .card .row{gap:var(--space-3)}
@@ -579,7 +580,7 @@ details.more>summary{min-height:28px}
 #tour .tcard .trow{display:flex;gap:var(--space-3);align-items:center;justify-content:flex-end;margin-top:var(--space-2)}
 #tour .tcard .trow .grow{flex:1}
 #tour .tlog{display:flex;flex-direction:column;gap:var(--space-4);max-height:50vh;overflow:auto}
-#tour .tlog b{display:block;margin-bottom:2px}
+#tour .tlog b{display:block;margin-bottom:var(--space-0)}
 #tour .tlog div div{color:var(--mute);line-height:var(--lh-snug);white-space:pre-wrap}
 @media (prefers-reduced-motion:no-preference){#tour .tspot{transition:all var(--dur-slow) var(--ease)}#tour .tcard{animation:rise var(--dur-slow) var(--ease) both}}
 /* ---------- round 2: contrast, touch size, states, themes (ui-perfect 2026-12-02) ---------- */
@@ -612,7 +613,7 @@ html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--li
 .switch input:checked{background:var(--ink);box-shadow:none}
 .switch::after{background:var(--mute);box-shadow:none}
 .switch:has(input:checked)::after{background:var(--on-ink)}
-.switch::before{content:"";position:absolute;inset:-9px -4px}
+.switch::before{content:"";position:absolute;inset:-9px 0}
 /* Segments: the chosen one is ink. */
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink);box-shadow:none}
 .seg button,.pill,.link,.iconbtn,.round,.ladd-btn,.lx,select,#searchbar input{min-height:var(--touch)}
@@ -693,7 +694,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .bot a{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:500}
 .bot a:active{opacity:.6}
 .bot h3{font-size:var(--fs-head);line-height:var(--lh-snug);font-weight:600;margin:var(--space-4) 0 var(--space-2)}.bot h4{font-size:var(--fs-title);line-height:var(--lh-snug);font-weight:600;margin:var(--space-3) 0 var(--space-1)}.bot h5{font-size:var(--fs-body);line-height:var(--lh-body);font-weight:600;color:var(--mute);margin:var(--space-3) 0 var(--space-1)}
-.bot blockquote{margin:0 0 var(--space-3);padding-left:var(--space-3);border-left:2px solid var(--line);color:var(--mute)}
+.bot blockquote{margin:0 0 var(--space-3);padding-left:var(--space-3);border-left:var(--space-0) solid var(--line);color:var(--mute);white-space:pre-line}
 .bot hr{border:0;border-top:1px solid var(--line);margin:var(--space-3) 0}
 .msgwrap,.mewrap{min-width:0}
 /* Copy shows when a reply is opened, or on hover with a mouse; it takes no room otherwise. */
@@ -742,7 +743,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .cx-err{display:flex;gap:var(--space-2);align-items:flex-start;color:var(--bad)}
 .rk{display:inline-block;margin-right:.35em}
 /* Windows high contrast and "more contrast" */
-@media (forced-colors:active){.card,.group,.setrow,#tabs,#f,.htile,.qa,.laddbar{border:1px solid CanvasText}.switch input{border:2px solid ButtonText}.switch input:checked{background:Highlight}.seg button[aria-pressed=true],.cal button.sel,.tag.pick.on{outline:2px solid Highlight}.lbar i,.hbar i,.setupbar i{background:Highlight}}
+@media (forced-colors:active){.card,.group,.setrow,#tabs,#f,.htile,.qa,.laddbar,#tour .tcard,#chatMenu,.toast,.apr,.me,.bot,.attach,.bot pre,.seg,.chip{border:1px solid CanvasText}.cal .dots i{forced-color-adjust:none;background:CanvasText;opacity:1}.switch input{border:2px solid ButtonText}.switch input:checked{background:Highlight}.seg button[aria-pressed=true],.cal button.sel,.tag.pick.on{outline:2px solid Highlight}.lbar i,.hbar i,.setupbar i{background:Highlight}.lbar,.hbar,.setupbar,.bar{background:GrayText}#msg::placeholder{color:GrayText}}
 @media (prefers-contrast:more){:root{--line:#767676;--mute:#4a4a4a;--line-strong:#595959}html[data-resolved=dark]{--line:#8f8f8f;--mute:#b5b5b5;--line-strong:#a0a0a0}}
 @media (prefers-contrast:more) and (prefers-color-scheme:dark){html:not([data-resolved]){--line:#8f8f8f;--mute:#b5b5b5;--line-strong:#a0a0a0}}
 /* Reduced motion: no press scale, no spring, no skeleton shimmer, a still busy bar. */
@@ -764,6 +765,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .apr>.row:last-child{position:sticky;bottom:0;background:var(--card);padding-top:var(--space-2)}
 .apr:focus-visible{outline-offset:-2px}
 @media (max-height:640px){#cards{max-height:32dvh}.apr pre{max-height:10dvh}}
+#f:focus-within{outline:2px solid var(--ink);outline-offset:2px}
 /* Small phones: the composer keeps room for the words (buttons keep 48px). */
 @media (max-width:360px){#composer{padding:var(--space-2) var(--space-3) var(--space-3)}#f{gap:var(--space-0);padding-left:var(--space-1)}}
 /* Home */
@@ -820,10 +822,10 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .attachnote{font-size:var(--fs-cap);color:var(--mute);margin:var(--space-1) var(--space-2) 0}
 .sys.err{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3)}
 .bot p{white-space:pre-wrap}
-.tblwrap{overflow-x:auto;margin:0 0 var(--space-3);overscroll-behavior-x:contain}
+.tblwrap{overflow-x:auto;margin:0 0 var(--space-3);overscroll-behavior-x:contain;--sh:color-mix(in srgb,var(--text) 24%,transparent);background:linear-gradient(to right,var(--bubble) 30%,transparent) left center/32px 100% no-repeat local,linear-gradient(to left,var(--bubble) 30%,transparent) right center/32px 100% no-repeat local,linear-gradient(to right,var(--sh),transparent) left center/12px 100% no-repeat scroll,linear-gradient(to left,var(--sh),transparent) right center/12px 100% no-repeat scroll}
 .bot table{border-collapse:collapse;font-size:var(--fs-sm)}
 .bot th,.bot td{padding:var(--space-2) var(--space-3);border:1px solid var(--line-strong);text-align:left;vertical-align:top}
-.bot th{font-weight:600}
+.bot th{font-weight:600;white-space:nowrap}
 .bot li>ul,.bot li>ol{margin:var(--space-1) 0 0}
 .msgwrap.still{animation:none}
 .turn>summary span:empty{display:none}
@@ -853,12 +855,12 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
 /* shortcut: 7 calendar cells of 48px need 336px; at 320 they stay 41px wide. */
 /* Settings: "Allowed" never shrinks; the text column gets the room on a narrow phone. */
 #connect .cx-allowed{white-space:nowrap;flex:none}
-@media (max-width:400px){#connect .cx-perm{gap:var(--space-3);flex-wrap:wrap}#connect .cx-perm .grow{flex:1 1 calc(100% - 50px);min-width:0}#connect .cx-perm>:last-child{order:3;margin-left:50px}}
+@media (max-width:400px){#connect .cx-perm{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:var(--space-3);row-gap:var(--space-1);align-items:center}#connect .cx-perm .grow{display:contents}#connect .cx-perm .t{grid-column:2}#connect .cx-perm .grow .sub{grid-column:1/-1}#connect .cx-perm>:last-child{grid-column:1/-1;justify-self:start}.card.needs .item{gap:var(--space-3)}.card.needs .item .chip{display:none}.card.needs .item .t{display:-webkit-box;-webkit-line-clamp:5;font-weight:500}}
 /* A press is felt even with reduced motion: the fill changes. */
-.lcheck:not(:disabled):active,.adays button:not(.on):active{background-color:var(--field)}
-@media (prefers-reduced-motion:reduce){.switch:active::after,.switch:has(input:checked):active::after{transform:none}.switch:has(input:checked):active::after{transform:translateX(20px)}}
+.lcheck:not(:disabled):active{background-color:var(--field)}
+.adays button:not(.on):active{background-color:color-mix(in srgb,var(--text) 14%,var(--field))}
+@media (prefers-reduced-motion:reduce){.switch:active::after,.switch:has(input:checked):active::after{transform:none}.switch:has(input:checked):active::after{transform:translateX(20px)}.switch:active input:not(:checked){background:color-mix(in srgb,var(--text) 14%,var(--field))}.switch:active input:checked{opacity:.78}}
 /* Forced colours (Windows high contrast): shadows vanish, so every floating surface keeps a real edge. */
-@media (forced-colors:active){#tour .tcard,#chatMenu,.toast,.apr,.me,.attach,.bot pre{border:1px solid CanvasText}.lbar,.hbar,.setupbar,.bar{background:GrayText}#msg::placeholder{color:GrayText}}
 </style></head>
 <body>
 <div id="app">
@@ -2816,7 +2818,7 @@ async function subDevices(b) {
   b.append(skel());
   const r = await api("GET", "/v1/tokens"); b.replaceChildren();
   const label = h("input", { type: "text", placeholder: "Name, like pixel", "aria-label": "Device name" });
-  const scope = h("select", { "aria-label": "Access" }, h("option", { value: "device", text: "Recorder only (uploads text)" }), h("option", { value: "client", text: "Full app access" }));
+  const scope = h("select", { "aria-label": "Access" }, h("option", { value: "device", text: "Recorder only" }), h("option", { value: "client", text: "Full app access" }));
   const shown = h("div", {});
   b.append(h("div", { class: "card" }, h("label", { class: "field" }, h("span", { text: "New device" }), label), h("label", { class: "field" }, h("span", { text: "Access" }), scope),
     h("button", { class: "pill solid", type: "button", onclick: async () => {
@@ -3158,7 +3160,7 @@ function approvalCard(a, onDone) {
     let armed = false;
     const allow = h("button", { class: "pill bad", type: "button", text: "Allow…" });
     allow.onclick = async () => {
-      if (!armed) { armed = true; hap("heavy"); allow.textContent = "Tap to run"; allow.setAttribute("aria-label", "Tap again to run the command"); allow.focus(); setTimeout(() => { armed = false; allow.textContent = "Allow…"; allow.removeAttribute("aria-label"); }, 4000); return; }
+      if (!armed) { armed = true; hap("heavy"); allow.textContent = "Tap to run"; allow.setAttribute("aria-label", "Tap again to run the command"); allow.focus(); setTimeout(() => { armed = false; allow.textContent = "Allow…"; allow.removeAttribute("aria-label"); if (allow.isConnected) $("micStatus").textContent = "Allow expired. Tap Allow again."; }, 4000); return; }
       await api("POST", "/v1/approvals/" + a.id, { answer: "yes" }); done();
     };
     return h("div", { class: "apr danger", id: a.id, role: "alertdialog", "aria-label": "Dangerous command" },
@@ -3283,7 +3285,7 @@ async function openThread(id, quiet) {
   $("log").classList.add("nogo"); // an old chat opens at rest: no bubble rises
   if (!quiet) show("chat");
   fillChatModel();
-  await history(id).catch(() => { $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: "Could not load this chat." }), h("button", { class: "pill", type: "button", text: "Try again", onclick: () => openThread(id, true) }))); setChatState(); });
+  await history(id).catch(() => { $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: "Could not load this chat." }), h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); openThread(id, true); $("msg").focus(); } }))); setChatState(); });
   requestAnimationFrame(() => requestAnimationFrame(() => $("log").classList.remove("nogo")));
   if (my === stream) listen(my);
 }
@@ -3379,7 +3381,7 @@ let lastSent = null;
 function failLine(msg) {
   const st = nearBottom();
   $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: msg || "Something went wrong." }),
-    lastSent ? h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); setChatState(); send(lastSent.text, lastSent.att); } }) : null));
+    lastSent ? h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); setChatState(); $("msg").focus(); send(lastSent.text, lastSent.att); } }) : null));
   setChatState(); if (st) toBottom();
 }
 // att = {marker, text}: text read from a photo or shared in. The bubble shows what you typed and a note; the server gets both.
@@ -3401,7 +3403,7 @@ async function send(text, att) {
     pendingEls[id] = wrap; wrap.querySelector(".me").classList.add("pending"); const m = wrap.querySelector(".meta"); m.textContent = "Not sent. Will retry when the server is back."; m.classList.add("warn"); m.hidden = false;
     wrap.append(h("button", { class: "pill", type: "button", text: "Try now", onclick: () => flushOutbox() })); return;
   }
-  if (r.error) { typing(false); setRunning(false); buzzFail(); const st = nearBottom(); $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: r.error.message }), h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); again(); } }))); setChatState(); if (st) toBottom(); } else setTitle(thread, text);
+  if (r.error) { typing(false); setRunning(false); buzzFail(); const st = nearBottom(); $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: r.error.message }), h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); $("msg").focus(); again(); } }))); setChatState(); if (st) toBottom(); } else setTitle(thread, text);
 }
 $("f").onsubmit = e => { e.preventDefault(); if (holding || Date.now() - holdEndAt < 500 || (!running && micMode())) return; if (running) { thread && api("POST", "/v1/threads/" + thread + "/cancel"); return; } const t = $("msg").value, a = attach; $("msg").value = ""; $("msg").style.height = "auto"; setAttach(null); send(t, a); };
 // On a touch keyboard Enter makes a new line (there is no Shift); the arrow button sends. With a mouse and keyboard Enter sends.

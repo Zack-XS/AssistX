@@ -36,7 +36,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:
 #chatMenu .menusep{height:1px;background:var(--line);margin:var(--space-1) 0}
 #chatMenu .menuitem{background:none;border:0;text-align:left;font:inherit;padding:var(--space-3) var(--space-2);border-radius:var(--radius-sm);color:var(--text)}
 #chatMenu .menuitem:active{background:var(--field)}
-.iconbtn{background:none;border:0;border-radius:50%;width:44px;height:44px;display:grid;place-items:center;position:relative}
+.iconbtn{background:none;border:0;border-radius:50%;width:var(--touch);height:var(--touch);display:grid;place-items:center;position:relative}
 @media (hover:hover){.iconbtn:hover{background:var(--field)}}
 .iconbtn:active{background:var(--field)}
 .badge{position:absolute;top:8px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--bad);border:2px solid var(--page)}
@@ -118,7 +118,7 @@ body.hide-process .turn{display:none}
 #planSeg{margin:0 var(--space-5) var(--space-4)}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:var(--space-0);text-align:center}
 .cal .dow{font-size:var(--fs-cap);color:var(--mute);padding:2px 0 var(--space-1)}
-.cal button{border:0;background:none;border-radius:var(--radius-md);height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:var(--fs-sm);padding:0;touch-action:pan-y}
+.cal button{border:0;background:none;border-radius:var(--radius-md);height:var(--touch);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:var(--fs-sm);padding:0;touch-action:pan-y}
 .cal button.out{color:var(--mute);font-weight:400}
 .cal button.today{font-weight:700;box-shadow:inset 0 0 0 1.5px var(--ink)}
 .cal button.sel{background:var(--ink);color:var(--on-ink)}
@@ -585,14 +585,14 @@ details.more>summary{min-height:28px}
 /* ---------- round 2: contrast, touch size, states, themes (ui-perfect 2026-12-02) ---------- */
 /* Tokens added here are the ones this block uses; older rules keep their literals (shortcut: migrate when each rule is next touched). */
 :root{color-scheme:light;--on-bad:#fff;--on-ok:#fff;--line-strong:#858585;--touch:48px;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Roboto Mono",monospace;
-  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;
+  --space-0:2px;--shadow-low:0 1px 3px rgba(0,0,0,.15);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;
   --radius-xs:6px;--radius-sm:10px;--radius-md:14px;--radius-lg:20px;--radius-xl:30px;--radius-pill:999px;
   --fs-cap:12px;--fs-sm:14px;--fs-body:16px;--fs-title:17px;--fs-head:22px;--fs-num:32px;--fs-display:34px;--fs-hero:44px;
   --lh-tight:1.15;--lh-snug:1.4;--lh-body:1.5;
   --dur-instant:80ms;--dur-quick:150ms;--dur-base:240ms;--dur-slow:320ms;--dur-page:420ms;--dur-brand:600ms;--press:.98;
   --ease:cubic-bezier(.2,0,0,1);--ease-in:cubic-bezier(.4,0,1,1);--ease-inout:cubic-bezier(.4,0,.2,1);--ease-decel:cubic-bezier(.05,.7,.1,1);--ease-accel:cubic-bezier(.3,0,.8,.15);--spring:cubic-bezier(.3,1.6,.5,1);--ease-shake:cubic-bezier(.36,.07,.19,.97);--ease-ping:cubic-bezier(0,0,.2,1);
   --z-under:-1;--z-above:2;--z-sub:5;--z-connect:9;--z-splash:12;--z-menu:20;--z-tour:60;--z-toast:70}
-html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070}
+html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--shadow-low:0 0 0 1px var(--line-strong)}
 /* First paint when the head script could not run (the Android page policy): follow the phone. Keep in step with the dark set at the top. */
 @media (prefers-color-scheme:dark){html:not([data-resolved]){color-scheme:dark;--page:#000;--card:#111;--raised:#1a1a1a;--line:#262626;--text:#ededed;--mute:#8f8f8f;--ink:#ededed;--on-ink:#0a0a0a;--bubble:#1c1c1c;--field:#212121;--ok:#43c076;--warn:#e2a826;--bad:#ff6b63;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--code:#0a0a0a;--scrim:rgba(0,0,0,.56);--shadow:0 0 0 1px var(--line);--shadow-raised:0 0 0 1px var(--line)}}
 ::placeholder{color:var(--mute);opacity:1}
@@ -625,14 +625,14 @@ html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--li
 .link{min-height:var(--touch);padding:0 var(--space-2);margin:0 -6px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
 .lx{width:var(--touch);height:var(--touch);margin-right:-8px}
 .lcheck{position:relative}
-.lcheck::after{content:"";position:absolute;inset:-11px}
+.lcheck::after{content:"";position:absolute;inset:-12px}
 .adays button{flex:1 1 0;min-width:0;max-width:var(--touch);width:auto;height:var(--touch);border-color:var(--line-strong)}
 .adays button.on{border-color:var(--ink)}
 .mm .ctl button{width:var(--touch);height:var(--touch)}
 .mmlinks .pill,.daypick button{min-height:var(--touch)}
 .tag button{min-width:var(--touch);min-height:36px}
-.turn>summary{min-height:44px}
-.acts button{min-height:44px;padding:0 var(--space-3)}
+.turn>summary{min-height:var(--touch)}
+.acts button{min-height:var(--touch);padding:0 var(--space-3)}
 .apr .pill{min-height:var(--touch)}
 #chatMenu .menuitem{min-height:var(--touch);display:flex;align-items:center}
 #subhead{gap:var(--space-1)}
@@ -764,8 +764,8 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .apr>.row:last-child{position:sticky;bottom:0;background:var(--card);padding-top:var(--space-2)}
 .apr:focus-visible{outline-offset:-2px}
 @media (max-height:640px){#cards{max-height:32dvh}.apr pre{max-height:10dvh}}
-/* Small phones: the composer keeps room for the words (shortcut: 44px buttons here, 48px elsewhere). */
-@media (max-width:360px){#composer{padding:var(--space-2) var(--space-3) var(--space-3)}#f{gap:2px;padding-left:var(--space-1)}.round{width:44px;height:44px;min-width:44px;min-height:44px}}
+/* Small phones: the composer keeps room for the words (buttons keep 48px). */
+@media (max-width:360px){#composer{padding:var(--space-2) var(--space-3) var(--space-3)}#f{gap:var(--space-0);padding-left:var(--space-1)}}
 /* Home */
 .card.needs{padding-bottom:var(--space-2)}
 .cardhead h3{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -785,7 +785,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 /* Tablets: a wider column, not a phone frame. */
 @media (min-width:700px){#app{max-width:720px}.msgwrap{max-width:min(88%,560px)}.mewrap{max-width:min(82%,520px)}}
 /* ---------- round 10 (ui-perfect 2026-12-02) ---------- */
-:root{--space-0:2px;--shadow-low:0 1px 3px rgba(0,0,0,.15)}
+
 .sronly{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* Today */
 .date,.greet{margin-left:var(--space-1)}
@@ -831,12 +831,34 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 /* Lists, Memory */
 .linkbtn{min-height:var(--touch);display:inline-flex;align-items:center}
 details.more>summary,.mfilters summary{min-height:var(--touch);align-items:center}
-.lcheck::after{inset:-10px}
 .lhead .link,.card .link{color:color-mix(in srgb,var(--text) 70%,var(--card));text-decoration-color:var(--line-strong)}
-.lbar,.setupbar,.hbar,.bar{background:color-mix(in srgb,var(--line-strong) 60%,var(--card))}
+.lbar,.setupbar,.hbar,.bar{background:var(--line-strong)}
 /* A press is felt when nothing moves: rows change colour (also with reduced motion). */
 .group .setrow:active,.linkrow:active,.tapkv:active{background-color:var(--field)}
 .keysaved{margin:var(--space-3) 0;border-top:0}
+/* ---------- round 12 (ui-perfect 2026-12-02) ---------- */
+@media (prefers-color-scheme:dark){html:not([data-resolved]){--shadow-low:0 0 0 1px var(--line-strong)}}
+/* Chat: wide tables scroll inside their box instead of crushing; a short phone keeps Deny and Allow in view. */
+.bot table{min-width:max-content}
+.bot th,.bot td{min-width:4.5em;max-width:16em;overflow-wrap:normal}
+.apr>.row:last-child .pill{white-space:nowrap}
+@media (max-height:640px){#cards:has(.apr.danger){max-height:40dvh}.apr.danger>.row:last-child{position:sticky}}
+.attachnote{font-size:var(--fs-sm)}
+/* Today and Plan */
+.card.needs .item .t{-webkit-line-clamp:unset;display:block}
+.sect{margin-inline:var(--space-1)}
+.ring .pct{font-size:var(--fs-body)}
+.sub.flush{margin:0 0 var(--space-3)}
+@media (min-width:700px){#homeBody>.card.half{align-self:start}}
+/* shortcut: 7 calendar cells of 48px need 336px; at 320 they stay 41px wide. */
+/* Settings: "Allowed" never shrinks; the text column gets the room on a narrow phone. */
+#connect .cx-allowed{white-space:nowrap;flex:none}
+@media (max-width:400px){#connect .cx-perm{gap:var(--space-3);flex-wrap:wrap}#connect .cx-perm .grow{flex:1 1 calc(100% - 50px);min-width:0}#connect .cx-perm>:last-child{order:3;margin-left:50px}}
+/* A press is felt even with reduced motion: the fill changes. */
+.lcheck:not(:disabled):active,.adays button:not(.on):active{background-color:var(--field)}
+@media (prefers-reduced-motion:reduce){.switch:active::after,.switch:has(input:checked):active::after{transform:none}.switch:has(input:checked):active::after{transform:translateX(20px)}}
+/* Forced colours (Windows high contrast): shadows vanish, so every floating surface keeps a real edge. */
+@media (forced-colors:active){#tour .tcard,#chatMenu,.toast,.apr,.me,.attach,.bot pre{border:1px solid CanvasText}.lbar,.hbar,.setupbar,.bar{background:GrayText}#msg::placeholder{color:GrayText}}
 </style></head>
 <body>
 <div id="app">
@@ -872,7 +894,7 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
       <div id="cards"></div>
       <div id="net" role="status" hidden></div>
       <div id="composer">
-        <div id="attachChip" class="attach" hidden></div>
+        <div id="attachChip" class="attach" role="group" aria-label="Attachment" hidden></div>
         <form id="f"><button class="round" id="plus" type="button" aria-label="Attach text from a photo" title="Attach text from a photo" hidden></button>
           <textarea id="msg" rows="1" placeholder="Ask me anything…" aria-label="Message" title="Ctrl+Enter sends" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter"></textarea>
           <button class="round" id="send" type="submit" aria-label="Send" title="Send"></button></form>
@@ -931,7 +953,7 @@ for (const P of [Element.prototype, DocumentFragment.prototype]) for (const m of
 function toast(text, bad) {
   const box = $("toasts");
   if ([...box.children].some(x => x.textContent === text)) return; // the same message is already showing
-  if (bad) { hap("error"); sfx("error"); } // every failure feels the same: a buzz and a sound
+  if (bad) buzzFail(); // every failure feels the same: a buzz and a sound
   while (box.children.length >= (tourEl ? 1 : 2)) box.firstChild.remove(); // over a dialog: one at a time, so buttons stay free
   // In Chat the note sits above the message box, never over it.
   box.style.bottom = view === "chat" && $("subpage").hidden ? Math.round($("app").getBoundingClientRect().bottom - $("composer").getBoundingClientRect().top + 8) + "px" : "";
@@ -965,7 +987,7 @@ const ICONS = {
   search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
   more: '<circle cx="12" cy="5" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="19" r="1.7" fill="currentColor"/>',
   chev: '<path d="m9 18 6-6-6-6"/>', back: '<path d="m15 18-6-6 6-6"/>',
-  check: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m8 12.5 2.8 2.8L16.5 9.5" style="stroke:var(--card)"/>',
+  check: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m8 12.5 2.8 2.8L16.5 9.5" stroke="var(--card)"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>', camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>', up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',
@@ -1106,7 +1128,7 @@ document.addEventListener("pointerdown", e => {
   for (const ev of ["pointercancel", "pointerleave"]) el.addEventListener(ev, () => { if (s) fade(); else stop(); }, { once: true });
   el.addEventListener("pointerup", () => { up = true; removeEventListener("pointermove", mv, true); if (s) fade(); }, { once: true });
 }, { passive: true });
-const buzzFail = () => { hap("error"); sfx("error"); }; // one failure feedback: buzz and sound (toast(..., true) does both)
+let lastFail = 0; const buzzFail = () => { const n = Date.now(); if (n - lastFail < 400) return; lastFail = n; hap("error"); sfx("error"); }; // one failure feedback: buzz and sound (toast(..., true) does both)
 // Headers lift a little (a thin line) once the page under them scrolls.
 document.addEventListener("scroll", e => {
   const el = e.target; if (!(el instanceof Element)) return;
@@ -1550,8 +1572,8 @@ function updCard(u) {
   const latest = u.latest || {};
   return h("div", { class: "card" },
     h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: ready ? "Update ready" : u.state === "downloading" ? "Downloading update" : u.state === "error" ? "Update problem" : "Update available" }), h("span", { class: "sub", text: latest.name || "" })),
-    latest.notes ? h("p", { class: "sub", style: "margin:0 0 14px", text: latest.notes }) : null,
-    u.message ? h("p", { class: "sub", style: "margin:0 0 14px", text: u.message }) : null,
+    latest.notes ? h("p", { class: "sub flush", text: latest.notes }) : null,
+    u.message ? h("p", { class: "sub flush", text: u.message }) : null,
     h("div", { class: "row" },
       ready ? h("button", { class: "pill solid", type: "button", onclick: () => NA.installUpdate() }, "Install and restart") : null,
       u.state !== "downloading" && !ready ? h("button", { class: "pill", type: "button", onclick: () => NA.checkUpdate() }, u.state === "error" ? "Try again" : "Download") : null));
@@ -1580,7 +1602,7 @@ function subGeneral(b) { subGeneralMain(b); appUpdates(b); }
 function subGeneralMain(b) {
   const slot = h("div", { class: "card", id: "powercard" }, h("div", { class: "sub", text: "Checking\u2026" }));
   b.append(slot); powerCard().then(c => slot.replaceWith(c));
-  b.append(h("div", { class: "group", style: "margin-top:12px" }, h("button", { class: "setrow", type: "button", onclick: ev => openSub("Setup steps", subSetup, ev.currentTarget) },
+  b.append(h("div", { class: "group", style: "margin-top:var(--space-3)" }, h("button", { class: "setrow", type: "button", onclick: ev => openSub("Setup steps", subSetup, ev.currentTarget) },
     h("span", { class: "setic" }, icon("check", 20)), h("span", { class: "grow" }, h("b", { text: "Setup steps" }), h("small", { text: "Permissions, battery, Home" })), icon("chev", 18))));
   const pick = localStorage.getItem("theme") || "system";
   b.append(h("div", { class: "sect", text: "Appearance" }), h("div", { class: "seg", role: "group", "aria-label": "Theme" },
@@ -1621,7 +1643,7 @@ function subDeveloper(b) {
   b.append(h("div", { class: "sect", text: "Tools" }), h("div", { class: "group" },
     h("button", { class: "setrow", type: "button", onclick: ev => openSub("Status", subStatus, ev.currentTarget) }, h("span", { class: "setic" }, icon("bolt", 20)), h("span", { class: "grow" }, h("b", { text: "Status" })), icon("chev", 18)),
     h("button", { class: "setrow", type: "button", onclick: ev => openSub("Devices and tokens", subDevices, ev.currentTarget) }, h("span", { class: "setic" }, icon("phone", 20)), h("span", { class: "grow" }, h("b", { text: "Devices and tokens" })), icon("chev", 18))));
-  b.append(h("div", { class: "card", style: "margin-top:18px" }, toggle("Developer settings", null, true, v => { if (!v) { localStorage.removeItem("devMode"); closeSubSoft(); toast("Developer settings are off."); renderSettings(); } })));
+  b.append(h("div", { class: "card", style: "margin-top:var(--space-4)" }, toggle("Developer settings", null, true, v => { if (!v) { localStorage.removeItem("devMode"); closeSubSoft(); toast("Developer settings are off."); renderSettings(); } })));
 }
 function subVoice(b) {
   // Phone assistant: hold the home/power button, or say "AssistX".
@@ -1637,12 +1659,12 @@ function subVoice(b) {
       vs.wake && !vs.overlay ? h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: "Open right away" }),
         h("div", { class: "sub", text: "Opens AssistX at once, not as a notification." })),
         h("button", { class: "pill solid", type: "button", onclick: () => NA.openOverlaySettings() }, "Allow")) : null,
-      h("button", { class: "pill solid", type: "button", style: "margin-top:12px", onclick: () => NA.talk() }, "Try it now")));
+      h("button", { class: "pill solid", type: "button", style: "margin-top:var(--space-3)", onclick: () => NA.talk() }, "Try it now")));
   }
   b.append(h("div", { class: "card" },
     toggle("Dictation button", nativeMic ? "Speak instead of typing. Stays on this phone." : SR ? "Speak instead of typing." : "This browser has no speech input.", opt("dictation", true) && !!(SR || nativeMic), v => { setOpt("dictation", v); applyOpts(); }),
-    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Language" }), h("input", { type: "text", value: localStorage.getItem("lang") || navigator.language || "en-US", onchange: e => localStorage.setItem("lang", e.target.value.trim()) }))));
-  b.append(h("p", { class: "sub", style: "margin:14px 6px", text: "All-day listening is in Privacy." }));
+    h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Language" }), h("input", { type: "text", value: localStorage.getItem("lang") || navigator.language || "en-US", onchange: e => localStorage.setItem("lang", e.target.value.trim()) }))));
+  b.append(h("p", { class: "sub", style: "margin:var(--space-3) var(--space-2)", text: "All-day listening is in Privacy." }));
 }
 const OAUTH = { spotify: { name: "Spotify", site: "developer.spotify.com/dashboard", note: "Controlling playback needs Spotify Premium." },
   "google-health": { name: "Google Health", site: "console.cloud.google.com", note: "Turn on the Google Health API, make an OAuth client, and paste its Client ID and Client Secret." },
@@ -1652,7 +1674,7 @@ function oauthBlock(prov, st) {
   const redirect = NA && NA.openUrl ? "app.assistant://" + prov : location.origin + "/";
   const cid = h("input", { type: "text", placeholder: "Client ID", value: st.client_id || "", autocomplete: "off", "aria-label": "Client ID" });
   const csec = st.needs_secret ? h("input", { type: "password", placeholder: "Client Secret", autocomplete: "off", "aria-label": "Client Secret" }) : null;
-  const missing = st.connected && (st.missing_scopes || []).length ? h("div", { class: "sub", style: "padding:10px 0", text: "Some permissions were not allowed. Connect again and tick every box." }) : null;
+  const missing = st.connected && (st.missing_scopes || []).length ? h("div", { class: "sub", style: "padding:var(--space-3) 0", text: "Some permissions were not allowed. Connect again and tick every box." }) : null;
   const connect = async () => {
     const r = await api("POST", "/v1/oauth/" + prov + "/start", { client_id: cid.value.trim(), redirect_uri: redirect, client_secret: csec ? csec.value.trim() : "" });
     if (r.error) return toast(r.error.message, true);
@@ -1660,13 +1682,13 @@ function oauthBlock(prov, st) {
     if (NA && NA.openUrl) NA.openUrl(r.url); else location.href = r.url;
   };
   return [
-    h("div", { class: "sect", style: "margin:16px 0 8px", text: "Connection" }),
+    h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Connection" }),
     h("div", { class: "kv" }, h("span", { text: info.name }), h("b", { text: st.connected ? "\u2713 Connected" : "Not connected" })),
-    st.connected ? null : h("div", { class: "sub", style: "padding:10px 0", text: "One-time setup: go to " + info.site + ", make an app, copy its Client ID, and add this Redirect URI to the app. " + info.note }),
+    st.connected ? null : h("div", { class: "sub", style: "padding:var(--space-3) 0", text: "One-time setup: go to " + info.site + ", make an app, copy its Client ID, and add this Redirect URI to the app. " + info.note }),
     st.connected ? null : h("div", { class: "secret", text: redirect }),
     missing,
-    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Client ID" }), cid),
-    csec ? h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Client Secret" }), csec) : null,
+    h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Client ID" }), cid),
+    csec ? h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Client Secret" }), csec) : null,
     h("div", { class: "row" },
       h("button", { class: "pill solid", type: "button", onclick: connect }, st.connected ? "Connect again" : "Connect " + info.name),
       st.connected ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Disconnect " + info.name + "?")) return; await api("DELETE", "/v1/oauth/" + prov); subRebuild(); } }, "Disconnect") : null),
@@ -1675,18 +1697,18 @@ function oauthBlock(prov, st) {
 // Email: pick Gmail or Proton Mail. Proton goes through Proton Mail Bridge, so it takes a Bridge user name and password, not a sign-in.
 async function emailBlock() {
   const st = await api("GET", "/v1/email");
-  if (st.error) return [h("div", { class: "sub", style: "padding:10px 0", text: st.error.message })];
+  if (st.error) return [h("div", { class: "sub", style: "padding:var(--space-3) 0", text: st.error.message })];
   const px = st.proton || {};
   const pick = async which => { const r = await api("PUT", "/v1/email/provider", { provider: which }); if (r.error) return toast(r.error.message, true); subRebuild(); };
-  const seg = h("div", { class: "row", style: "gap:12px;margin:16px 0", role: "group", "aria-label": "Email account" },
+  const seg = h("div", { class: "row", style: "gap:var(--space-3);margin:var(--space-4) 0", role: "group", "aria-label": "Email account" },
     [["gmail", "Gmail"], ["proton", "Proton Mail"]].map(([k, name]) => h("button", { class: "pill" + (st.provider === k ? " solid" : ""), type: "button", "aria-pressed": String(st.provider === k), onclick: () => pick(k) }, name)));
-  if (st.provider !== "proton") return [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg, ...oauthBlock("gmail", await api("GET", "/v1/oauth/gmail"))];
+  if (st.provider !== "proton") return [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Email account" }), seg, ...oauthBlock("gmail", await api("GET", "/v1/oauth/gmail"))];
   const user = h("input", { type: "email", placeholder: "you@example.com", value: px.user || "", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge user name" });
   const pass = h("input", { type: "password", placeholder: px.connected ? "Paste a new password to replace it" : "Bridge password", autocomplete: "off", "aria-label": "Bridge password" });
   const host = h("input", { type: "text", value: px.host || "127.0.0.1", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge address" });
   const imap = h("input", { type: "number", value: px.imap_port || 1143, min: 1, max: 65535, "aria-label": "IMAP port" });
   const smtp = h("input", { type: "number", value: px.smtp_port || 1025, min: 1, max: 65535, "aria-label": "SMTP port" });
-  const out = h("div", { class: "sub", role: "status", style: "margin:12px 0 16px" });
+  const out = h("div", { class: "sub", role: "status", style: "margin:var(--space-3) 0 var(--space-4)" });
   const run = async fn => { out.textContent = "Testing\u2026"; const r = await fn(); if (r.error) { out.textContent = r.error.message; return false; } return r; };
   const save = async () => {
     const body = { user: user.value.trim(), host: host.value.trim(), imap_port: +imap.value, smtp_port: +smtp.value };
@@ -1696,15 +1718,15 @@ async function emailBlock() {
   };
   const test = async () => { const r = await run(() => api("POST", "/v1/email/proton/check")); if (r) out.textContent = "\u2713 Works. " + (r.unread ?? 0) + " unread of " + (r.messages ?? 0) + " in the inbox."; };
   return [
-    h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg,
+    h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Email account" }), seg,
     h("div", { class: "kv" }, h("span", { text: "Proton Mail" }), h("b", { text: px.connected ? "\u2713 Connected" : "Not connected" })),
-    px.connected ? h("div", { class: "sub", style: "padding:10px 0", text: "Bridge certificate saved: " + String(px.fingerprint || "").slice(0, 16) + "\u2026. It must match every time you connect." }) :
-      h("div", { class: "sub", style: "padding:10px 0", text: "Proton has no direct link, so mail goes through Proton Mail Bridge (a free program from Proton for paid plans). Run it on this server or on a computer at home, then enter the user name and password the Bridge app shows. That password is not your Proton password. Sending mail always asks you first." }),
-    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge user name" }), user),
-    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge password" }), pass),
-    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge address" }), host),
-    h("div", { class: "row", style: "gap:12px" }, h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "IMAP port" }), imap), h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "SMTP port" }), smtp)),
-    h("div", { class: "row", style: "gap:12px" },
+    px.connected ? h("div", { class: "sub", style: "padding:var(--space-3) 0", text: "Bridge certificate saved: " + String(px.fingerprint || "").slice(0, 16) + "\u2026. It must match every time you connect." }) :
+      h("div", { class: "sub", style: "padding:var(--space-3) 0", text: "Proton has no direct link, so mail goes through Proton Mail Bridge (a free program from Proton for paid plans). Run it on this server or on a computer at home, then enter the user name and password the Bridge app shows. That password is not your Proton password. Sending mail always asks you first." }),
+    h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Bridge user name" }), user),
+    h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Bridge password" }), pass),
+    h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Bridge address" }), host),
+    h("div", { class: "row", style: "gap:var(--space-3)" }, h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "IMAP port" }), imap), h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "SMTP port" }), smtp)),
+    h("div", { class: "row", style: "gap:var(--space-3)" },
       h("button", { class: "pill solid", type: "button", onclick: save }, px.connected ? "Save and test again" : "Connect Proton Mail"),
       px.connected ? h("button", { class: "pill", type: "button", onclick: test }, "Test connection") : null,
       px.connected ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Disconnect Proton Mail? Gmail becomes the email account again.")) return; await api("DELETE", "/v1/email/proton"); subRebuild(); } }, "Disconnect") : null),
@@ -1740,7 +1762,7 @@ async function subIntegrations(b) {
     const connection = p.id === "email" ? await emailBlock() : prov ? oauthBlock(prov, await api("GET", "/v1/oauth/" + prov)) : [];
     const wanted = ((p.needs && p.needs.secrets) || []).filter(n => !prov || !n.startsWith(prov.toUpperCase() + "_"));
     if (wanted.length || prov) any = true;
-    const tokens = wanted.length ? [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Access tokens" }), ...wanted.map(name => {
+    const tokens = wanted.length ? [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Access tokens" }), ...wanted.map(name => {
       const isUrl = name.endsWith("_URL"); // an address, not a secret: show it as typed
       const input = h("input", { type: isUrl ? "url" : "password", placeholder: isUrl ? "http://homeassistant.local:8123" : have.has(name) ? "Paste a new value to replace it" : "Paste the value", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": name });
       return h("div", { class: "field" },
@@ -1750,7 +1772,7 @@ async function subIntegrations(b) {
           have.has(name) ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Remove " + name + "?")) return; await api("DELETE", "/v1/secrets/" + encodeURIComponent(name)); subRebuild(); } }, "Remove") : null));
     })] : [];
     const test = p.id === "home-assistant" ? [(() => {
-      const out = h("div", { class: "sub", role: "status", style: "margin-top:8px" });
+      const out = h("div", { class: "sub", role: "status", style: "margin-top:var(--space-2)" });
       const btn = h("button", { class: "pill solid", type: "button", onclick: async () => {
         btn.disabled = true; out.textContent = "Testing\u2026";
         const x = await api("POST", "/v1/home-assistant/check");
@@ -1758,14 +1780,14 @@ async function subIntegrations(b) {
         out.textContent = x.error ? x.error.message : x.ok ? "\u2713 Connected" + (x.via === "integration" ? " through the integration" : "") + " to " + (x.name || "Home Assistant") + (x.version ? " " + x.version : "") + ", " + x.entities + " devices." : x.message;
       } }, "Test connection");
       const shown = h("div", {});
-      const mk = h("button", { class: "pill", type: "button", style: "margin-left:8px", onclick: async () => {
+      const mk = h("button", { class: "pill", type: "button", style: "margin-left:var(--space-2)", onclick: async () => {
         const x = await api("POST", "/v1/nodes", { name: "home-assistant" });
         if (x.error) return toast(x.error.message + " (Settings, Devices, remove the old home-assistant link first.)", true);
         shown.replaceChildren(h("p", { class: "sub", text: "In Home Assistant, add the AssistX integration and paste these two. The token is shown once." }),
-          h("div", { class: "secret", text: cfg.base }), h("div", { class: "secret", style: "margin-top:8px", text: x.token }),
-          h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => copyText(x.token) }, "Copy token"));
+          h("div", { class: "secret", text: cfg.base }), h("div", { class: "secret", style: "margin-top:var(--space-2)", text: x.token }),
+          h("button", { class: "pill", type: "button", style: "margin-top:var(--space-3)", onclick: () => copyText(x.token) }, "Copy token"));
       } }, "Connect with the Home Assistant integration");
-      return h("div", { style: "margin:16px 0" }, btn, mk, out, shown);
+      return h("div", { style: "margin:var(--space-4) 0" }, btn, mk, out, shown);
     })()] : [];
     b.append(h("details", { class: "card", open: (wanted.length > 0 && wanted.some(n => !have.has(n))) }, h("summary", { style: "cursor:pointer;list-style:none" }, h("b", { text: p.id }), h("span", { class: "sub", text: " \u00b7 " + p.status + (wanted.length ? " \u00b7 needs " + wanted.length + " token" + (wanted.length > 1 ? "s" : "") : prov && p.id !== "email" ? " \u00b7 sign in needed" : "") }), h("div", { class: "sub", text: p.summary })), connection, tokens, test, tools));
   }
@@ -1800,8 +1822,8 @@ async function subPrivacy(b) {
     : !places.length ? "On, but no places picked yet, so nothing is kept." : "Listening at " + places.join(", ") + ".";
   b.append(h("div", { class: "card" },
     toggle("Listening", "Speech becomes text on the phone. Audio never leaves it.", on, async v => { if (capAvail()) NA.setCapture(v); await patch({ enabled: v }); }),
-    h("div", { class: "sub", style: "padding-top:12px", text: state }),
-    on ? h("div", { class: "row", style: "gap:10px;margin-top:14px;flex-wrap:wrap" }, paused
+    h("div", { class: "sub", style: "padding-top:var(--space-3)", text: state }),
+    on ? h("div", { class: "row", style: "gap:var(--space-3);margin-top:var(--space-3);flex-wrap:wrap" }, paused
       ? h("button", { class: "pill solid", type: "button", onclick: async () => { await api("POST", "/v1/ambient/resume"); subRebuild(); } }, "Resume")
       : [30, 60, 240].map(m => h("button", { class: "pill", type: "button", onclick: async () => { await api("POST", "/v1/ambient/pause", { minutes: m }); subRebuild(); } }, "Pause " + (m < 60 ? m + " min" : m / 60 + " h")))) : null));
   // Where: tap a saved place to listen there. Typed names still work for places not saved yet.
@@ -1818,14 +1840,14 @@ async function subPrivacy(b) {
   const forget = (label, q) => h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Delete heard text: " + label.toLowerCase() + "? This cannot be undone.")) return; const r = await api("DELETE", "/v1/ambient/chunks?" + q); toast((r.deleted ?? 0) + " deleted"); subRebuild(); } }, label);
   b.append(h("div", { class: "sect", text: "Your heard text" }), h("div", { class: "card" },
     h("label", { class: "field" }, h("span", { text: "Keep it for" }), days),
-    h("div", { class: "sub", style: "margin:14px 0 10px", text: "Delete it now:" }),
-    h("div", { class: "row", style: "gap:10px;flex-wrap:wrap" }, forget("Last hour", "last_minutes=60"), forget("Today", "day=" + new Date().toISOString().slice(0, 10)), forget("Everything", "all=true"))));
+    h("div", { class: "sub", style: "margin:var(--space-3) 0 var(--space-3)", text: "Delete it now:" }),
+    h("div", { class: "row", style: "gap:var(--space-3);flex-wrap:wrap" }, forget("Last hour", "last_minutes=60"), forget("Today", "day=" + new Date().toISOString().slice(0, 10)), forget("Everything", "all=true"))));
   if (devOn()) b.append(h("div", { class: "sect", text: "Developer" }), h("div", { class: "card" },
     h("div", { class: "kv" }, h("span", { text: "Waiting to be looked at" }), h("span", { text: String(st.chunks?.waiting ?? 0) })),
     h("div", { class: "kv" }, h("span", { text: "Stored" }), h("span", { text: String(st.chunks?.total ?? 0) })),
     h("div", { class: "kv" }, h("span", { text: "Picks to review" }), h("span", { text: String(st.picks?.pending ?? 0) })),
-    h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: async () => { const r = await api("POST", "/v1/ambient/process"); toast(r.error ? r.error.message : "Started.", !!r.error); } }, "Process waiting text")));
-  b.append(h("p", { class: "sub", style: "margin-top:14px", text: "Only text reaches your server. What other people say is never obeyed. Nothing becomes memory unless it matters." }));
+    h("button", { class: "pill", type: "button", style: "margin-top:var(--space-3)", onclick: async () => { const r = await api("POST", "/v1/ambient/process"); toast(r.error ? r.error.message : "Started.", !!r.error); } }, "Process waiting text")));
+  b.append(h("p", { class: "sub", style: "margin-top:var(--space-3)", text: "Only text reaches your server. What other people say is never obeyed. Nothing becomes memory unless it matters." }));
   b.append(h("div", { class: "sect", text: "Your safety" }), h("div", { class: "card" },
     h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("phone", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "Audio stays on this phone" }), h("div", { class: "sub", text: "Speech is turned into text here. The recording is never sent." }))),
     h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("shield", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "Your server, your data" }), h("div", { class: "sub", text: "Text and memories go to the server you chose. They are encrypted there." }))),
@@ -1856,7 +1878,7 @@ async function subIntelligence(b) {
       modeInfo ? h("div", { class: "sub", text: modeInfo.label.split(":").slice(1).join(":").trim() }) : null,
       cur && cur.warning ? h("div", { class: "sub", style: "color:var(--bad)", text: "⚠ " + cur.warning }) : null,
       toggle("Keep everything on my server", "Chats, memory and health never go to a cloud model. Only local models answer.", !!mdl.local_only, v => save({ local_only: v })),
-      mdl.local_only ? null : h("label", { class: "field", style: "margin-top:20px" }, h("span", { text: "Use the cloud for hard things" }), up),
+      mdl.local_only ? null : h("label", { class: "field", style: "margin-top:var(--space-5)" }, h("span", { text: "Use the cloud for hard things" }), up),
       mdl.local_only || mdl.cloud_upgrade === "never" ? null : h("label", { class: "field" }, h("span", { text: "Cloud model" }), cloud)));
     // Folded away: keys for cloud models, and a model for each job.
     const keyed = profs.filter(p => !p.local && p.key_secret);
@@ -1891,7 +1913,7 @@ async function subIntelligence(b) {
     h("div", { class: "kv" }, h("span", { text: "Tokens per day" }), h("span", { text: String(c.limits?.max_tokens_per_day ?? "") })),
     h("div", { class: "kv" }, h("span", { text: "Sorts memory on its own" }), h("span", { text: c.dream_every_mins ? "every " + c.dream_every_mins + " min when notes wait" : "off" })),
     h("div", { class: "kv" }, h("span", { text: "Night run" }), h("span", { text: night }))));
-  b.append(h("div", { class: "row", style: "margin-bottom:8px" },
+  b.append(h("div", { class: "row", style: "margin-bottom:var(--space-2)" },
     h("button", { class: "pill solid", type: "button", onclick: async () => { const r = await api("POST", "/v1/dreaming/run", { dry_run: false }); toast(r.error ? r.error.message : "Started", !!r.error); subRebuild(); } }, "Sort memory now"),
     h("button", { class: "pill", type: "button", onclick: async () => { const r = await api("POST", "/v1/dreaming/run", { dry_run: true }); toast(r.error ? r.error.message : "Preview started", !!r.error); subRebuild(); } }, "Preview only")));
   b.append(h("div", { class: "sect", text: "Recent runs" }), h("div", { class: "card" }, ((runs.items || []).slice(0, 8)).map(r => h("div", { class: "kv" }, h("span", { text: (r.started || "").replace("T", " ").slice(0, 16) + (r.dry_run ? " (preview)" : "") }), h("span", { text: r.status }))), (runs.items || []).length ? null : h("div", { class: "empty", text: "No runs yet." })));
@@ -1901,8 +1923,8 @@ async function subIntelligence(b) {
 // You sit in the middle. Each kind (people, groups, places, things) is a branch; what is remembered hangs off it.
 // Dashed lines are the links memory found between them. Drag to move, pinch or scroll to zoom, tap to look closer.
 function subMind(b) {
-  const box = h("div", { class: "card", style: "padding:12px 14px" }, skel());
-  const info = h("div", { class: "card", style: "margin-top:14px" }, h("div", { class: "sub", text: "Tap anything to see what it links to. Tap a branch to fold it." }));
+  const box = h("div", { class: "card", style: "padding:var(--space-3) var(--space-3)" }, skel());
+  const info = h("div", { class: "card", style: "margin-top:var(--space-3)" }, h("div", { class: "sub", text: "Tap anything to see what it links to. Tap a branch to fold it." }));
   b.append(box, info);
   api("GET", "/v1/memory/graph").then(g => {
     if (g.error) return box.replaceChildren(h("div", { class: "empty", text: g.error.message }));
@@ -2044,11 +2066,11 @@ function mindDraw(box, info, ns, ls) {
     hap("select");
     info.replaceChildren(
       h("div", { class: "mmkind", text: one[n.kind] + (n.files ? " · " + n.files + (n.files === 1 ? " note" : " notes") : "") }),
-      h("h3", { style: "margin:2px 0 0;font-size:20px", text: n.label }),
-      n.summary ? h("p", { style: "margin:10px 0 0", text: n.summary }) : null,
+      h("h3", { style: "margin:var(--space-0) 0 0;font-size:var(--fs-head)", text: n.label }),
+      n.summary ? h("p", { style: "margin:var(--space-3) 0 0", text: n.summary }) : null,
       mine.length ? h("div", { class: "mmlinks" }, mine.map(e => { const o = e.a === n ? e.b : e.a;
         return h("button", { class: "pill", type: "button", onclick: () => pick(o, true) }, o.label, h("small", { text: e.why })); }))
-        : h("div", { class: "sub", style: "margin-top:10px", text: "No links yet." }));
+        : h("div", { class: "sub", style: "margin-top:var(--space-3)", text: "No links yet." }));
   }
 
   box.replaceChildren(wrap);
@@ -2092,15 +2114,15 @@ async function subAutomation(b) {
       h("span", { class: "grow", style: "min-width:60%" }, h("div", { class: "t", text: (j.name || j.text) + (paused ? " (paused)" : "") }),
         j.description ? h("div", { class: "sub", text: j.description }) : null,
         h("div", { class: "sub", text: every(j.schedule) + (j.next_run ? " \u00b7 next " + when(j.next_run) : "") + " \u00b7 ran " + (j.runs || 0) + "\u00d7" + (j.schedule && j.schedule.model ? " \u00b7 " + j.schedule.model : "") + (j.schedule && j.schedule.quiet ? " \u00b7 quiet" : "") }),
-        j.last_result ? h("div", { class: "sub", style: "margin-top:4px", text: "Last: " + j.last_result.slice(0, 140) }) : null),
-      h("div", { class: "row", style: "width:100%;margin-top:10px;gap:10px" },
+        j.last_result ? h("div", { class: "sub", style: "margin-top:var(--space-1)", text: "Last: " + j.last_result.slice(0, 140) }) : null),
+      h("div", { class: "row", style: "width:100%;margin-top:var(--space-3);gap:var(--space-3)" },
         h("button", { class: "pill", type: "button", onclick: async () => { const x = await api("POST", "/v1/jobs/" + j.id + "/run"); if (x.error) return toast(x.error.message, true); hap("success"); toast("Started. The report will show here when it is done."); } }, "Run now"),
         h("button", { class: "pill", type: "button", onclick: () => openSub(j.name || "Automation", bb => editAutomation(bb, j)) }, "Edit"),
         h("button", { class: "pill", type: "button", onclick: async () => { await api("POST", "/v1/jobs/" + j.id + (paused ? "/resume" : "/pause")); subRebuild(); } }, paused ? "Resume" : "Pause"),
         j.last_thread ? h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft && closeSubSoft(); openThread(j.last_thread); show("chat"); } }, "Report") : null,
         h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Delete " + (j.name || "this automation") + "?")) return; await api("DELETE", "/v1/jobs/" + j.id); subRebuild(); } }, "Delete")));
   }) : h("div", { class: "empty", text: "None yet. Make one below, or ask: \u201cevery morning at 8, give me a brief\u201d." })));
-  b.append(h("button", { class: "pill solid", type: "button", style: "margin:8px 0 16px", onclick: () => openSub("New automation", bb => editAutomation(bb, null)) }, "New automation"));
+  b.append(h("button", { class: "pill solid", type: "button", style: "margin:var(--space-2) 0 var(--space-4)", onclick: () => openSub("New automation", bb => editAutomation(bb, null)) }, "New automation"));
   // Leave-now alerts (they used to live on the Morning page).
   if (tr && !tr.error) {
     const patchT = async o => { const r = await api("PATCH", "/v1/travel", o); if (r.error) toast(r.error.message, true); subRebuild(); };
@@ -2153,11 +2175,11 @@ async function editAutomation(b, j) {
   b.append(h("div", { class: "card" },
     h("label", { class: "field" }, h("span", { text: "Name" }), name),
     h("label", { class: "field" }, h("span", { text: "What to do" }), text),
-    j ? null : h("div", { class: "row", style: "flex-wrap:wrap;gap:10px;margin:14px 0 10px" }, examples.map(e => h("button", { class: "pill", type: "button", onclick: () => { text.value = e; } }, e.split(":")[0].slice(0, 28) + "\u2026"))),
+    j ? null : h("div", { class: "row", style: "flex-wrap:wrap;gap:var(--space-3);margin:var(--space-3) 0 var(--space-3)" }, examples.map(e => h("button", { class: "pill", type: "button", onclick: () => { text.value = e; } }, e.split(":")[0].slice(0, 28) + "\u2026"))),
     h("label", { class: "field" }, h("span", { text: "When" }), kind), box,
     h("label", { class: "field" }, h("span", { text: "Model" }), model),
     h("label", { class: "field" }, h("span", { text: "Notifications" }), quiet),
-    h("button", { class: "pill solid", type: "button", style: "margin-top:14px", onclick: async () => {
+    h("button", { class: "pill solid", type: "button", style: "margin-top:var(--space-3)", onclick: async () => {
       if (!text.value.trim()) return toast("Say what the assistant should do.", true);
       const body = { name: name.value.trim() || null, text: text.value.trim(), model: model.value, quiet: quiet.value === "1" };
       if (kind.value === "minutes") body.every_minutes = +mins.value;
@@ -2196,7 +2218,7 @@ async function subStatus(b) {
     row("Old unencrypted copy", o.plain_backup_present ? "still on the server" : "none", !!o.plain_backup_present),
     row("Tool sandbox", String(o.sandbox || "?"), o.sandbox === "unavailable"),
     row("Server time", String(o.timezone || ""))));
-  b.append(h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
+  b.append(h("div", { class: "row", style: "margin-top:var(--space-3)" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
     h("button", { class: "pill", type: "button", onclick: () => openSub("Setup steps", subSetup) }, "Setup steps")));
 }
 
@@ -2246,7 +2268,7 @@ async function setupCard() {
   const L = setupLight.items, done = L.filter(i => i.done).length;
   if (done === L.length) return null;
   return h("div", { class: "card" }, h("div", { class: "cardhead" }, icon("check", 24), h("h3", { class: "grow", text: "Finish setting up" }), h("span", { class: "sub", text: done + " of " + L.length })),
-    h("p", { class: "sub", style: "margin:0 0 14px", text: L.filter(i => !i.done && !i.optional).length ? "A few things need a tap so everything works properly." : "Only optional things are left." }),
+    h("p", { class: "sub flush", text: L.filter(i => !i.done && !i.optional).length ? "A few things need a tap so everything works properly." : "Only optional things are left." }),
     h("button", { class: "pill solid", type: "button", onclick: () => openSub("Setup steps", subSetup) }, "Open setup steps"));
 }
 async function subSetup(b) {
@@ -2257,13 +2279,13 @@ async function subSetup(b) {
     h("div", { class: "setupbar" }, h("i", { style: "width:" + pct + "%" }))));
   const row = i => h("div", { class: "item" + (i.done ? " done" : "") }, h("span", { class: "chip" }, icon(i.done ? "check" : "clock", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: i.label }), h("div", { class: "sub", text: i.skipped ? "Skipped" : i.hint })),
-    i.done ? null : h("span", { class: "row", style: "gap:10px" },
+    i.done ? null : h("span", { class: "row", style: "gap:var(--space-3)" },
       i.optional ? h("button", { class: "pill", type: "button", onclick: () => { const s = setupSkipped(); s.add(i.id); localStorage.setItem("setupSkipped", JSON.stringify([...s])); setupLight.at = 0; subRebuild(); } }, "Skip") : null,
       h("button", { class: "pill solid", type: "button", onclick: async () => { await i.fix(); setupLight.at = 0; setTimeout(() => subRebuild(), 600); } }, i.fixText || "Fix")));
   const isPerm = i => PERMS.some(p => p.id === i.id);
   const grp = (name, list) => list.length ? [h("div", { class: "sect", text: name }), h("div", { class: "card list" }, list.map(row))] : [];
   b.append(...grp("Needed", L.filter(i => !i.optional && !isPerm(i))), ...grp("Allow permissions for AssistX to run", L.filter(i => !i.optional && isPerm(i))), ...grp("Optional", L.filter(i => i.optional)));
-  b.append(h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
+  b.append(h("div", { class: "row", style: "margin-top:var(--space-3)" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
     h("button", { class: "pill", type: "button", onclick: () => openSub("Status", subStatus) }, "Status")));
 }
 window.__setupChanged = () => { setupLight.at = 0; if (window.__permsRefresh) window.__permsRefresh(); if (!$("subpage").hidden && $("subTitle").textContent === "Setup steps" && subRebuild) subRebuild(); };
@@ -2786,7 +2808,7 @@ async function subComputers(b) {
       if (x.error) return toast(x.error.message, true);
       const cmd = "agent-node setup --server " + cfg.base + " --token " + x.token + " && agent-node install";
       shown.replaceChildren(h("p", { class: "sub", text: "Run this on the computer now. The token is shown once." }), h("div", { class: "secret", text: cmd }),
-        h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => copyText(cmd) }, "Copy"));
+        h("button", { class: "pill", type: "button", style: "margin-top:var(--space-3)", onclick: () => copyText(cmd) }, "Copy"));
     } }, "Make the setup command"), shown));
 }
 
@@ -2801,7 +2823,7 @@ async function subDevices(b) {
       const x = await api("POST", "/v1/tokens", { scope: scope.value, label: label.value.trim() || "device" });
       if (x.error) return toast(x.error.message, true);
       shown.replaceChildren(h("p", { class: "sub", text: "Copy this token into the phone app now. It is shown once." }), h("div", { class: "secret", text: x.token }),
-        h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => copyText(x.token) }, "Copy"));
+        h("button", { class: "pill", type: "button", style: "margin-top:var(--space-3)", onclick: () => copyText(x.token) }, "Copy"));
     } }, "Create token"), shown));
   const ago = iso => { if (!iso) return "never"; const sec = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); if (sec < 60) return "just now"; if (sec < 3600) return Math.round(sec / 60) + " min ago"; if (sec < 86400) return Math.round(sec / 3600) + " h ago"; return Math.round(sec / 86400) + " d ago"; };
   const kind = ua => /okhttp|Android|wv\)/i.test(ua) ? "Android app" : /iPhone|iPad/i.test(ua) ? "iPhone / iPad" : /Mac OS/i.test(ua) ? "Mac browser" : /Windows/i.test(ua) ? "Windows browser" : /Linux/i.test(ua) ? "Linux browser" : /curl/i.test(ua) ? "curl" : ua ? ua.slice(0, 40) : "unknown";
@@ -2829,15 +2851,15 @@ async function subInsights(b) {
   if (!ins.length) b.append(h("div", { class: "card" }, h("div", { class: "empty", text: "Nothing needs your attention." })));
   for (const i of ins) {
     if (i.kind === "approval") b.append(h("div", { class: "card" },
-      h("div", { class: "sect", style: "margin:0 0 8px", text: "Approval" }),
+      h("div", { class: "sect", style: "margin:0 0 var(--space-2)", text: "Approval" }),
       approvalCard(i.a, () => subRebuild())));
-    else if (i.kind === "pick") b.append(h("div", { class: "card" }, h("div", { class: "sub", text: "Heard \u00b7 " + i.p.kind + " \u00b7 " + i.p.folder + (i.p.trust === "outside" ? " \u00b7 from other people" : "") }), h("p", { style: "margin:14px 0 10px", text: i.p.text + (i.p.due ? " (" + i.p.due + ")" : "") }),
+    else if (i.kind === "pick") b.append(h("div", { class: "card" }, h("div", { class: "sub", text: "Heard \u00b7 " + i.p.kind + " \u00b7 " + i.p.folder + (i.p.trust === "outside" ? " \u00b7 from other people" : "") }), h("p", { style: "margin:var(--space-3) 0 var(--space-3)", text: i.p.text + (i.p.due ? " (" + i.p.due + ")" : "") }),
       h("div", { class: "row" },
         h("button", { class: "pill solid", type: "button", onclick: async () => { await api("POST", "/v1/ambient/picks/" + i.p.id, { action: "keep" }); subRebuild(); } }, "Keep"),
         h("button", { class: "pill", type: "button", onclick: async () => { const t = await askText("Change the text", { value: i.p.text, ok: "Save" }); if (t) { await api("POST", "/v1/ambient/picks/" + i.p.id, { action: "edit", text: t }); subRebuild(); } } }, "Edit"),
         h("button", { class: "pill", type: "button", onclick: async () => { await api("POST", "/v1/ambient/picks/" + i.p.id, { action: "dismiss" }); subRebuild(); } }, "Dismiss"))));
     else b.append(h("div", { class: "card" }, h("b", { text: i.text }), i.weak.map(e => h("div", { class: "kv" }, h("span", { text: e.title }), h("span", {}, bar(e.confidence), " " + e.confidence.toFixed(2)))),
-      h("div", { class: "row", style: "margin-top:12px" },
+      h("div", { class: "row", style: "margin-top:var(--space-3)" },
         h("button", { class: "pill", type: "button", onclick: () => openSub("Memory", subMemory) }, "Open memory"),
         h("button", { class: "pill", type: "button", onclick: () => { localStorage.setItem("weakUntil", String(Date.now() + 7 * 864e5)); subRebuild(); } }, "Hide for a week"))));
   }
@@ -2882,7 +2904,7 @@ function folderNode(path, byParent, info, folders, reload, depth = 0) {
   const f = info[path] || {}, n = f.files_including_subfolders ?? 0, direct = f.files ?? 0;
   const files = h("div", { class: "mfiles" });
   let offset = 0, loaded = false;
-  const more = h("button", { class: "linkbtn", type: "button", hidden: true, style: "margin:10px 4px" }, "Show more");
+  const more = h("button", { class: "linkbtn", type: "button", hidden: true, style: "margin:var(--space-3) var(--space-1)" }, "Show more");
   const load = async () => {
     const r = await api("GET", "/v1/memory?" + new URLSearchParams({ folder: path, direct: "1", limit: "40", offset: String(offset), sort: "newest" }));
     if (r.error) { files.append(h("div", { class: "empty", text: "Could not load this folder." })); return; }
@@ -2920,7 +2942,7 @@ async function loadMem(body) {
     const tree_ = h("div", { class: "card list mtree" }, (byParent[""] || []).length ? (byParent[""] || []).map(r => folderNode(r, byParent, info, folders, reload)) : h("div", { class: "empty", text: "Nothing yet. It fills in as you talk." }));
     const count = h("div", { class: "sub mcountline", "aria-live": "polite" });
     const list = h("div", { class: "card list mtree" });
-    const moreBtn = h("button", { class: "linkbtn", type: "button", hidden: true, style: "margin:12px 6px" }, "Show more");
+    const moreBtn = h("button", { class: "linkbtn", type: "button", hidden: true, style: "margin:var(--space-3) var(--space-2)" }, "Show more");
     const found = h("div", { hidden: true }, count, list, moreBtn);
     const run = async more => {
       const my = ++seq, active = Object.values(state).some(Boolean);
@@ -2959,15 +2981,15 @@ async function loadMem(body) {
     body.replaceChildren(
       h("div", { class: "msearch" }, icon("search", 18), q),
       filters,
-      h("div", { class: "card mover" }, h("div", { class: "row", style: "justify-content:space-between;margin-bottom:12px" }, h("b", { text: "What it remembers" }), h("small", { class: "sub", text: total + (total === 1 ? " fact" : " facts") })),
-        chips, people.length ? h("div", { class: "sub", style: "margin-top:14px", text: "People: " + people.join(", ") + ((ov.people || []).length > 12 ? ", and more" : "") }) : null),
+      h("div", { class: "card mover" }, h("div", { class: "row", style: "justify-content:space-between;margin-bottom:var(--space-3)" }, h("b", { text: "What it remembers" }), h("small", { class: "sub", text: total + (total === 1 ? " fact" : " facts") })),
+        chips, people.length ? h("div", { class: "sub", style: "margin-top:var(--space-3)", text: "People: " + people.join(", ") + ((ov.people || []).length > 12 ? ", and more" : "") }) : null),
       found,
-      h("div", { class: "card mabout" }, h("div", { class: "row", style: "justify-content:space-between;margin-bottom:10px" }, h("b", { text: "About you" }), h("small", { class: "sub", text: "Always in mind" })),
+      h("div", { class: "card mabout" }, h("div", { class: "row", style: "justify-content:space-between;margin-bottom:var(--space-3)" }, h("b", { text: "About you" }), h("small", { class: "sub", text: "Always in mind" })),
         h("div", { class: aboutTxt ? "" : "empty", style: "white-space:pre-wrap", text: aboutTxt || "Nothing yet." })),
-      h("div", { class: "row", style: "justify-content:space-between;align-items:center;margin:28px 6px 10px" }, h("div", { class: "sect", style: "margin:0", text: "Folders" }),
+      h("div", { class: "row", style: "justify-content:space-between;align-items:center;margin:var(--space-6) var(--space-2) var(--space-3)" }, h("div", { class: "sect", style: "margin:0", text: "Folders" }),
         h("button", { class: "linkbtn", type: "button", onclick: async () => { const path = ((await askText("New folder", { body: "Folder name, like School/math", ok: "Next" })) || "").trim(); if (!path) return; const description = (await askText("What goes in it?", { body: "Optional.", ok: "Create" })) || ""; const r = await api("POST", "/v1/memory/folders", { path, description }); if (r.error) toast(r.error.message, true); reload(); } }, "New folder")),
       tree_,
-      h("button", { class: "linkbtn bad", type: "button", style: "margin:28px 6px 8px", onclick: async () => {
+      h("button", { class: "linkbtn bad", type: "button", style: "margin:var(--space-6) var(--space-2) var(--space-2)", onclick: async () => {
         if (!await askConfirm("Forget everything?\n\nDeletes every memory, folder and fact about you. Chats, calendar, alarms and places stay. This cannot be undone.")) return;
         if (((await askText("Type DELETE to confirm", { ok: "Forget everything", danger: true })) || "").trim() !== "DELETE") return;
         const r = await api("POST", "/v1/memory/clear", { confirm: "DELETE ALL MEMORY" });
@@ -3013,7 +3035,7 @@ function md(text) {
       const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim()), head = cells(ln), rows = []; i += 2;
       while (i < lines.length && rowRe.test(lines[i])) rows.push(cells(lines[i++]));
       const cell = (tag, c) => { const e = h(tag); inline(e, c || ""); return e; };
-      root.append(h("div", { class: "tblwrap", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(c => cell("th", c)))), h("tbody", {}, rows.map(r => h("tr", {}, head.map((_, k) => cell("td", r[k]))))))));
+      root.append(h("div", { class: "tblwrap", tabindex: "0", role: "region", "aria-label": "Table" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(c => { const e = cell("th", c); e.setAttribute("scope", "col"); return e; }))), h("tbody", {}, rows.map(r => h("tr", {}, head.map((_, k) => cell("td", r[k]))))))));
     }
     else if (isList(ln)) {
       // Nested by indent (2 spaces a level); a change of marker type at the top starts a new list; "3." starts at 3.
@@ -3027,8 +3049,9 @@ function md(text) {
         const li = h("li"); inline(li, l.replace(/^\s*([-*]|\d+\.)\s/, "")); stack[d].list.append(li); stack[d].li = li; i++;
       }
     }
+    else if (/^>\s?/.test(ln)) { const buf = []; while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, "")); const q = h("blockquote"); inline(q, buf.join("\n")); root.append(q); }
     else if (!ln.trim()) i++;
-    else { const buf = []; while (i < lines.length && lines[i].trim() && !lines[i].startsWith("```") && !/^#{1,4}\s/.test(lines[i]) && !isList(lines[i]) && !isTbl(i)) buf.push(lines[i++]); const p = h("p"); inline(p, buf.join("\n")); root.append(p); }
+    else { const buf = []; while (i < lines.length && lines[i].trim() && !lines[i].startsWith("```") && !/^#{1,4}\s/.test(lines[i]) && !/^>\s?/.test(lines[i]) && !isList(lines[i]) && !isTbl(i)) buf.push(lines[i++]); const p = h("p"); inline(p, buf.join("\n")); root.append(p); }
   }
   return root;
 }
@@ -3075,7 +3098,7 @@ function botMsg(text, iso, model, live) {
   daySep(iso);
   const copy = h("button", { type: "button", "aria-label": "Copy reply", text: "Copy" });
   copy.setAttribute("aria-live", "polite");
-  copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; hap("success"); } catch (e) { copy.textContent = "Could not copy"; hap("error"); } setTimeout(() => copy.textContent = "Copy", 1600); };
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; hap("success"); } catch (e) { copy.textContent = "Could not copy"; buzzFail(); } setTimeout(() => copy.textContent = "Copy", 1600); };
   // The streamed bubble is kept and finished in place, so the answer does not flash when it ends.
   const anchor = live ? h("span") : null; if (live) live.replaceWith(anchor);
   const b = live || h("div", { class: "bot" }), w = h("div", { class: "msgwrap" + (live ? " still" : "") }, b);
@@ -3135,7 +3158,7 @@ function approvalCard(a, onDone) {
     let armed = false;
     const allow = h("button", { class: "pill bad", type: "button", text: "Allow…" });
     allow.onclick = async () => {
-      if (!armed) { armed = true; hap("heavy"); allow.textContent = "Tap again to run"; setTimeout(() => { armed = false; allow.textContent = "Allow…"; }, 4000); return; }
+      if (!armed) { armed = true; hap("heavy"); allow.textContent = "Tap to run"; allow.setAttribute("aria-label", "Tap again to run the command"); allow.focus(); setTimeout(() => { armed = false; allow.textContent = "Allow…"; allow.removeAttribute("aria-label"); }, 4000); return; }
       await api("POST", "/v1/approvals/" + a.id, { answer: "yes" }); done();
     };
     return h("div", { class: "apr danger", id: a.id, role: "alertdialog", "aria-label": "Dangerous command" },
@@ -3152,14 +3175,14 @@ function approvalCard(a, onDone) {
     const box = h("input", { type: "text", placeholder: "Your answer", "aria-label": "Your answer", maxlength: "1000" });
     box.onkeydown = e => { if (e.key === "Enter") reply(box.value); };
     const d = h("div", { class: "apr", id: a.id, role: "group", "aria-label": "Question from the assistant" }, h("strong", { text: a.question }));
-    d.append(h("div", { class: "row", style: "margin-top:12px" }, ((a.details && a.details.options) || []).map(o => h("button", { class: "pill", type: "button", text: o, onclick: () => reply(o) }))),
-      h("div", { class: "row", style: "margin-top:12px" }, box, h("button", { class: "pill solid", type: "button", text: "Send", onclick: () => reply(box.value) }),
+    d.append(h("div", { class: "row mt" }, ((a.details && a.details.options) || []).map(o => h("button", { class: "pill", type: "button", text: o, onclick: () => reply(o) }))),
+      h("div", { class: "row mt" }, box, h("button", { class: "pill solid", type: "button", text: "Send", onclick: () => reply(box.value) }),
         h("button", { class: "pill", type: "button", text: "Skip", onclick: async () => { await api("POST", "/v1/approvals/" + a.id, { answer: "no" }); done(); } })));
     return d;
   }
   return h("div", { class: "apr", id: a.id, role: "alertdialog", "aria-label": "Permission needed" },
     h("strong", { text: a.question }),
-    h("div", { class: "sub", style: "margin-top:4px", text: "Risk: " + (a.risk === "high" ? "high. Check every part." : a.risk === "medium" ? "it changes something." : "read or low impact.") }),
+    h("div", { class: "sub", style: "margin-top:var(--space-1)", text: "Risk: " + (a.risk === "high" ? "high. Check every part." : a.risk === "medium" ? "it changes something." : "read or low impact.") }),
     h("pre", { text: JSON.stringify(a.details?.args ?? a.details ?? {}, null, 2) }),
     reason,
     h("div", { class: "row mt" },
@@ -3191,7 +3214,7 @@ function handle(ev) {
     case "turn.done": if (tb) { endTurn(tb, "done", d.tokens); showActions(id, tb); } try { NA && NA.syncAlarms && NA.syncAlarms(); } catch (e) {} break;
     case "turn.cancelled": if (tb) endTurn(tb, "cancelled"); break;
     case "phone.action": try { NA && NA.phoneActions && NA.phoneActions(); } catch (e) {} break;
-    case "turn.error": hap("error"); sfx("error"); if (tb) { step(tb, "error", d.message, undefined, "bad"); endTurn(tb, "error"); } line("sys err", "error: " + d.message); break;
+    case "turn.error": buzzFail(); if (tb) { step(tb, "error", d.message, undefined, "bad"); endTurn(tb, "error"); } failLine(d.message); break;
     default: if (tb && !ev.type.startsWith("message.")) step(tb, ev.type, "", d);
   }
 }
@@ -3298,7 +3321,7 @@ async function newThread() {
   await openThread(t.id); return t.id;
 }
 async function subHistory(b) {
-  b.append(h("button", { class: "pill solid", type: "button", style: "margin-bottom:12px", onclick: async () => { closeSub(); await newThread(); } }, "+ New chat"));
+  b.append(h("button", { class: "pill solid", type: "button", style: "margin-bottom:var(--space-3)", onclick: async () => { closeSub(); await newThread(); } }, "+ New chat"));
   // All pages, newest first; deleted (archived) chats and the assistant's own scheduled threads are left out.
   const list = (await allPages("/v1/threads", 50).catch(() => [])).filter(t => !t.archived && (t.kind || "user") === "user");
   b.append(h("div", { class: "card" }, list.length ? list.slice().reverse().map(t => h("div", { class: "item" },
@@ -3351,6 +3374,14 @@ setInterval(pollNotices, 30000); pollNotices(); setTimeout(fillChatModel, 0);
 
 /* ---------- sending, dictation ---------- */
 const pendingEls = {};
+let lastSent = null;
+// A turn that failed after the message was accepted: say why, and offer Try again (sends the same words again).
+function failLine(msg) {
+  const st = nearBottom();
+  $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: msg || "Something went wrong." }),
+    lastSent ? h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); setChatState(); send(lastSent.text, lastSent.att); } }) : null));
+  setChatState(); if (st) toBottom();
+}
 // att = {marker, text}: text read from a photo or shared in. The bubble shows what you typed and a note; the server gets both.
 async function send(text, att) {
   text = text.trim(); if (!text && att) text = att.marker === "[photo text]" ? "Please read this text from my photo." : "Please look at this.";
@@ -3360,6 +3391,7 @@ async function send(text, att) {
   hap("click"); sfx("send"); const full = att ? text + "\n\n" + att.marker + "\n" + att.text : text;
   const wrap = userMsg(text, null, att ? (att.marker === "[photo text]" ? "Photo text" : "Shared text") + " attached, " + att.text.length.toLocaleString() + " characters" : null); typing(true); setRunning(true);
   const id = crypto.randomUUID();
+  lastSent = { text, att };
   const again = () => { wrap.remove(); setChatState(); send(text, att); };
   let r;
   try { r = await api("POST", "/v1/threads/" + thread + "/messages", { text: full, client_msg_id: id }); }
@@ -3369,7 +3401,7 @@ async function send(text, att) {
     pendingEls[id] = wrap; wrap.querySelector(".me").classList.add("pending"); const m = wrap.querySelector(".meta"); m.textContent = "Not sent. Will retry when the server is back."; m.classList.add("warn"); m.hidden = false;
     wrap.append(h("button", { class: "pill", type: "button", text: "Try now", onclick: () => flushOutbox() })); return;
   }
-  if (r.error) { typing(false); setRunning(false); sfx("error"); hap("error"); const st = nearBottom(); $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: r.error.message }), h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); again(); } }))); setChatState(); if (st) toBottom(); } else setTitle(thread, text);
+  if (r.error) { typing(false); setRunning(false); buzzFail(); const st = nearBottom(); $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: r.error.message }), h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); again(); } }))); setChatState(); if (st) toBottom(); } else setTitle(thread, text);
 }
 $("f").onsubmit = e => { e.preventDefault(); if (holding || Date.now() - holdEndAt < 500 || (!running && micMode())) return; if (running) { thread && api("POST", "/v1/threads/" + thread + "/cancel"); return; } const t = $("msg").value, a = attach; $("msg").value = ""; $("msg").style.height = "auto"; setAttach(null); send(t, a); };
 // On a touch keyboard Enter makes a new line (there is no Shift); the arrow button sends. With a mouse and keyboard Enter sends.
@@ -3384,6 +3416,7 @@ function setAttach(a) {
   attach = a; const c = $("attachChip"); c.hidden = !a;
   if (!a) c.replaceChildren(); else c.replaceChildren(h("span", { class: "attach-t", text: (a.marker === "[photo text]" ? "Photo text" : "Shared text") + ", " + a.text.length.toLocaleString() + " characters" }),
     h("button", { class: "round", type: "button", "aria-label": "Remove the attachment", title: "Remove", onclick: () => { setAttach(null); $("msg").focus(); } }, icon("x", 18)));
+  if (a) micSay((a.marker === "[photo text]" ? "Photo text" : "Shared text") + " attached, " + a.text.length.toLocaleString() + " characters");
   updateSend();
 }
 if (NA && NA.readPhoto) { $("plus").hidden = false; $("plus").append(icon("plus", 22)); $("plus").onclick = () => NA.readPhoto(); }
@@ -3428,7 +3461,7 @@ function updateSend() {
   const label = mic ? (holding || micLive ? "Stop listening" : "Talk") : stop ? "Stop" : "Send";
   b.setAttribute("aria-label", label); b.title = mic && !(holding || micLive) ? "Hold to talk" : label;
 }
-window.__dictationState = on => { micLive = on; micSay(on ? "Listening" : "Stopped listening"); if (!on && tapMic) { tapMic = false; holding = false; holdEndAt = Date.now(); } if (on) dictBase = $("msg").value; hap(on ? "click" : "tick"); $("f").classList.toggle("listening", on); $("msg").placeholder = on ? "Listening…" : askPh(); updateSend(); };
+window.__dictationState = on => { micLive = on; micSay(on ? (tapMic ? "Listening. Activate again to stop." : "Listening") : "Stopped listening"); if (!on && tapMic) { tapMic = false; holding = false; holdEndAt = Date.now(); } if (on) dictBase = $("msg").value; hap(on ? "click" : "tick"); $("f").classList.toggle("listening", on); $("msg").placeholder = on ? "Listening…" : askPh(); updateSend(); };
 window.__dictation = t => { $("msg").value = (dictBase + " " + t).trim(); $("msg").oninput(); };
 $("send").addEventListener("click", e => {
   if (nativeMic || !micMode() || running) return;
@@ -3465,7 +3498,7 @@ const fld = (label, input) => h("label", { class: "field" }, h("span", { text: l
 // ac: the autofill hint ("username", "current-password", "new-password"), so a password manager can help. "off" for codes.
 const inp = (type, ph, val, ac) => h("input", { type, placeholder: ph || "", value: val || "", autocomplete: ac || "off", name: ac && ac !== "off" ? ac : null, autocapitalize: "none", spellcheck: "false" });
 let errN = 0;
-const errLine = () => h("p", { class: "sub cx-err", id: "cxerr" + (++errN), role: "alert", style: "color:var(--bad);min-height:1.3em;margin:6px 0" });
+const errLine = () => h("p", { class: "sub cx-err", id: "cxerr" + (++errN), role: "alert", style: "color:var(--bad);min-height:1.3em;margin:var(--space-2) 0" });
 function connectView(...kids) { connectPage(kids, null); }
 // A connect page, set up like a phone's first-run screens: a step bar (1 server, 2 code, 3 account, 4 permissions),
 // the content sliding in (forward from the right, back from the left), and a footer row pinned to the bottom.
@@ -3579,7 +3612,7 @@ function showConnect(msg) {
     window.__lanFound = s => { let x; try { x = JSON.parse(s); } catch (e) { return; } if (!x || seen.has(x.base)) return; seen.add(x.base);
       const btn = h("button", { class: "pill solid", type: "button", text: "Connect" }); btn.onclick = () => run(btn, () => useServer(x.base, err, card));
       const card = h("div", { class: "card cx-found" }, h("b", { text: "AssistX server found" }), h("div", { class: "sub", text: x.host + (x.version ? " · version " + x.version : "") }),
-        h("p", { text: "Want to connect to this server?", style: "margin:8px 0" }), btn);
+        h("p", { text: "Want to connect to this server?", style: "margin:var(--space-2) 0" }), btn);
       list.append(card); };
     window.__lanDone = () => { state.replaceChildren(seen.size ? "" : "No servers found on this Wi-Fi.", seen.size ? "" : h("button", { class: "pill", type: "button", style: "margin-left:auto", text: "Scan again", onclick: () => showConnect() })); };
     kids.push(h("div", { class: "sect", text: "On your network" }), state, list);
@@ -3606,7 +3639,7 @@ function showSac(msg) {
   code.focus();
 }
 function tabs(cur) {
-  return h("div", { class: "seg", role: "group", style: "margin:0 0 14px" }, [["in", "Sign in"], ["new", "Create account"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(cur === k), text: t, onclick: () => showAccount(k) })));
+  return h("div", { class: "seg", role: "group", style: "margin:0 0 var(--space-3)" }, [["in", "Sign in"], ["new", "Create account"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(cur === k), text: t, onclick: () => showAccount(k) })));
 }
 // Set when a new account is made. The tour waits until the app is ready; signing in does not force it.
 async function finishLogin(x, user) {
@@ -3639,7 +3672,7 @@ function showAccount(tab, note) {
     const e = await finishLogin(x, user.value.trim().toLowerCase()); if (e) fail(err, pass, e); });
   go.type = "submit";
   connectPage([h("h1", { text: "Sign in" }), tabs("in"), h("form", { onsubmit: e => { e.preventDefault(); submit(); } }, fld("Username", user), fld("Passphrase", pass), go), err,
-    h("button", { class: "link", type: "button", style: "margin-top:10px", onclick: () => showForgot(user.value.trim()) }, "I forgot my passphrase")], foot, 3);
+    h("button", { class: "link", type: "button", style: "margin-top:var(--space-3)", onclick: () => showForgot(user.value.trim()) }, "I forgot my passphrase")], foot, 3);
 }
 function showHowTo() {
   const step = (n, t) => h("div", { class: "cx-step" }, h("b", { text: String(n) }), h("span", { text: t }));
@@ -3705,15 +3738,15 @@ function showKey(user, pass, key, warning) {
   const err = errLine(), saved = h("input", { type: "checkbox", "aria-label": "I saved my recovery key" }), tail = inp("text", "Last 8 characters");
   const copy = h("button", { class: "pill", type: "button", text: "Copy key" });
   copy.onclick = async () => { try { await navigator.clipboard.writeText(key); toast("Copied"); } catch (e) { toast("Could not copy. Select the key and copy it.", true); } };
-  const go = h("button", { class: "pill solid", type: "button", text: "Finish" });
+  const go = h("button", { class: "pill solid wide", type: "button", text: "Finish" });
   go.onclick = () => run(go, async () => {
-    err.textContent = ""; if (!saved.checked) { saved.setAttribute("aria-invalid", "true"); saved.setAttribute("aria-describedby", err.id); return fail(err, saved.parentNode, "Tick the box once you have saved the key."); }
+    err.textContent = ""; if (!saved.checked) { saved.setAttribute("aria-invalid", "true"); saved.setAttribute("aria-describedby", err.id); return fail(err, saved.parentNode, "Switch it on once you have saved the key."); }
     saved.removeAttribute("aria-invalid");
     const x = await srv("POST", "/v1/server/signup/confirm", { username: user, passphrase: pass, tail: tail.value, label: navigator.userAgent.includes("Android") ? "Android app" : "browser", enroll: !!(NA && NA.saveDevice) });
     const e = await finishLogin(x, user); if (e) fail(err, tail, e);
   });
   connectView(h("h1", { text: "Save your recovery key" }), h("p", { class: "sub", text: warning }),
-    h("div", { class: "card", style: "font-family:var(--font-mono);font-size:17px;line-height:1.7;letter-spacing:.04em;overflow-wrap:normal;user-select:all" }, ...key.split("-").map((g, i, a) => h("span", { class: "rk", text: g + (i < a.length - 1 ? "-" : "") }))),
+    h("div", { class: "card", style: "font-family:var(--font-mono);font-size:var(--fs-title);line-height:1.7;letter-spacing:.04em;overflow-wrap:normal;user-select:all" }, ...key.split("-").map((g, i, a) => h("span", { class: "rk", text: g + (i < a.length - 1 ? "-" : "") }))),
     h("div", { class: "row" }, copy), h("label", { class: "tog keysaved" }, h("span", { text: "I saved my recovery key somewhere safe" }), h("span", { class: "switch" }, saved)),
     fld("To check you saved it, type the last 8 characters", tail), go, err);
 }
@@ -3723,7 +3756,7 @@ function showForgot(user0) {
   go.onclick = () => run(go, async () => { err.textContent = ""; const x = await srv("POST", "/v1/server/recover", { username: user.value.trim(), recovery_key: key.value, new_passphrase: np.value });
     if (!x.ok) return fail(err, key, why(x)); showAccount("in", "Done. Sign in with your new passphrase."); });
   connectView(h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new passphrase." }), fld("Username", user), fld("Recovery key", key), fld("New passphrase (10 or more characters)", np), go, err,
-    h("button", { class: "link", type: "button", style: "margin-top:10px", onclick: () => showAccount("in") }, "Back"));
+    h("button", { class: "link", type: "button", style: "margin-top:var(--space-3)", onclick: () => showAccount("in") }, "Back"));
 }
 async function connect() {
   sessionStorage.setItem("base", cfg.base); sessionStorage.setItem("tok", cfg.tok);

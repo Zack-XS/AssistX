@@ -187,7 +187,22 @@ impl Kiro {
             rest = next;
         }
         plain.push_str(rest);
-        (plain.trim().to_string(), calls)
+        // Lines the model wrote outside any <tool_call> tag: a bare call (`{"id":..},"name":"load"}`) is run as a call,
+        // and a bracketed note about waiting (`[Waiting for the plugin to load]`) is dropped. Neither is chat text.
+        let mut kept = Vec::new();
+        for line in plain.lines() {
+            let t = line.trim();
+            if t.starts_with('{') && t.contains("\"name\"") {
+                if let Some((name, args)) = Kiro::lenient_json(t).and_then(Kiro::call_from).or_else(|| Kiro::salvage(t)) && !calls.iter().any(|c: &ToolCall| c.name == name && c.args == args) {
+                    calls.push(ToolCall { id: format!("kiro_{}", calls.len()), name, args, extra: None });
+                }
+            } else if t.ends_with(']') && ["[Waiting", "[Loading", "[Calling", "[Running"].iter().any(|p| t.starts_with(p)) {
+                continue;
+            } else {
+                kept.push(line);
+            }
+        }
+        (kept.join("\n").trim().to_string(), calls)
     }
 
     /// The words between `<answer>` and `</answer>` are the reply; everything else is private (thinking):

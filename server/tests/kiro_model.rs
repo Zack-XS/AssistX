@@ -598,3 +598,17 @@ fn mangled_tool_call_is_recovered_not_shown() {
     let (t, c) = Kiro::parse_reply(r#"ok <tool_call>{"name":"load" oops</tool_call>"#);
     assert!(c.is_empty() && t == "ok", "{t}");
 }
+
+/// Screenshot 2026-12-03 (6:47): a bracketed note about waiting ("[Waiting for the phone plugin to load ...]") was shown as chat text.
+/// Screenshot 2026-12-03 (dark): bare `{"id":..},"name":"load"}` lines, with no <tool_call> tags, were shown as chat text.
+#[test]
+fn bare_call_lines_become_calls_and_bracket_notes_are_dropped() {
+    let text = "{\"id\":\"plugin:calendar\"},\"name\":\"load\"}\n{\"id\":\"plugin:weather\"},\"name\":\"load\"}\n\n[Waiting for the plugins to load so I can run their tools to check calendar.]";
+    let (t, c) = Kiro::parse_reply(text);
+    assert!(t.is_empty(), "{t}");
+    assert_eq!(c.len(), 2);
+    assert_eq!((c[1].name.as_str(), c[1].args["id"].as_str()), ("load", Some("plugin:weather")));
+    // Real brackets inside an answer stay.
+    let (t, c) = Kiro::parse_reply("Use [the link] now.");
+    assert!(c.is_empty() && t == "Use [the link] now.", "{t}");
+}

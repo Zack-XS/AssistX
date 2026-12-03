@@ -1123,6 +1123,9 @@ function hap(kind = "tick") {
     else if (navigator.vibrate) navigator.vibrate(HAP[kind] || 5);
   } catch (e) { /* no vibration here */ }
 }
+// The app keeps its own switch for buzzes; tell it what the person chose (now, and every start).
+const nativeHaptics = on => { try { NA && NA.setHaptics && NA.setHaptics(!!on); } catch (e) { /* browser, or an older app */ } };
+nativeHaptics(opt("haptics", true));
 // Picking a tab or a choice gives a soft "select"; a switch gives its own "toggle" (below). Other buttons buzz where they act.
 document.addEventListener("click", e => {
   const t = e.target; if (t.closest(".switch")) return;
@@ -1623,7 +1626,7 @@ function subGeneralMain(b) {
   b.append(h("div", { class: "sect", text: "Open the app on" }), h("div", { class: "seg", role: "group", "aria-label": "Open the app on" },
     [["home", "Home"], ["plan", "Plan"], ["chat", "Assistant"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(sv === v), text: t, onclick: () => { localStorage.setItem("startView", v); subRebuild(); } }))));
   b.append(h("div", { class: "sect", text: "Feel" }), h("div", { class: "card" },
-    toggle("Vibration", null, opt("haptics", true), v => { setOpt("haptics", v); hap("click"); }),
+    toggle("Vibration", null, opt("haptics", true), v => { setOpt("haptics", v); nativeHaptics(v); hap("click"); }),
     toggle("Sounds", null, opt("sfx", true), v => { setOpt("sfx", v); try { NA && NA.setSfx && NA.setSfx(v); } catch (e) {} if (v) sfx("send"); })));
   b.append(h("div", { class: "sect", text: "Help" }), h("div", { class: "card" },
     h("div", { class: "kv" }, h("span", { text: "App tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Run tour"))));

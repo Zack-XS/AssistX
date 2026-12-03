@@ -474,8 +474,15 @@ impl Adapter for Kiro {
             (text, native, thoughts) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
             (plain, tool_calls) = Kiro::parse_reply(&text);
         }
+        let tagged = plain.contains("<answer>");
         let (shown, aside) = Kiro::split_answer(&plain, !tool_calls.is_empty());
         plain = shown;
+        // Tools were on offer, the model made no call and wrote its working ("The user wants ... I need to load ...")
+        // untagged: that is thinking, not an answer. shortcut: three opening phrases, not a classifier; widen if more show up.
+        if !live && tool_calls.is_empty() && !tagged && ["The user wants", "The user is asking", "The user asks", "Let me "].iter().any(|p| plain.starts_with(p)) {
+            thoughts = if thoughts.is_empty() { plain.clone() } else { format!("{thoughts}\n{plain}") };
+            plain = "I could not finish that step. Please ask again.".to_string();
+        }
         if !aside.is_empty() {
             thoughts = if thoughts.is_empty() { aside } else { format!("{thoughts}\n{aside}") };
         }

@@ -612,3 +612,19 @@ fn bare_call_lines_become_calls_and_bracket_notes_are_dropped() {
     let (t, c) = Kiro::parse_reply("Use [the link] now.");
     assert!(c.is_empty() && t == "Use [the link] now.", "{t}");
 }
+
+/// Screenshots 2-4 (6:48): with tools on offer, the model wrote its working ("The user wants me to ... I need to load the
+/// phone plugin") and no tool call. That was shown as the reply. It is thinking now, and the owner gets a short retry note.
+#[test]
+fn working_with_no_tool_call_is_thinking_not_the_reply() {
+    let (r, got) = run_text("working", "The user wants me to message Mia saying hi. Now I need to load the phone plugin to send a text message to Mia.", true);
+    assert!(r.tool_calls.is_empty());
+    assert!(!r.text.as_deref().unwrap_or("").contains("The user wants"), "{:?}", r.text);
+    assert!(r.text.is_some() && got == r.text.clone().unwrap());
+    assert!(r.thinking.as_deref().unwrap_or("").contains("The user wants me"));
+    // A plain answer is still an answer, and so is working when no tools are on offer.
+    let (r, _) = run_text("plain", "It is four.", true);
+    assert_eq!(r.text.as_deref(), Some("It is four."));
+    let (r, _) = run_text("notools", "The user wants a joke: here is one.", false);
+    assert_eq!(r.text.as_deref(), Some("The user wants a joke: here is one."));
+}

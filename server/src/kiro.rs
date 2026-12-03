@@ -83,6 +83,8 @@ pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
     if list.is_empty() { Err("kiro-cli listed no models. Is it logged in?".into()) } else { Ok(list) }
 }
 
+const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro.";
+
 pub struct Kiro {
     bin: String,
     model: Option<String>,
@@ -111,11 +113,11 @@ impl Kiro {
     /// The one prompt sent on stdin: instructions, tool protocol, then the chat so far.
     pub fn render_prompt(req: &Request) -> String {
         let mut p = String::new();
-        p.push_str("You are the model behind a personal assistant app. Do not use any built-in tools, files or shell. Follow the instructions below and answer the last message.\n\n");
+        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Follow the instructions below and answer the last message.\n\n");
         p.push_str("=== INSTRUCTIONS ===\n");
         p.push_str(&req.system);
         if !req.tools.is_empty() {
-            p.push_str("\n\n=== TOOLS ===\nTo use a tool, reply with one or more blocks and nothing after them:\n<tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call>\nYou will get the results in the next message. Available tools (JSON):\n");
+            p.push_str("\n\n=== TOOLS ===\nTo use a tool, reply with one or more blocks and nothing after them:\n<tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call>\nRules: write NO words before or after the blocks when you call tools (the user sees only your final answer, so talk then, once). Fill args with every argument the tool needs, named exactly as its parameters list; never send empty {} when the tool has required parameters, and never invent values. Never repeat a call you already made. After the results arrive, call more tools or give one final answer in plain words. You will get the results in the next message. Available tools (JSON):\n");
             for t in &req.tools {
                 p.push_str(&t["function"].to_string());
                 p.push('\n');
@@ -152,14 +154,14 @@ impl Kiro {
                 Some(j) => (&after[..j], &after[j + "</tool_call>".len()..]),
                 None => (after, ""),
             };
-            match serde_json::from_str::<Value>(body.trim()) {
-                Ok(v) if v["name"].as_str().is_some() => calls.push(ToolCall {
-                    id: format!("kiro_{}", calls.len()),
-                    name: v["name"].as_str().unwrap().into(),
-                    args: v.get("args").cloned().unwrap_or(json!({})),
-                    extra: None,
-                }),
-                _ => plain.push_str(body), // not valid: keep it as text rather than lose it
+            match serde_json::from_str::<Value>(body.trim()).ok().and_then(Kiro::call_from) {
+                Some((name, args)) => {
+                    // The same call written twice in one reply is one call.
+                    if !calls.iter().any(|c: &ToolCall| c.name == name && c.args == args) {
+                        calls.push(ToolCall { id: format!("kiro_{}", calls.len()), name, args, extra: None });
+                    }
+                }
+                None => plain.push_str(body), // not valid: keep it as text rather than lose it
             }
             rest = next;
         }
@@ -167,10 +169,33 @@ impl Kiro {
         (plain.trim().to_string(), calls)
     }
 
+    /// Name and arguments from a tool-call object. Accepts `args`, `arguments`, `parameters` or
+    /// `input` (an object, or a JSON string of one), and `{"function":{...}}` wrapping. Missing args stay `{}`.
+    fn call_from(v: Value) -> Option<(String, Value)> {
+        let v = if v["function"].is_object() { v["function"].clone() } else { v };
+        let name = v["name"].as_str().or(v["tool"].as_str())?.to_string();
+        let raw = ["args", "arguments", "parameters", "input"].iter().map(|k| &v[*k]).find(|a| !a.is_null()).cloned().unwrap_or(json!({}));
+        let args = match raw {
+            Value::String(t) => serde_json::from_str(&t).ok().filter(Value::is_object)?,
+            a => a,
+        };
+        Some((name, args))
+    }
+
+    /// The scratch folder holds one Kiro agent, `assistx`, with its own identity and no tools, so
+    /// Kiro's coding-agent prompt and built-in tools are not what the model is told it is.
+    fn write_agent(&self) -> Result<(), String> {
+        let dir = self.scratch.join(".kiro").join("agents");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("kiro scratch folder: {e}"))?;
+        let agent = json!({ "name": "assistx", "description": "AssistX model", "prompt": AGENT_PROMPT, "tools": [], "includeMcpJson": false });
+        std::fs::write(dir.join("assistx.json"), agent.to_string()).map_err(|e| format!("kiro scratch folder: {e}"))
+    }
+
     fn run(&self, req: &Request, on_text: &mut dyn FnMut(&str) -> bool) -> Result<String, String> {
         std::fs::create_dir_all(&self.scratch).map_err(|e| format!("kiro scratch folder: {e}"))?;
+        self.write_agent()?;
         let mut cmd = Command::new(&self.bin);
-        cmd.args(["chat", "--v3", "--no-interactive", "--trust-tools=", "--output-format", "stream-json"]);
+        cmd.args(["chat", "--v3", "--no-interactive", "--trust-tools=", "--trust-workspace", "--agent", "assistx", "--output-format", "stream-json"]);
         if let Some(m) = &self.model {
             cmd.args(["--model", m]);
         }

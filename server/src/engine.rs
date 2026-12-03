@@ -584,8 +584,15 @@ impl Turn {
                     "[core] You answered without searching memory. Call search_memory first (up to 3 queries: the name and the thing asked), review what you find, then answer. If nothing is found, say so and ask." }));
                 continue;
             }
+            // Words written beside tool calls are narration, not a reply: show them as thinking and
+            // keep one visible answer for the step that has no tool calls. (Already-streamed text stays.)
+            let mut reply = reply;
+            let mut narration = reply.thinking.clone();
+            if !reply.tool_calls.is_empty() && !streamed && let Some(t) = reply.text.take() {
+                narration = Some(match narration { Some(n) => format!("{n}\n{t}"), None => t });
+            }
             let msg = model::reply_to_message(&reply);
-            if let Some(th) = &reply.thinking {
+            if let Some(th) = &narration {
                 self.emit("thinking", json!({ "text": th.chars().take(4000).collect::<String>() }));
             }
             let msg_id = insert_message(&self.app, &self.thread, Some(&self.id), "assistant", "assistant", &msg);

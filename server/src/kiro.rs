@@ -230,8 +230,9 @@ impl Kiro {
         std::fs::write(dir.join("assistx.json"), agent.to_string()).map_err(|e| format!("kiro scratch folder: {e}"))
     }
 
-    /// Runs Kiro once. `extra` is added to the end of the prompt. The bool says Kiro saw a native tool call.
-    fn run(&self, req: &Request, extra: &str, on_text: &mut dyn FnMut(&str) -> bool) -> Result<(String, bool), String> {
+    /// Runs Kiro once. `extra` is added to the end of the prompt. Gives the reply, whether Kiro saw a native
+    /// tool call, and its thoughts (thought events, and words said before a native tool call).
+    fn run(&self, req: &Request, extra: &str, on_text: &mut dyn FnMut(&str) -> bool) -> Result<(String, bool, String), String> {
         std::fs::create_dir_all(&self.scratch).map_err(|e| format!("kiro scratch folder: {e}"))?;
         self.write_agent()?;
         let mut cmd = Command::new(&self.bin);
@@ -284,6 +285,8 @@ impl Kiro {
         });
         let deadline = Instant::now() + self.timeout;
         let (mut chunks, mut fin, mut run_error) = (String::new(), None::<String>, None::<String>);
+        // `seg` is the words since the last native tool event; words before one are thoughts.
+        let (mut seg, mut thoughts) = (String::new(), String::new());
         let (mut stopped, mut native) = (false, false);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -294,16 +297,28 @@ impl Kiro {
                         Some("sessionUpdate") if v["data"]["update"]["sessionUpdate"] == "agent_message_chunk" => {
                             if let Some(t) = v["data"]["update"]["content"]["text"].as_str() {
                                 chunks.push_str(t);
+                                seg.push_str(t);
                                 if !on_text(t) {
                                     stopped = true;
                                     break;
                                 }
                             }
                         }
+                        Some("sessionUpdate") if v["data"]["update"]["sessionUpdate"] == "agent_thought_chunk" => {
+                            // Kiro's own reasoning: kept as thinking, never in the reply.
+                            if let Some(t) = v["data"]["update"]["content"]["text"].as_str() {
+                                thoughts.push_str(t);
+                            }
+                        }
                         Some("sessionUpdate") if matches!(v["data"]["update"]["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) => {
                             // Kiro tried one of its own tools. It never reaches the reply; log names only, never args or text.
                             eprintln!("{}", Kiro::native_tool_note(&v["data"]["update"]));
                             native = true;
+                            if !seg.trim().is_empty() {
+                                thoughts.push_str(seg.trim());
+                                thoughts.push('\n');
+                            }
+                            seg.clear();
                         }
                         Some("runFinished") => fin = v["data"]["finalText"].as_str().map(String::from),
                         Some("runError") => run_error = Some(v["data"]["message"].as_str().or(v["data"]["error"].as_str()).map(String::from).unwrap_or_else(|| v["data"].to_string())),
@@ -326,9 +341,16 @@ impl Kiro {
         if let Some(e) = run_error {
             return Err(Kiro::explain(&e));
         }
-        match fin.filter(|t| !t.is_empty()).or(Some(chunks).filter(|t| !t.is_empty())) {
-            Some(t) => Ok((t, native)),
-            None if stopped => Ok((String::new(), native)),
+        // Words said before a native tool call are thoughts: the answer is what came after the last one.
+        // (finalText joins everything, so it is used only when there was no such call.)
+        let spoke_first = native && !seg.trim().is_empty() && seg.len() < chunks.len();
+        let answer = if spoke_first { Some(seg) } else { fin.filter(|t| !t.is_empty()).or(Some(chunks).filter(|t| !t.is_empty())) };
+        if !spoke_first && native {
+            thoughts.clear();
+        }
+        match answer {
+            Some(t) => Ok((t, native, thoughts.trim().to_string())),
+            None if stopped => Ok((String::new(), native, thoughts.trim().to_string())),
             None => {
                 let code = status.and_then(|s| s.code()).map(|c| format!(" (exit {c})")).unwrap_or_default();
                 Err(Kiro::explain(&format!("kiro-cli gave no reply{code}. {}", err.trim())))
@@ -371,7 +393,7 @@ impl Adapter for Kiro {
     fn chat_stream(&self, req: &Request, on_text: &mut dyn FnMut(&str) -> bool, _on_note: &mut dyn FnMut(&str)) -> Result<Reply, String> {
         // With tools on offer a piece may be half a <tool_call> block, so hold the text back.
         let live = req.tools.is_empty();
-        let (mut text, mut native) = self.run(req, "", &mut |t| if live { on_text(t) } else { true })?;
+        let (mut text, mut native, mut thoughts) = self.run(req, "", &mut |t| if live { on_text(t) } else { true })?;
         let (mut plain, mut tool_calls) = Kiro::parse_reply(&text);
         // Some models answer with a native function call, which Kiro refuses and which carries no arguments.
         // The reply then has no tool call: ask again, with a reminder, up to twice.
@@ -380,12 +402,12 @@ impl Adapter for Kiro {
                 break;
             }
             eprintln!("kiro: native function call instead of <tool_call> text; asking again");
-            (text, native) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
+            (text, native, thoughts) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
             (plain, tool_calls) = Kiro::parse_reply(&text);
         }
         if !live && !plain.is_empty() {
             on_text(&plain);
         }
-        Ok(Reply { text: Some(plain).filter(|t| !t.is_empty()), tool_calls, tokens: (text.len() / 4) as u64, thinking: None })
+        Ok(Reply { text: Some(plain).filter(|t| !t.is_empty()), tool_calls, tokens: (text.len() / 4) as u64, thinking: Some(thoughts).filter(|t| !t.is_empty()) })
     }
 }

@@ -382,3 +382,65 @@ fn real_kiro_live_prompt_ends_in_an_assistx_tool_call() {
     let reply = k.chat(&r).unwrap();
     assert!(!reply.tool_calls.is_empty(), "no AssistX tool call; text: {:?}", reply.text);
 }
+
+fn thought(t: &str) -> String {
+    format!("echo '{}'", json!({"type":"sessionUpdate","data":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":t}}}}))
+}
+
+fn native_call() -> String {
+    format!("echo '{}'", json!({"type":"sessionUpdate","data":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"load_resource","status":"in_progress"}}}))
+}
+
+#[test]
+fn thought_chunks_never_reach_the_reply() {
+    let (bin, dir) = fake("thought", &format!("{}\n{}\n{}\n{}", thought("Hmm, "), thought("let me think."), chunk("It is 4."), finished("It is 4.")));
+    let mut got = String::new();
+    let r = kiro(&bin, 20).chat_stream(&req(false), &mut |t| { got.push_str(t); true }, &mut |_| {}).unwrap();
+    assert_eq!(r.text.as_deref(), Some("It is 4."));
+    assert_eq!(got, "It is 4.");
+    assert_eq!(r.thinking.as_deref(), Some("Hmm, let me think."));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn words_before_a_native_tool_event_are_thinking_not_the_answer() {
+    // Real Kiro: narration, a refused native call, then the answer; finalText joins all of it.
+    let body = format!("{}\n{}\n{}\n{}", chunk("Let me search my memory."), native_call(), chunk("Anna lives in Oslo."), finished("Let me search my memory.Anna lives in Oslo."));
+    let (bin, dir) = fake("narration", &body);
+    let r = kiro(&bin, 20).chat_stream(&req(true), &mut |_| true, &mut |_| {}).unwrap();
+    assert_eq!(r.text.as_deref(), Some("Anna lives in Oslo."));
+    assert_eq!(r.thinking.as_deref().map(str::trim), Some("Let me search my memory."));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_native_tool_event_with_no_answer_after_it_keeps_the_old_reply() {
+    let body = format!("{}\n{}\n{}", chunk("Sorry, no."), native_call(), finished("Sorry, no."));
+    let (bin, dir) = fake("noanswer", &body);
+    let r = kiro(&bin, 20).chat_stream(&req(false), &mut |_| true, &mut |_| {}).unwrap();
+    assert_eq!(r.text.as_deref(), Some("Sorry, no."));
+    assert_eq!(r.thinking, None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Real Kiro nudged to use native tools (it narrates, then the call is refused). Run by hand with --ignored.
+/// What Kiro does varies, so this prints what it saw; it fails only if a narration marker is left in the reply.
+#[test]
+#[ignore]
+fn real_kiro_narration_stays_out_of_the_reply() {
+    let r = Request {
+        system: "You are AssistX. Use load_resource and search_memory natively to look up where Anna lives, explaining your thinking as you go, then give the answer.".into(),
+        messages: vec![json!({"role":"user","content":"Where does Anna live?"})],
+        tools: vec![],
+        ..Default::default()
+    };
+    let k = Kiro::new(&agent_core::kiro::bin_path(), Some("claude-haiku-4.5".into()), Duration::from_secs(150));
+    let reply = k.chat(&r).unwrap();
+    let t = reply.text.clone().unwrap_or_default();
+    eprintln!("THINK={:?}", reply.thinking);
+    eprintln!("TEXT_LEN={} THINK_LEN={} CALLS={}", t.len(), reply.thinking.as_deref().map_or(0, str::len), reply.tool_calls.len());
+    // Narration said before a refused native call must be in `thinking`, not in the reply.
+    if let Some(th) = &reply.thinking {
+        assert!(!th.trim().is_empty() && !t.contains(th.trim()), "{reply:?}");
+    }
+}

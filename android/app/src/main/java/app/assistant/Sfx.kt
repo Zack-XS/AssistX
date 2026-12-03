@@ -36,13 +36,6 @@ object Sfx {
         return nm == null || nm.currentInterruptionFilter <= NotificationManager.INTERRUPTION_FILTER_ALL
     }
 
-    /** Effects follow the phone's system volume, so a quiet phone gets quiet clicks. */
-    private fun scaled(ctx: Context, v: Float): Float {
-        val am = ctx.getSystemService(AudioManager::class.java) ?: return v
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_SYSTEM).coerceAtLeast(1)
-        return v * (0.3f + 0.7f * am.getStreamVolume(AudioManager.STREAM_SYSTEM).toFloat() / max)
-    }
-
     /** Load the sounds early (when the app opens), so the first one is not lost. */
     fun warm(ctx: Context) { try { pool(ctx.applicationContext) } catch (e: Exception) { } }
 
@@ -68,8 +61,8 @@ object Sfx {
         if (!allowed(ctx)) return
         try {
             val p = pool(ctx.applicationContext)
-            val v = scaled(ctx, volume)
-            ids[name]?.let { id ->
+            val v = volume // the stream already follows the phone volume
+            synchronized(this) { ids[name] }?.let { id ->
                 val ready = synchronized(this) { if (id in loaded) true else { waiting[id] = v; false } }
                 if (ready) p.play(id, v, v, 1, 0, 1f)
             }

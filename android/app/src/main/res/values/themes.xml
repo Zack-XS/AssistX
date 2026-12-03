@@ -12,6 +12,8 @@
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:enforceStatusBarContrast">false</item>
         <item name="android:colorAccent">@color/ax_ink</item>
+        <!-- The system splash uses the page colour, so there is no flash between splash and first paint. -->
+        <item name="android:windowSplashScreenBackground">@color/page</item>
     </style>
 
     <!-- The voice screen: see-through, full screen, no frame. -->

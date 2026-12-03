@@ -39,12 +39,12 @@ object PlaceWatch {
             ctx.startService(Intent(ctx, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
         }
         if (ok && !CaptureService.active) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Listening places", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.ch_places), NotificationManager.IMPORTANCE_DEFAULT))
             val tap = PendingIntent.getActivity(ctx, 30, Intent(ctx, MainActivity::class.java).setAction(ACTION_START).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             nm.notify(NOTE_ID, Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_assistx)
-                .setContentTitle("You are at $here")
-                .setContentText("Tap to start listening here. It stops when you leave.")
+                .setContentTitle(ctx.getString(R.string.note_place_title, here))
+                .setContentText(ctx.getString(R.string.note_place_text))
                 .setContentIntent(tap)
                 .setAutoCancel(true)
                 .build())

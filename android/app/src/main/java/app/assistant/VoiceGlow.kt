@@ -7,7 +7,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.SweepGradient
-import android.os.Build
 import android.provider.Settings
 import android.view.View
 import kotlin.math.max
@@ -32,16 +31,20 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     private var appear = 0f
     /** "Remove animations" (animation scale 0): one still frame, no spin, breath or ripples. */
     private var calm = false
+    private var corner = 44f
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } // decoration: TalkBack skips it
 
     /** Raw loudness, 0 (quiet) to 1 (loud). Smoothed when drawn. */
     @Volatile var level = 0f
+        set(v) { field = v; if (calm) postInvalidateOnAnimation() }
     /** The glow kept when nothing is heard (thinking, answering). */
     var idle = 0.15f
+        set(v) { field = v; if (calm) postInvalidateOnAnimation() }
 
     /** True while the microphone is open: a soft ripple runs in from the edge every couple of seconds. */
     @Volatile var listening = false
+        set(v) { field = v; if (calm) postInvalidateOnAnimation() }
     private var burst = 0f
     private var nextRipple = 0f
     private val ripples = ArrayList<Float>()
@@ -65,6 +68,7 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     fun feed(rmsDb: Float) { level = ((rmsDb + 2f) / 12f).coerceIn(0f, 1f) }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        corner = (rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: (44f * dp)).coerceIn(16f * dp, 64f * dp)
         // Bright arcs and dim gaps, all white: the arcs are what seems to run round the edge.
         val dim = Color.argb(70, 255, 255, 255)
         val mid = Color.argb(150, 255, 255, 255)
@@ -73,7 +77,6 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        calm = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         val now = System.nanoTime()
         val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
         last = now
@@ -85,7 +88,9 @@ class VoiceGlow(ctx: Context) : View(ctx) {
         // While the microphone is open, a gentle ripple every few seconds keeps it alive.
         if (!calm && listening && t >= nextRipple) { ripples.add(0f); nextRipple = t + 2.6f }
         val target = max(max(level, idle + (if (calm) 0f else 0.05f * sin(t * (2f * Math.PI.toFloat() / 1.4f)))), 0.85f * eb) // idle breathing, or the flare
-        smooth += (target - smooth) * (1f - Math.pow(if (target > smooth) 0.0004 else 0.03, dt.toDouble()).toFloat()) // frame-rate independent, quick up, slow down
+        // Calm: no easing; the glow shows the state at once (clear when listening, brighter with the voice).
+        if (calm) smooth = max(target, if (listening) 0.35f else idle)
+        else smooth += (target - smooth) * (1f - Math.pow(if (target > smooth) 0.0004 else 0.03, dt.toDouble()).toFloat()) // frame-rate independent, quick up, slow down
         val w = width.toFloat()
         val h = height.toFloat()
         val sw = sweep ?: return
@@ -94,10 +99,9 @@ class VoiceGlow(ctx: Context) : View(ctx) {
         sw.setLocalMatrix(matrix)
         paint.shader = sw
         // Layers from the very edge inwards, each fainter: this makes the soft fall-off.
-        val layers = if (Build.VERSION.SDK_INT >= 31) 14 else 8
+        val layers = 14
         val reach = (22f + 70f * smooth + 46f * eb) * dp
         val step = reach / layers
-        val corner = (rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: (44f * dp)).coerceIn(16f * dp, 64f * dp)
         paint.strokeWidth = step * 1.3f
         for (i in 0 until layers) {
             val f = 1f - i / layers.toFloat()
@@ -131,5 +135,9 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     // After a pause (screen off, app switch) do not jump: start timing again from the next frame.
     override fun onDetachedFromWindow() { last = 0L; super.onDetachedFromWindow() }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); postInvalidateOnAnimation() }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        calm = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f // read once, not every frame
+        postInvalidateOnAnimation()
+    }
 }

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -29,6 +30,15 @@ class RingActivity : Activity() {
         // The screen stays on while the alarm rings, so the card never blanks under the sound.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
+        // Back does not hide the card: the alarm is still ringing. Use Snooze or Stop.
+        // onBackPressed is not called at target SDK 36, so register the callback.
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { }
+        bind()
+    }
+
+    /** Font size or rotation changed: rebuild the card so the text follows. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
         bind()
     }
 
@@ -75,7 +85,7 @@ class RingActivity : Activity() {
             setTextColor(ink)
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (120 * dp).toInt()))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (160 * dp).toInt()))
         box.addView(TextView(this).apply {
             text = now.optString("text").ifBlank { getString(R.string.alarm) }
             textSize = 24f
@@ -84,8 +94,8 @@ class RingActivity : Activity() {
             setPadding(0, (8 * dp).toInt(), 0, (40 * dp).toInt())
         })
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = (12 * dp).toInt() } }
-        box.addView(pill(getString(R.string.alarm_snooze, RingService.SNOOZE_MIN), false) { send(RingService.ACTION_SNOOZE) }, lp())
         box.addView(pill(getString(R.string.alarm_stop), true) { send(RingService.ACTION_STOP) }, lp())
+        box.addView(pill(getString(R.string.alarm_snooze, RingService.SNOOZE_MIN), false) { send(RingService.ACTION_SNOOZE) }, lp())
         // Scrolls when the screen is short (landscape, big text) so Snooze and Stop are always reachable.
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -101,14 +111,16 @@ class RingActivity : Activity() {
         RingService.listener = { runOnUiThread { if (RingService.current == null) finish() } }
     }
 
+    /** Android 12 only (SDK 31-32): later versions use the callback registered in onCreate. */
+    @Suppress("DEPRECATION", "GestureBackNavigation")
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Deprecated("Android 12 only")
+    override fun onBackPressed() {}
+
     private fun send(action: String) {
         startService(Intent(this, RingService::class.java).setAction(action))
         finish()
     }
-
-    // Back does not hide the card: the alarm is still ringing. Use Snooze or Stop.
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {}
 
     override fun onDestroy() {
         RingService.listener = null

@@ -122,13 +122,13 @@ object PhoneActions {
 
     private fun notify(ctx: Context, intent: Intent, title: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH, "Phone actions", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH, ctx.getString(R.string.ch_phone_actions), NotificationManager.IMPORTANCE_HIGH))
         val id = (System.currentTimeMillis() and 0xFFFFFF).toInt()
         val pi = PendingIntent.getActivity(ctx, 5000 + (id and 0xFFFF), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(title)
-            .setContentText("Tap to open")
+            .setContentText(ctx.getString(R.string.note_tap_open))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)

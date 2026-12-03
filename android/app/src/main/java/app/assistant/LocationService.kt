@@ -168,16 +168,16 @@ class LocationService : Service() {
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Location", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.ch_location), NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
         val stop = PendingIntent.getService(this, 20, Intent(this, LocationService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 21, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_assistx)
-            .setContentTitle("Location is on")
-            .setContentText("Places go to your own server about every 5 to 15 minutes.")
+            .setContentTitle(getString(R.string.note_location_title))
+            .setContentText(getString(R.string.note_location_text))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), "Turn off", stop).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), getString(R.string.action_turn_off), stop).build())
             .build()
     }
 

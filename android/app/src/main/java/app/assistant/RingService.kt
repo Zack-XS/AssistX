@@ -45,7 +45,7 @@ class RingService : Service() {
         }
         quiet()
         jobId = intent?.getStringExtra("id") ?: ""
-        text = intent?.getStringExtra("text") ?: "Alarm"
+        text = intent?.getStringExtra("text") ?: getString(R.string.alarm)
         sound = intent?.getStringExtra("sound") ?: "default"
         startForeground(NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "assistant:ring").also { it.acquire(RING_MS + 5000) }
@@ -112,7 +112,7 @@ class RingService : Service() {
         val label = text
         current = null
         listener?.invoke()
-        if (how == "missed") Alarms.notify(this, id, "Missed alarm: $label", "alarm")
+        if (how == "missed") Alarms.notify(this, id, getString(R.string.alarm_missed, label), "alarm")
         if (how == "dismiss") Woke.alarmDismissed(applicationContext) // a morning alarm turned off: the morning brief
         if (id.isNotEmpty() && how != "missed") {
             val ctx = applicationContext
@@ -140,7 +140,7 @@ class RingService : Service() {
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.ch_alarms), NotificationManager.IMPORTANCE_HIGH).apply { description = getString(R.string.ch_alarms_desc); setSound(null, null); enableVibration(false) })
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val stop = PendingIntent.getService(this, 10, Intent(this, RingService::class.java).setAction(ACTION_STOP), flags)
         val snooze = PendingIntent.getService(this, 11, Intent(this, RingService::class.java).setAction(ACTION_SNOOZE), flags)
@@ -148,13 +148,13 @@ class RingService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(text)
-            .setContentText("Alarm")
+            .setContentText(getString(R.string.alarm))
             .setCategory(Notification.CATEGORY_ALARM)
             .setOngoing(true)
             .setFullScreenIntent(full, true)
             .setContentIntent(full)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), "Snooze $SNOOZE_MIN min", snooze).build())
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), "Stop", stop).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), getString(R.string.alarm_snooze, SNOOZE_MIN), snooze).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), getString(R.string.alarm_stop), stop).build())
             .build()
     }
 

@@ -95,7 +95,14 @@ class AssistActivity : Activity() {
         }
 
     /** A status or error: shown, and said once to TalkBack. Partial words never come through here, so they stay silent. */
-    private fun status(text: String) { heardText = text; heard.announceForAccessibility(text) }
+    private fun status(text: String) {
+        val same = text == heard.text.toString() // a retry of "Listening…" would repeat; the opening one is read when the view gets focus
+        heardText = text
+        if (!same) heard.announceForAccessibility(text)
+    }
+
+    /** The phone's "remove animations" setting: no glide, no word-by-word fade. */
+    private fun animsOff() = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     /** The answer. "Thinking" breathes; a real answer appears word by word. It never moves. */
     private var answerText: String = ""
@@ -134,7 +141,7 @@ class AssistActivity : Activity() {
     private fun reveal(text: String) {
         revealAnim?.cancel()
         val words = Regex("\\S+").findAll(text).map { it.range }.toList()
-        if (words.isEmpty()) return
+        if (words.isEmpty() || animsOff()) return // the plain text is already shown
         val full = answer.currentTextColor
         val rgb = full and 0x00FFFFFF
         val peak = android.graphics.Color.alpha(full)
@@ -159,6 +166,7 @@ class AssistActivity : Activity() {
 
     /** Let the layout change (a longer line, an answer arriving) glide instead of jump. */
     private fun settle() {
+        if (animsOff()) return
         val tr = android.transition.TransitionSet().setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
             .addTransition(android.transition.ChangeBounds()).addTransition(android.transition.Fade())
             .setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
@@ -185,8 +193,8 @@ class AssistActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding((44 * dp).toInt(), (80 * dp).toInt(), (44 * dp).toInt(), (40 * dp).toInt())
         }
-        heard = TextView(this).apply { textSize = 28f; gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES }
-        answer = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
+        heard = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES }
+        answer = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
         val scroll = ScrollView(this).apply { addView(answer) }
         mic = Button(this).apply {
             text = getString(R.string.voice_talk)
@@ -219,7 +227,9 @@ class AssistActivity : Activity() {
             setOnClickListener { finish() }
         }
         row.addView(close, cell())
-        for (b in listOf(mic, open, close)) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP); b.ellipsize = android.text.TextUtils.TruncateAt.END; b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
+        rowButtons = listOf(mic, open, close)
+        applySizes()
+        for (b in rowButtons) { b.ellipsize = android.text.TextUtils.TruncateAt.END; b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
         // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         top.addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -265,6 +275,20 @@ class AssistActivity : Activity() {
         }
         if (Alarms.token(this).isEmpty()) { status(getString(R.string.voice_connect_first)); setMicEnabled(false); return }
         main.postDelayed({ listen() }, if (WakeService.active) WakeService.HANDOVER_MS else 0)
+    }
+
+    private var rowButtons: List<Button> = emptyList()
+
+    /** Text sizes in sp. Run again when the font size changes (the manifest handles that change itself). */
+    private fun applySizes() {
+        heard.textSize = 28f
+        answer.textSize = 18f
+        for (b in rowButtons) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySizes()
     }
 
     override fun finish() {
@@ -345,6 +369,7 @@ class AssistActivity : Activity() {
     private fun ask(text: String) {
         busy = true
         answerText = getString(R.string.voice_thinking)
+        answer.announceForAccessibility(getString(R.string.voice_thinking)) // once: TalkBack users are not left in silence while it works
         setMicEnabled(false)
         micState = MicState.THINKING
         io.execute {
@@ -355,6 +380,8 @@ class AssistActivity : Activity() {
                 micState = MicState.TALK
                 answerText = reply
                 speak(reply, listenAfter)
+                // The app's voice is silent when media volume is 0: then TalkBack reads the answer instead.
+                if (getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) answer.announceForAccessibility(reply)
             }
         }
     }

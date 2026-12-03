@@ -71,19 +71,19 @@ object PhoneActions {
                     hit.second
                 } else to
                 if (number.count { it.isDigit() } < 3) return fail("\"$to\" is not a phone number")
-                if (tool == "call") Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)) to "Call ${contact ?: number}"
-                else Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", a.optString("message")) to "Text ${contact ?: number}"
+                if (tool == "call") Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)) to ctx.getString(R.string.pa_call, contact ?: number)
+                else Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", a.optString("message")) to ctx.getString(R.string.pa_text, contact ?: number)
             }
             "open_app" -> {
                 val name = a.optString("name").trim()
                 val (label, i) = findApp(ctx, name) ?: return fail("No app called \"$name\" on the phone.")
-                i to "Open $label"
+                i to ctx.getString(R.string.pa_open, label)
             }
             "set_timer" -> {
                 val secs = a.optInt("seconds")
                 val i = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, secs).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 a.optString("label").takeIf { it.isNotBlank() && it != "null" }?.let { i.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-                i to "Timer: " + (if (secs >= 60) "${secs / 60} min" else "$secs s")
+                i to ctx.getString(R.string.pa_timer, if (secs >= 60) ctx.getString(R.string.pa_minutes, secs / 60) else ctx.getString(R.string.pa_seconds, secs))
             }
             "set_phone_alarm" -> {
                 val h = a.optInt("hour"); val m = a.optInt("minute")
@@ -91,7 +91,7 @@ object PhoneActions {
                 val days = a.optJSONArray("days")
                 if (days != null && days.length() > 0) i.putExtra(AlarmClock.EXTRA_DAYS, ArrayList((0 until days.length()).map { days.getInt(it) }))
                 a.optString("label").takeIf { it.isNotBlank() && it != "null" }?.let { i.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-                i to "Alarm at %02d:%02d".format(h, m)
+                i to ctx.getString(R.string.pa_alarm, "%02d:%02d".format(h, m))
             }
             "navigate_to" -> {
                 val dest = a.optString("destination").trim()
@@ -99,7 +99,7 @@ object PhoneActions {
                 // A navigation app that takes a travel mode, else any map app (geo:).
                 val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(dest) + "&mode=" + mode))
                 val i = if (nav.resolveActivity(ctx.packageManager) != null) nav else Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(dest)))
-                i to "Directions to $dest"
+                i to ctx.getString(R.string.pa_directions, dest)
             }
             else -> return fail("this app does not know '$tool' yet; update the app")
         }

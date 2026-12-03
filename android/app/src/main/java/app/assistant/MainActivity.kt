@@ -456,15 +456,24 @@ class MainActivity : Activity() {
 
     private fun hasMic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    /** Alarms and reminders need to show. Ask once, also for installs that were asked about the mic long ago. */
+    private fun askForNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33 || prefs.getBoolean("asked_notifications", false)) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_MIC)
+    }
+
     /** First launch: say why, then ask. The system asks again later if it is ever needed and was refused. */
     private fun askForMicrophoneOnce() {
-        if (prefs.getBoolean("asked_mic", false)) return
+        if (prefs.getBoolean("asked_mic", false)) { askForNotificationsOnce(); return }
         prefs.edit().putBoolean("asked_mic", true).apply()
         if (hasMic()) {
             // The mic came first: alarms and reminders still need to be allowed to show.
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_MIC)
+            askForNotificationsOnce()
             return
         }
+        prefs.edit().putBoolean("asked_notifications", true).apply() // the dialog below asks for both
         dlg()
             .setTitle(R.string.mic_title)
             .setMessage(R.string.mic_message)
@@ -793,9 +802,9 @@ class MainActivity : Activity() {
         // A weak tick right after another buzz is dropped; confirm, reject, heavy and attention always play.
         val weak = kind == "tick" || kind == "click" || kind == "select" || kind == "toggle"
         if (weak && nowMs - lastHaptic < 100) return
-        lastHaptic = nowMs
         val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
         if (!v.hasVibrator()) return
+        lastHaptic = nowMs
         val prims = primitives ?: HashSet<Int>().also { s -> for (p in 1..8) if (v.areAllPrimitivesSupported(p)) s.add(p); primitives = s } // asked once, not on every buzz
         fun comp(vararg parts: Triple<Int, Float, Int>): VibrationEffect? {
             if (!parts.all { it.first in prims }) return null

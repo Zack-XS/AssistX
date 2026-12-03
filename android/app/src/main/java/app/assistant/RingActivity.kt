@@ -34,6 +34,7 @@ class RingActivity : Activity() {
         // onBackPressed is not called at target SDK 36, so register the callback.
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { }
         bind()
+        announce()
     }
 
     /** Font size or rotation changed: rebuild the card so the text follows. */
@@ -47,6 +48,7 @@ class RingActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         bind()
+        announce()
     }
 
     private fun bind() {
@@ -78,7 +80,6 @@ class RingActivity : Activity() {
         }
         // The clock keeps time while it rings, follows the 12 or 24 hour setting, and shrinks instead of clipping.
         box.addView(TextClock(this).apply {
-            contentDescription = getString(R.string.alarm)
             format24Hour = "H:mm"
             format12Hour = "h:mm"
             maxLines = 1
@@ -109,8 +110,13 @@ class RingActivity : Activity() {
             }
         }
         setContentView(scroll)
-        scroll.announceForAccessibility(now.optString("text").ifBlank { getString(R.string.alarm) }) // TalkBack users hear that it is ringing
         RingService.listener = { runOnUiThread { if (RingService.current == null) finish() } }
+    }
+
+    /** TalkBack users hear that it is ringing: once per alarm, not on a font or night change. */
+    private fun announce() {
+        val t = RingService.current?.let { JSONObject(it).optString("text") }.orEmpty().ifBlank { getString(R.string.alarm) }
+        window.decorView.announceForAccessibility(t)
     }
 
     /** Android 12 only (SDK 31-32): later versions use the callback registered in onCreate. */

@@ -71,6 +71,15 @@
     <string name="upd_unfinished">The install did not finish.</string>
     <string name="upd_progress">Downloading: %1$d%%</string>
     <string name="voice_talk">Talk</string>
+    <string name="pa_call">Call %1$s</string>
+    <string name="pa_text">Text %1$s</string>
+    <string name="pa_open">Open %1$s</string>
+    <string name="pa_timer">Timer: %1$s</string>
+    <string name="pa_minutes">%1$d min</string>
+    <string name="pa_seconds">%1$d s</string>
+    <string name="pa_alarm">Alarm at %1$s</string>
+    <string name="pa_directions">Directions to %1$s</string>
+    <string name="notice_snoozing">Snoozing…</string>
     <string name="voice_thinking">Thinking…</string>
     <string name="voice_open">Open app</string>
     <string name="voice_connect_first">Open the app once and connect it to your server first.</string>

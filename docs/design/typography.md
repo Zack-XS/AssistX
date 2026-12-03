@@ -6,41 +6,43 @@ order: 3
 
 # Typography
 
-One font family: **Inter**. It is clear at small sizes, has tabular numbers for times, and has a calm, even shape. Code and machine text use the system monospace.
+No web font is loaded. The page uses the phone's own system font, so it looks native on each phone. Code and machine text use a system monospace. Times and counts use tabular numbers.
 
 | Role | Family |
 |---|---|
-| Sans | `Inter`, then `ui-sans-serif, system-ui, -apple-system, sans-serif` |
-| Mono | `ui-monospace, Menlo, monospace` |
+| Sans (set on `body`) | `ui-sans-serif, system-ui, -apple-system, "Roboto", "Segoe UI", sans-serif` |
+| Mono (`--font-mono`) | `ui-monospace, SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace` |
 
 ## Scale
 
-Seven sizes. Sizes are in px on the web and sp on Android (they grow with the phone's text size).
+Eight sizes, all tokens in `server/examples/dummy-client/index.html` (line 588). Sizes are px on the web and sp on Android (they grow with the phone's text size). The page draws only 12, 14, 16, 17, 22 and 34 px in the normal screens.
 
-| Token | Size / line | Weight | Use |
-|---|---|---|---|
-| `type-display` | 34 / 37 | 700 | Screen title (Today, Plan, Chat, You) |
-| `type-title` | 22 / 28 | 600 | Card title, sheet title |
-| `type-headline` | 17 / 24 | 600 | Row title, section title |
-| `type-body` | 16 / 23 | 400 | Chat text, normal text |
-| `type-small` | 14 / 20 | 400 | Second line of a row, chips, buttons in tight places |
-| `type-caption` | 12 / 16 | 500 | Tab labels, times, meta |
-| `type-mono` | 13 / 19 | 400 | Code, tool steps, tokens |
+| Token | Size | Use |
+|---|---|---|
+| `--fs-display` | 34 | Screen title (Today, Plan, Assistant, Settings) |
+| `--fs-num` | 32 | Big numbers in cards |
+| `--fs-head` | 22 | Card title, sheet title |
+| `--fs-title` | 17 | Row title, section title |
+| `--fs-body` | 16 | Chat text, normal text |
+| `--fs-sm` | 14 | Second line of a row, chips, buttons in tight places, mono text |
+| `--fs-cap` | 12 | Tab labels, times, meta |
+| `--fs-hero` | 44 | Clock face and the largest numbers (a clamp keeps it on small screens) |
 
-Four weights: 400 normal, 500 for row titles and captions, 600 for headings and buttons, 700 for screen titles and the active tab.
+Line height has three tokens: `--lh-tight` 1.15 (titles), `--lh-snug` 1.4 (short text), `--lh-body` 1.5 (reading text and `body`).
+
+Weights in use: 400 normal, 500 captions and some row titles, 600 headings, buttons and the pressed segment, 700 the few screen-title and active-tab cases.
 
 ## Rules
 
-- **Tight titles.** Display and title use letter spacing `-0.02em`. Body uses `0`. Caption uses `+0.01em`.
+- **Tight titles.** Screen titles use letter spacing `-0.02em` (the most used value). A few small labels use `+0.01em`. Body uses `0`.
 - **Numbers line up.** Times, counts and money use tabular numbers (`font-variant-numeric: tabular-nums`).
 - **Short lines.** Reading text stays under about 68 characters wide, even on desktop.
 - **Weight before size.** To stand out, change weight or colour (`mute`) first. Add a new size last.
 - **Sentence case** for every label and button. No all-caps blocks.
 - **Large text.** Layouts must work at 200% text size: text wraps, nothing is cut. See [Accessibility](accessibility.md).
-- Big numbers (timers, the alarm clock face) use `type-number` (44 / 48, 500). It is the only size outside the seven.
+- Use the size tokens. Do not type a raw `font-size` in a rule or an inline style.
 
 ## Gaps
 
-- Inter is named but not bundled. On the phone the page falls back to the system font, so the look differs per phone. The page also names `Space Grotesk`, which is not loaded.
-- The page uses 16 font sizes (11 to 48 px). They map to the scale above, apart from clock faces.
+- The page has two raw sizes in JavaScript-built views: `20px` (not on the scale) and `17px` (same as `--fs-title`). Use the tokens.
 - Native screens set sizes by hand (`AssistActivity.kt`: 28 and 18).

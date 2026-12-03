@@ -16,8 +16,8 @@ The one rule: **a buzz confirms something the user did or must know now. Nothing
 2. **Tied to an action or a moment.** A buzz happens at the same instant as the tap, the snap or the result. Never late, never on its own.
 3. **Short and crisp.** UI buzzes are under 30 ms each. Crisp beats strong.
 4. **Never the only signal.** Every buzz goes with something you can see or hear ([Accessibility](accessibility.md)).
-5. **The user is in charge.** One switch turns all UI buzzes off. The system's own "touch feedback" setting is respected too.
-6. **Quiet when quiet.** No UI buzzes during a call, in Do Not Disturb (except alarms) or when the screen is off.
+5. **The user is in charge.** One switch (Settings, General, Vibration) turns all UI buzzes off. The system's own "touch feedback" setting is respected too.
+6. **Quiet when quiet.** No UI buzzes during a call or when the screen is off. Do Not Disturb is left to Android: the app sets the touch usage and does not read the Do Not Disturb filter itself. Alarms ring on their own channel.
 
 ## The haptic set
 
@@ -25,12 +25,12 @@ These are the only UI buzzes. Use the name in code and in reviews.
 
 | Token | Feels like | Use for | Android (what ships) | Fallback |
 |---|---|---|---|---|
-| `haptic-tick` | the lightest tap | sliders and pickers stepping, a list snapping, a segment changing | `PRIMITIVE_TICK` (`PRIMITIVE_LOW_TICK` for the old `select`) | `EFFECT_TICK` |
+| `haptic-tick` | the lightest tap | sliders and pickers stepping, a list snapping, a segment or tab changing | `PRIMITIVE_TICK` at 0.6 (`PRIMITIVE_LOW_TICK` for the old `select`) | `EFFECT_TICK` |
 | `haptic-click` | a firm tap | a toggle, a chip, a tab, a button that does something small, mic on | `PRIMITIVE_CLICK` at 0.7 | `EFFECT_CLICK` |
-| `haptic-confirm` | a tap with a little lift | something saved, sent or done: answer finished, item added, event saved | `PRIMITIVE_TICK` + `PRIMITIVE_CLICK`, 70 ms apart | `EFFECT_DOUBLE_CLICK` |
-| `haptic-reject` | two short knocks | something failed or was refused: error, can't do that | 2 × `PRIMITIVE_CLICK`, 90 ms apart | `EFFECT_DOUBLE_CLICK` |
-| `haptic-heavy` | a deep thud | long press, drag start, a destructive step (delete) armed | `PRIMITIVE_CLICK` at full strength + `PRIMITIVE_TICK` | `EFFECT_HEAVY_CLICK` |
-| `haptic-attention` | a soft rise | the assistant needs you now: an approval card appears | `PRIMITIVE_QUICK_RISE` + `PRIMITIVE_CLICK` | `EFFECT_HEAVY_CLICK` |
+| `haptic-confirm` | a tap with a little lift | something saved, sent or done: answer finished, item added, event saved | `PRIMITIVE_TICK` 0.6 + `PRIMITIVE_CLICK` 0.9, 70 ms apart | `EFFECT_DOUBLE_CLICK` |
+| `haptic-reject` | two short knocks | something failed or was refused: error, can't do that | `PRIMITIVE_CLICK` 0.9 + `PRIMITIVE_CLICK` 0.7, 90 ms apart | `EFFECT_DOUBLE_CLICK` |
+| `haptic-heavy` | a deep thud | long press, drag start, a destructive step (delete) armed | `PRIMITIVE_CLICK` at 1.0 + `PRIMITIVE_TICK` 0.5, 40 ms apart | `EFFECT_HEAVY_CLICK` |
+| `haptic-attention` | a soft rise | the assistant needs you now: an approval card appears | `PRIMITIVE_QUICK_RISE` 0.6 + `PRIMITIVE_CLICK` 0.9, 40 ms apart | `EFFECT_HEAVY_CLICK` |
 
 Not UI buzzes, and handled by their own system:
 
@@ -75,7 +75,7 @@ Anything else                                  → no buzz
 
 ### Android (Kotlin)
 
-**1. The shipped app plays compositions** (step 3), so the six tokens feel the same on every phone. It reads the system touch-feedback setting itself and skips the buzz when the screen is off or a call is on. A view's own feedback is fine for native widgets that have no token:
+**1. The shipped app plays compositions** (step 3), so the six tokens feel the same on every phone. `MainActivity.haptic` skips the buzz when the Vibration switch is off, the screen is off, a call is on (`MODE_IN_CALL` or `MODE_IN_COMMUNICATION`), the system touch-feedback setting is off, or the phone has no vibrator. A view's own feedback is fine for native widgets that have no token:
 
 ```kotlin
 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
@@ -98,7 +98,7 @@ fun haptic(kind: String) = runOnUiThread {
 }
 ```
 
-**3. Compositions.** Check the motor can play them first; old or cheap motors can't, and then the fallback in the table plays. A weak buzz (`tick`, `click`) right after another buzz (under 100 ms) is dropped.
+**3. Compositions.** Check the motor can play them first; old or cheap motors can't, and then the fallback in the table plays. A weak buzz (`tick`, `click`, and the old `select`, `toggle`) within 100 ms of another buzz is dropped. `confirm`, `reject`, `heavy` and `attention` always play. Primitive support is asked once and kept.
 
 ```kotlin
 val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
@@ -133,9 +133,11 @@ The page never calls the motor itself inside the app. It calls one helper:
 
 ```js
 hap("confirm");   // tick | click | confirm | reject | heavy | attention
+// The page still sends the old names: select, toggle, success, error.
+// The app maps them: select = tick (low), toggle = click, success = confirm, error = reject, warn = attention.
 ```
 
-`hap()` checks the user's Vibration switch, drops repeats (one `tick` per 40 ms, any buzz at most 10 per second) and calls `NativeApp.haptic`. Outside the app it falls back to `navigator.vibrate` with a short time (5-20 ms). iPhones' Safari has no `navigator.vibrate`; nothing happens, and that is fine.
+`hap()` checks the user's Vibration switch, drops any buzz within 100 ms of the last one (at most 10 a second; `error` and `attention` skip this rule) and calls `NativeApp.haptic`. The page also tells the app the switch with `NativeApp.setHaptics`, and the app keeps its own copy. Outside the app it falls back to `navigator.vibrate` with a short time (5 to 20 ms; confirm, reject and attention use a short pattern). iPhones' Safari has no `navigator.vibrate`; nothing happens, and that is fine.
 
 ## Battery and comfort
 
@@ -156,7 +158,7 @@ hap("confirm");   // tick | click | confirm | reject | heavy | attention
 
 - The emulator has no motor. Test on a real phone, with the system touch feedback both on and off.
 - Test on one phone with a good motor (Pixel) and one cheap phone. The fallbacks must still feel clean.
-- Check: Vibration switch off → no UI buzz anywhere; Do Not Disturb on → alarm still buzzes, UI buzzes don't; alarm dismissed → motor stops at once.
+- Check: Vibration switch off → no UI buzz anywhere; touch feedback off in Android → no UI buzz; on a call → no UI buzz; alarm dismissed → motor stops at once. Do Not Disturb is not checked by the app (the touch usage is the only hook).
 - Code review asks: which token, why here, does it pair with a visual, is it inside a loop? ([Code review](../quality/reviews.md)).
 
 ## Never
@@ -172,7 +174,7 @@ hap("confirm");   // tick | click | confirm | reject | heavy | attention
 
 Where the app differs today (checked 2026-11-25). `index.html` is the app page, `android/app/src/main/assets/index.html` (same file as `server/examples/dummy-client/index.html`). Kotlin files are in `android/app/src/main/java/app/assistant/`.
 
-> Status: gaps 1 to 7 are fixed in the app; the list is kept as history. Gap 8 stays: the bridge also accepts `select`, `toggle`, `success`, `error` and `warn`.
+> Status: gaps 1 to 7 are fixed in the app; the list is kept as history. Gap 8 stays: the page still sends `select`, `toggle`, `success` and `error` (22 of its calls say `success`), and the bridge accepts `warn` too. Audio focus: haptics take none. Only the thinking loop in `Sfx.kt` asks for transient audio focus (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`) and gives it back in `stopLoop`.
 
 1. **Alarm can crash on Android 12.** `RingService.kt:82-84` calls `vibrate(effect, VibrationAttributes)`, which is API 33. The app's `minSdk` is 31, and there is no version check. Guard it as in step 4.
 2. **Buzzing while the answer streams.** `index.html:1816` calls `hapTalk()` on every `message.delta`, about 7 buzzes a second for the whole answer. Remove it; keep one `confirm` when the answer is done.

@@ -75,7 +75,7 @@ h1,h2,h3{margin:0;letter-spacing:-.015em}
 .nav svg{flex:none}
 .nav .count{margin-left:auto;font-size:0.8125rem;color:var(--faint)}
 .side .me{margin-top:auto;padding:12px 10px 4px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px}
-.side .me .who{flex:1;min-width:0}.side .me .who b{display:block;font-size:0.8438rem}.side .me .who span{font-size:0.8125rem;color:var(--mute)}
+.side .me .who{flex:1;min-width:0}.side .me .who b{display:block;overflow-wrap:anywhere;font-size:0.8438rem}.side .me .who span{font-size:0.8125rem;color:var(--mute)}
 .main{min-width:0;padding:28px 36px 64px}
 .top{display:flex;align-items:center;gap:12px;margin:0 0 24px}
 .top h1{font-size:1.625rem;flex:1}
@@ -151,24 +151,26 @@ tr.row.fresh{animation:flash 1.6s var(--ease)}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--raised);box-shadow:var(--pop);z-index:21;transform:translateX(100%);transition:transform .32s var(--ease);display:flex;flex-direction:column}
 .drawer.on{transform:none}
 .drawer .dh{display:flex;align-items:center;gap:12px;padding:20px 22px;border-bottom:1px solid var(--line)}
-.drawer .dh .t{flex:1;min-width:0}.drawer .dh h2{font-size:1.125rem}
-.drawer .db{padding:18px 22px;overflow:auto;flex:1}
+.drawer .dh .t{flex:1;min-width:0}.drawer .dh h2{font-size:1.125rem;overflow-wrap:anywhere}
+.drawer .db{padding:18px 22px;overflow:auto;overflow-x:hidden;flex:1;min-width:0}.drawer .db>*{min-width:0}
 .drawer .sec{margin:0 0 22px}
 .drawer .sec h3{font-size:0.8125rem;font-weight:500;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin:0 0 8px}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:0.875rem}
 .kv+.kv{border-top:1px solid var(--line2)}
-.kv span{color:var(--mute)}
-.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kv span{color:var(--mute)}.kv b{overflow-wrap:anywhere;min-width:0;text-align:right}
+@media (min-width:761px){.drawer .btn{min-height:40px}}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.actions .btn{min-width:0;white-space:normal;height:auto;padding-top:6px;padding-bottom:6px;overflow-wrap:anywhere}
+@media (max-width:399px){.actions{grid-template-columns:minmax(0,1fr)}}
 .phone{display:flex;align-items:center;gap:12px;padding:10px 0}
 .phone+.phone{border-top:1px solid var(--line2)}
-.phone .t{flex:1;min-width:0}.phone .t b{font-weight:500;display:block;font-size:0.875rem}.phone .t span{font-size:0.8125rem;color:var(--mute)}
+.phone .t{flex:1;min-width:0}.phone .t b{overflow-wrap:anywhere;font-weight:500;display:block;font-size:0.875rem}.phone .t span{font-size:0.8125rem;color:var(--mute)}
 .danger-zone{border:1px solid color-mix(in srgb,var(--bad) 30%,var(--line));border-radius:12px;padding:14px}
-.danger-zone p{margin:0 0 10px;font-size:0.8125rem;color:var(--mute)}
+.danger-zone p{overflow-wrap:anywhere;margin:0 0 10px;font-size:0.8125rem;color:var(--mute)}
 .modal{position:fixed;inset:0;display:grid;place-items:center;z-index:30;padding:20px;pointer-events:none}
 .modal .box{pointer-events:auto;width:100%;max-width:420px;background:var(--raised);border-radius:18px;box-shadow:var(--pop);padding:24px;opacity:0;transform:translateY(10px) scale(.98);transition:opacity .22s,transform .28s var(--ease)}
 .modal.on .box{opacity:1;transform:none}
-.modal h2{font-size:1.125rem;margin:0 0 6px}
-.modal p{color:var(--mute);font-size:0.875rem;margin:0 0 18px}
+.modal h2{font-size:1.125rem;margin:0 0 6px;overflow-wrap:anywhere}
+.modal p{overflow-wrap:anywhere;color:var(--mute);font-size:0.875rem;margin:0 0 18px}
 .modal .row{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .code{font:600 1.625rem/1.2 ui-monospace,Menlo,monospace;letter-spacing:.1em;text-align:center;padding:18px;border-radius:12px;background:var(--field);user-select:all;margin:4px 0 6px;animation:rise .4s var(--ease) both}
 .toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:40}
@@ -635,8 +637,9 @@ let modalN = 0;
 function modal(kids, onClose) {
   const back = document.activeElement, title = kids[0], tid = "mtitle" + ++modalN; if (title && title.tagName === "H2") title.id = tid;
   const s = h("div", { class: "scrim", style: "z-index:29" }), m = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": tid }, h("div", { class: "box" }, ...kids));
+  document.body.style.overflow = "hidden";
   const free = lockBg([m]), tab = trapTab(m);
-  const close = () => { m.inert = true; s.classList.remove("on"); m.classList.remove("on"); setTimeout(() => { s.remove(); m.remove(); }, 260); document.removeEventListener("keydown", esc); free(); if (back && document.body.contains(back)) back.focus(); if (onClose) onClose(); };
+  const close = () => { m.inert = true; s.classList.remove("on"); m.classList.remove("on"); setTimeout(() => { s.remove(); m.remove(); }, 260); document.removeEventListener("keydown", esc); free(); document.body.style.overflow = drawerEl ? "hidden" : ""; if (back && document.body.contains(back)) back.focus(); if (onClose) onClose(); };
   const esc = e => { if (e.key === "Escape") close(); else tab(e); };
   s.onclick = close; document.addEventListener("keydown", esc);
   document.body.append(s, m); requestAnimationFrame(() => { s.classList.add("on"); m.classList.add("on"); });

@@ -81,7 +81,7 @@ h2:hover .anchor,h3:hover .anchor,.anchor:focus-visible{opacity:1}
 .tablewrap table{margin:0}
 .prose pre{max-width:100%}
 .rdesc{color:var(--mute);font-size:var(--fs-caption)}
-.skip:focus{left:var(--space-6);top:var(--space-6);background:var(--card);padding:var(--space-3) var(--space-5);border-radius:var(--radius-sm);z-index:50}
+.skip:focus{left:var(--space-6);top:var(--space-6);background:var(--card);padding:var(--space-3) var(--space-5);min-height:44px;display:inline-flex;align-items:center;border-radius:var(--radius-sm);z-index:50}
 
 .layout{min-height:100vh}
 .icon{display:inline-flex;align-items:center;justify-content:center;color:inherit}
@@ -117,6 +117,7 @@ h2:hover .anchor,h3:hover .anchor,.anchor:focus-visible{opacity:1}
 .nav .section{margin:var(--space-5) 0 0;padding:0 var(--space-3)}
 .nav .section > .stitle{display:block;font-size:var(--fs-caption);font-weight:var(--fw-600);letter-spacing:.01em;color:var(--mute);text-transform:uppercase;padding:0 var(--space-3) var(--space-2)}
 .nav .section > .stitle a{color:var(--mute)}
+.nav .section > .stitle a{display:inline-block;padding:4px 0;margin:-4px 0}
 .nav .section > .stitle a:hover{color:var(--text);text-decoration:none}
 .nav .pl{display:block;padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm);color:var(--text);font-size:var(--fs-small)}
 .nav .pl:hover{background:var(--field);text-decoration:none}
@@ -300,10 +301,10 @@ h2:hover .anchor,h3:hover .anchor,.anchor:focus-visible{opacity:1}
 
 /* roadmap sub-pages: visual first, notes folded */
 .rm-details{margin-top:var(--space-8);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);background:var(--card)}
-.rm-details>summary{cursor:pointer;font-weight:var(--fw-600);color:var(--accent);list-style:none}
+.rm-details>summary{display:flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-weight:var(--fw-600);color:var(--accent);list-style:none}
 .rm-details>summary::-webkit-details-marker{display:none}
-.rm-details>summary::before{content:"+ "}
-.rm-details[open]>summary::before{content:"− "}
+.rm-details>summary::before{content:"+"}
+.rm-details[open]>summary::before{content:"−"}
 .rm-details[open]>summary{margin-bottom:var(--space-4)}
 .showcase.roadmap:first-of-type{margin-top:var(--space-5);border-top:0;padding-top:0}
 
@@ -466,7 +467,7 @@ body.hm{background:var(--page);color:var(--text)}
 .hm-more,.hm-foot a{min-height:44px;display:inline-flex;align-items:center}
 @media (min-width:840px) and (pointer:fine){.swatch .meta .val,.hm-more,.hm-foot a{min-height:24px}}
 /* Phone: 44px tap areas. Links in table cells, headings and roadmap text grow their hit area with padding and cancel it with margin, so the layout keeps its height. */
-@media (max-width:839px){.btn{min-height:44px}.anchor{display:inline-block;min-width:44px;text-align:center;padding:14px 0;margin:-14px 0}td a,h2 a:not(.anchor),.stitle a,.rm-details p a{display:inline-block;padding:14px 0;margin:-14px 0}}
+@media (max-width:839px){.btn{min-height:44px}.anchor{display:inline-block;min-width:44px;text-align:center;padding:14px 0;margin:-14px 0}td a{min-width:44px;text-align:center}.hm-foot a{min-width:44px;justify-content:center}td a,h2 a:not(.anchor),.stitle a,.rm-details p a{display:inline-block;padding:14px 0;margin:-14px 0}}
 .swatch .meta .val:hover{color:var(--accent);text-decoration:underline}
 .ui-state-btns{display:flex;flex-wrap:wrap;gap:var(--space-3);margin:0 0 var(--space-5)}
 .smart-card{max-width:380px;margin:0 0 var(--space-5)}

@@ -1,5 +1,5 @@
 ---
-title: Using Kiro as the model
+title: Using Kiro as the AssistX model
 description: Run AssistX replies through kiro-cli instead of a local or mock model.
 order: 50
 ---

@@ -38,7 +38,8 @@ fn android_assets_are_the_same_page() {
 fn page_has_one_inline_script_and_a_csp() {
     let p = page();
     assert_eq!(p.matches("<script>").count(), 1);
-    assert_eq!(p.matches("<script").count(), 1, "no outside scripts");
+    // One more inline script is allowed: the tiny theme-boot snippet that sets the saved theme before first paint.
+    assert_eq!(p.matches("<script").count() - p.matches("<script id=\"theme-boot\">").count(), 1, "no outside scripts");
     assert!(p.contains("http-equiv=\"Content-Security-Policy\""));
     assert!(p.contains("default-src 'none'"));
     assert!(p.contains("object-src 'none'") && p.contains("base-uri 'none'") && p.contains("form-action 'none'"));
@@ -99,8 +100,8 @@ fn page_bridge_calls_stay_inside_the_frozen_contract() {
         "hasDictation", "healthState", "holdEnd", "holdStart", "installUpdate", "locationState", "notifyApps",
         "notifyState", "openAlarmSettings", "openAssistantSettings", "openNotifySettings", "openOverlaySettings",
         "openUrl", "pageReady", "phoneActions", "postNotice", "readPhoto", "saveConfig", "saveDevice", "scanLan",
-        "setAutoUpdate", "setCapture", "setHealth", "setLocation", "setSfx", "setTheme", "setWake", "setupFix",
-        "setupState", "sfx", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
+        "setAutoUpdate", "setCapture", "setHaptics", "setHealth", "setLocation", "setSfx", "setTheme", "setWake", "setupFix",
+        "setupState", "sfx", "sfxEnabled", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
         "updateInfo", "voiceState",
     ].into_iter().map(String::from).collect();
     let extra: Vec<_> = all.difference(&allowed).collect();
@@ -147,4 +148,87 @@ fn page_escapes_model_text_with_text_content_only() {
     assert!(!s.contains("img.src"));
     // The page only ever uses a data: image source; there is no remote <img> tag.
     assert!(!s.contains("<img "));
+}
+
+#[test]
+fn task_lists_use_a_short_title_not_the_raw_prompt() {
+    let p = page();
+    assert!(p.contains("function taskTitle(j)") && p.contains("function taskNote(j)"));
+    assert!(!p.contains("u.j.name || u.j.text") && !p.contains("(j.name || j.text)"), "a list still shows the raw prompt");
+    // The edit form still holds the full prompt.
+    assert!(p.contains("text.value = j ? j.text : \"\";"));
+}
+
+#[test]
+fn skill_market_screen_and_admin_list_are_in_the_page() {
+    let p = page();
+    let s = script(&p);
+    // Settings has a Skill market page; it reads the catalog from the production branch and keeps a copy for offline.
+    assert!(s.contains("\"Skill market\"") && s.contains("subMarket"));
+    assert!(s.contains("Zack-XS/AssistX/production/market/") && s.contains("market.cache"));
+    // A normal account asks with url + hash; the admin sees a Waiting for you list with Approve and Reject.
+    assert!(s.contains("\"/v1/skills/requests\"") && s.contains("Request download") && s.contains("sha256: s.sha256"));
+    assert!(s.contains("Waiting for you") && s.contains("/approve") && s.contains("/reject"));
+    assert!(s.contains("\"Approve\"") && s.contains("\"Reject\""));
+    // Text from the catalog and requests is shown with textContent only, never innerHTML.
+    let m = s.split("async function subMarket").nth(1).and_then(|t| t.split("async function subRecipes").next()).unwrap_or("");
+    assert!(!m.contains("innerHTML") && !m.contains("insertAdjacentHTML"));
+    // The phone page holds no secret.
+    assert!(!m.contains("Bearer ") && !m.contains("srv_"));
+}
+
+#[test]
+fn page_ready_is_the_last_call_so_a_script_error_leaves_it_unsent() {
+    // The app offers an update when the page never says it is ready. That only works if the call comes
+    // after init and is not inside a try that wraps the whole start-up.
+    let p = page();
+    let s = script(&p);
+    let init = s.find("(function init()").expect("init");
+    let ready = s.rfind("NA.pageReady").expect("ready call");
+    assert!(ready > init, "pageReady must come after init");
+    assert!(s[ready..].lines().count() <= 2, "nothing runs after the ready call");
+}
+
+#[test]
+fn first_run_setup_screen_is_in_the_page() {
+    let p = page();
+    let s = script(&p);
+    assert!(s.contains("async function firstRun()") && s.contains("firstRun().finally(tourWelcome)"));
+    assert!(s.contains("first-10-minutes.md") && s.contains("\"/v1/tokens\"") && s.contains("setupAsked"));
+    assert!(!s.contains("localStorage.setItem(\"tok"), "the setup token is never stored");
+}
+
+#[test]
+fn intelligence_page_has_the_source_picker_and_kiro_models() {
+    let p = page();
+    assert!(p.contains("\"/v1/models/kiro\"") && p.contains("save({ source: x.id })") && p.contains("Use default"), "source picker and Kiro model pickers");
+    assert!(!p.contains("claude-opus") && !p.contains("claude-sonnet"), "Kiro model ids come from the CLI, not the page");
+    assert!(p.contains("source_is_server_default") && p.contains("This is the server default"), "Kiro-boot copy");
+    assert!(p.contains("is not used. A local model answers instead."), "local-only note");
+}
+
+/// The custom properties written in the first `{...}` after `marker`.
+fn props_after(page: &str, marker: &str) -> std::collections::BTreeMap<String, String> {
+    let rest = &page[page.find(marker).unwrap_or_else(|| panic!("missing block {marker}")) + marker.len()..];
+    let body = &rest[..rest.find('}').unwrap()];
+    format!("{}{}", marker.rsplit('{').next().unwrap(), body)
+        .split(';')
+        .filter_map(|d| d.split_once(':'))
+        .filter(|(k, _)| k.trim().starts_with("--"))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+#[test]
+fn dark_colours_match_in_the_theme_block_and_the_no_script_copy() {
+    let p = page();
+    let mut dark = props_after(&p, "html[data-resolved=dark]{--page");
+    dark.extend(props_after(&p, "html[data-resolved=dark]{color-scheme:dark;--on-bad"));
+    let nojs = props_after(&p, "html:not([data-resolved]){color-scheme:dark;--page");
+    assert_eq!(dark, nojs, "the no-script dark set drifted from the dark set");
+    assert_eq!(
+        props_after(&p, "html[data-resolved=dark]{--line:#8f8f8f"),
+        props_after(&p, "html:not([data-resolved]){--line:#8f8f8f"),
+        "the high-contrast dark sets drifted"
+    );
 }

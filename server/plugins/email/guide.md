@@ -22,6 +22,23 @@ Use the one-step tools first.
 | answer a mail (saved, not sent) | `reply_draft` |
 | actually send it | `send` (always asks the user) |
 
+## Flows
+
+- **Triage** ("what needs me?"): `summarize_inbox {}`. Say what needs a reply first, then the rest in one line each. Do not read every mail aloud.
+- **Find**: person -> `mail_from {sender}`; subject, date or words -> `search {query: "subject:invoice newer_than:30d"}`. If it finds nothing, widen once (drop a word, longer date range), then say so.
+- **Summarize one mail**: `read_latest {from}` or `read {id}`, then give two or three plain sentences. Skip the footer and the ads.
+- **Draft a reply**: `quick_reply {from, body}`, then say `replying_to` and that it is saved, not sent. Ask whether to send. Only a clear "send it" leads to `send`.
+- **New mail to someone**: `draft {to, subject, body}`. If you do not have the address, ask. Do not take one from another mail.
+
+## Errors -> what to do
+
+| The tool says | You do |
+|---|---|
+| not connected | Tell the user: Settings, Integrations, Email. Do not retry. |
+| no mail found | Try `search` with fewer words once, then say none was found. |
+| `ignored` words in a search | Say which words could not be used; the rest did run. |
+| the user did not give a sender or text | Ask for it. Do not invent a body. |
+
 ## Tools
 
 - `unread` `{max?}`, `mail_from` `{sender, max?}`, `read_latest` `{from?, subject?}` and `quick_reply` `{from?, subject?, body, reply_all?}` find the mail by plain words, then work like `inbox`, `search`, `read` and `reply_draft`. `quick_reply` answers the newest match and tells you which mail it answered (`replying_to`): say that back. It never sends. If it finds none, use `search`.

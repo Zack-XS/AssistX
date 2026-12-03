@@ -44,6 +44,10 @@ The local address is `AGENT_LOCAL_MODEL_BASE` (default `http://127.0.0.1:11434/v
 - `cloud`: the cloud profile Auto (Mix) may move up to (default `lumo`).
 - `cloud_upgrade`: `ask` (default), `auto`, or `never`.
 
+**Source (Settings, Intelligence).** `PATCH /v1/models {"source": ...}` is the top-level choice of who answers: `proton` (the Lumo browser bridge, profile `lumo`), `local-smart` (profile `local-smart`) or `kiro` (Kiro CLI). `claude` and `gemini` are listed as "Not Built" and refused (400). `""` or `null` clears it. A chosen source answers chats, background jobs, dreaming, builds and plugin tasks; the advanced `mode` and per-job profiles apply only when no source is chosen. A server booted with `AGENT_MODEL_KIND=kiro` uses `kiro` until another source is chosen. `GET /v1/models` returns `source` and `sources: [{id, label, built, ready, note}]`; `note` says in plain words why a backend is not ready (no bridge, no `kiro-cli`). With Proton Bridge chosen and no bridge, turns fail with "Proton Bridge is not set up" and do not fall back to another model.
+
+**Kiro models.** `PATCH /v1/models {"kiro": {"default": "auto", "tasks": {"chat": "<id>", "dreaming": null}}}`. Jobs: `chat`, `dreaming`, `background`, `build`, `plugin:<id>`; `null` or `""` means "Use default". A turn uses the first override found, most specific first (an active plugin, then its job kind), else the default (`auto`, or `AGENT_KIRO_MODEL` when set). The id goes to `kiro-cli chat ... --model <id>`; the call stays stateless with Kiro's own tools denied. `GET /v1/models/kiro` (owner) lists ids from `kiro-cli chat --list-models --format json`; on failure it returns `{models: [], error}` and the page offers a text box.
+
 **Per chat.** A chat may pick its own: `POST /v1/threads {"model": ...}` or `PATCH /v1/threads/{id} {"model": ...}` with `auto-local`, `auto-mix` or a profile id; `null` (or `"default"`) follows `mode` above.
 
 The chat's pick decides where a turn starts and how far `use_bigger_model` may go (an `auto-local` chat never reaches the cloud). Pinning a cloud profile needs the owner; local picks and the two auto modes are fine for a client token.

@@ -10,7 +10,6 @@ android/dist/
 server/data/
 server/data-test/
 server/.token
-server/node/
 server/docs-retired/
 
 # IDE and system
@@ -28,3 +27,8 @@ node_modules/
 # Home page GitHub cache (made by `docs-site fetch`)
 docs-site/github.json
 docs-site/out/
+
+# Android signing keys
+*.jks
+*.keystore
+keystore.properties

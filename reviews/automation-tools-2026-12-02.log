@@ -1,0 +1,2 @@
+automation-tools: before fix, a_scheduled_task_gets_the_plugin... FAILED (no ### plugin:spotify in system). After fix: golden 151 passed, 0 failed (server, mock model, cargo test -j1).
+skills: before fix, skill_mixups_in_a_task_get_a_plain_way_forward FAILED (bare skill name: No item in the index). After: golden 153, skills 7, intelligence_source 6 passed (server, mock, -j1).

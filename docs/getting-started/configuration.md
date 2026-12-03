@@ -15,6 +15,8 @@ Defaults below are read from `server/src/config.rs` and the modules that use the
 | `AGENT_PORT` | 8787 | Port to listen on. |
 | `AGENT_BIND` | 127.0.0.1 | Address to listen on. Anything else is opt-in; use a private tunnel. |
 | `AGENT_ALLOWED_HOSTS` | (none) | Extra `Host` values accepted besides 127.0.0.1:<port>. |
+| `AGENT_AUTH_FAILS_PER_MINUTE` | 10 | Wrong tokens per minute from one address before 429. 0 = no limit ([HTTPS](../security/https-remote.md)). |
+| `AGENT_TRUST_PROXY` | off | `1` = trust `X-Forwarded-For` from a loopback proxy. |
 | `AGENT_ALLOWED_ORIGINS` | (none) | Browser origins allowed (the app's page: `https://appassets.androidplatform.net`). |
 | `AGENT_DATA_DIR` | data | Where the database, tokens and files live. |
 | `AGENT_PLUGINS_DIR` | plugins | Plugin folder. |

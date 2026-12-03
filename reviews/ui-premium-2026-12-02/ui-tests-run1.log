@@ -1,0 +1,15 @@
+PASS pageReady sent once on a healthy start - calls=1 errors=0
+PASS script error in init leaves pageReady unsent - calls=0
+PASS 320px light home: no sideways scroll - overflow=0px
+PASS 320px light plan: no sideways scroll - overflow=0px
+PASS 320px light chat: no sideways scroll - overflow=0px
+PASS 320px light settings: no sideways scroll - overflow=0px
+PASS 320px dark home: no sideways scroll - overflow=0px
+PASS 320px dark plan: no sideways scroll - overflow=0px
+PASS 320px dark chat: no sideways scroll - overflow=0px
+PASS 320px dark settings: no sideways scroll - overflow=0px
+PASS safe area: title below 47px status bar - title top=78
+PASS safe area: tab bar above 34px gesture bar - tabs bottom=796
+PASS reduced motion: no running animations over 50ms - rm=true animating=0 tabTransition=1e-05s
+PASS touch targets >= 40px on home
+14/14 passed

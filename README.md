@@ -56,6 +56,8 @@ Most AI chat apps are a smart text box. You ask, it answers, it forgets. AssistX
 | I want to | Read |
 |---|---|
 | Know what it is | [What AssistX is](docs/overview/what-is-assistx.md) |
+| Try it in 10 minutes | [First 10 minutes](docs/getting-started/first-10-minutes.md) |
+| Use it away from home | [HTTPS and remote use](docs/security/https-remote.md) |
 | Run it | [Run the server](docs/getting-started/run-server.md), [Run the Android app](docs/getting-started/run-android.md) |
 | Help build it | [Contributing](docs/contributing/README.md), [Change flow and PR etiquette](docs/contributing/pr-flow.md), [Branches](docs/contributing/branches.md) |
 | Keep it safe | [Security](docs/security/README.md), [Private data](docs/security/private-data.md) |

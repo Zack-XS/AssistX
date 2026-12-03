@@ -20,7 +20,7 @@ import org.json.JSONObject
  */
 object Notices {
     private const val CH_NORMAL = "notices_friendly"
-    private const val CH_SILENT = "notices_quiet"
+    const val CH_SILENT = "notices_quiet"
     private const val CH_URGENT = "notices_urgent"
     private const val KEY_CURSOR = "notice_cursor"
     private const val KEY_POSTED = "notice_posted"
@@ -31,14 +31,17 @@ object Notices {
     fun friendly(ctx: Context): android.net.Uri = android.net.Uri.parse("android.resource://${ctx.packageName}/raw/notice_friendly")
 
     private fun channels(ctx: Context, nm: NotificationManager) {
-        nm.deleteNotificationChannel("notices") // the old one, with the phone's plain sound
-        nm.createNotificationChannel(NotificationChannel(CH_NORMAL, "Assistant", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        val prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("old_notices_gone", false)) { nm.deleteNotificationChannel("notices"); prefs.edit().putBoolean("old_notices_gone", true).apply() } // the old one, with the phone's plain sound
+        nm.createNotificationChannel(NotificationChannel(CH_NORMAL, ctx.getString(R.string.ch_notices), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = ctx.getString(R.string.ch_notices_desc)
             setSound(friendly(ctx), android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         })
-        nm.createNotificationChannel(NotificationChannel(CH_SILENT, "Assistant (quiet)", NotificationManager.IMPORTANCE_LOW).apply {
+        nm.createNotificationChannel(NotificationChannel(CH_SILENT, ctx.getString(R.string.ch_quiet), NotificationManager.IMPORTANCE_LOW).apply {
+            description = ctx.getString(R.string.ch_quiet_desc)
             setSound(null, null); enableVibration(false)
         })
-        nm.createNotificationChannel(NotificationChannel(CH_URGENT, "Assistant (urgent)", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_URGENT, ctx.getString(R.string.ch_urgent), NotificationManager.IMPORTANCE_HIGH).apply { description = ctx.getString(R.string.ch_urgent_desc) })
     }
 
     /** Ask the server for new notices and post them. Runs on a background thread. */
@@ -90,7 +93,7 @@ object Notices {
         val urgent = n.optString("priority") == "urgent"
         val ch = when { urgent -> CH_URGENT; silent -> CH_SILENT; else -> CH_NORMAL }
         val text = Safety.text(n.optString("text"), 2000)
-        val title = Safety.text(n.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: "Assistant", 120)
+        val title = Safety.text(n.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: ctx.getString(R.string.notice_default_title), 120)
         val thread = Safety.chatId(n.optString("thread_id"))
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (thread != null) open.putExtra(MainActivity.EXTRA_THREAD, thread)
@@ -98,52 +101,81 @@ object Notices {
         val id = n.optLong("n").toInt()
         val pi = PendingIntent.getActivity(ctx, 1000 + (id and 0xFFFF), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = Notification.Builder(ctx, ch)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(title)
+            .setPublicVersion(Notification.Builder(ctx, ch).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(title).build())
+            .setGroup("notices")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(if (urgent) Notification.CATEGORY_ALARM else Notification.CATEGORY_MESSAGE)
         if (silent) b.setOnlyAlertOnce(true)
-        // A reminder's notice: Snooze (same words again in 10 minutes) and Done.
+        // A reminder's notice: Snooze (same words again in 9 minutes) and Done.
         if (n.optString("job_id").let { it.isNotBlank() && it != "null" }) {
             fun act(code: String, label: String): Notification.Action {
                 val i = Intent(ctx, NoticeAction::class.java).setAction(code).putExtra(NoticeAction.EXTRA_N, n.optLong("n")).putExtra(NoticeAction.EXTRA_ID, id)
                 val p = PendingIntent.getBroadcast(ctx, (id and 0xFFFF) * 4 + (if (code == NoticeAction.SNOOZE) 1 else 2), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 return Notification.Action.Builder(null, label, p).build()
             }
-            b.addAction(act(NoticeAction.SNOOZE, "Snooze 10 min")).addAction(act(NoticeAction.DONE, "Done"))
+            b.addAction(act(NoticeAction.SNOOZE, ctx.getString(R.string.alarm_snooze, RingService.SNOOZE_MIN))).addAction(act(NoticeAction.DONE, ctx.getString(R.string.notice_done)))
         } else {
             // Anything else the assistant decided to tell you: say if it was not worth it. This goes into the review pack.
             val i = Intent(ctx, NoticeAction::class.java).setAction(NoticeAction.NOT_USEFUL).putExtra(NoticeAction.EXTRA_N, n.optLong("n")).putExtra(NoticeAction.EXTRA_ID, id)
             val p = PendingIntent.getBroadcast(ctx, (id and 0xFFFF) * 4 + 3, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.addAction(Notification.Action.Builder(null, "Not useful", p).build())
+            b.addAction(Notification.Action.Builder(null, ctx.getString(R.string.notice_not_useful), p).build())
         }
-        try { nm.notify("notice", id, b.build()) } catch (e: SecurityException) { /* notifications are off for this app */ }
+        try {
+            nm.notify("notice", id, b.build())
+            // One summary keeps several notices together in the shade.
+            val openApp = PendingIntent.getActivity(ctx, 999, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm.notify("notice-group", 0, Notification.Builder(ctx, CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).setContentText(ctx.getString(R.string.note_tap_open)).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(Notification.Builder(ctx, CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).build()).setGroup("notices").setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(openApp).build())
+        } catch (e: SecurityException) { /* notifications are off for this app */ }
     }
 }
 
-/** The buttons on a reminder's notification. Done just clears it; Snooze asks the server for the same words in 10 minutes. */
+/** The buttons on a reminder's notification. Done just clears it; Snooze asks the server for the same words in 9 minutes (RingService.SNOOZE_MIN). A failed Snooze or feedback puts a retry notice in its place. */
 class NoticeAction : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.cancel("notice", intent.getIntExtra(EXTRA_ID, 0))
+        val nid = intent.getIntExtra(EXTRA_ID, 0)
+        /** Clear one notice; when it was the last, the empty group summary goes too. */
+        fun clear() {
+            nm.cancel("notice", nid)
+            if (nm.activeNotifications.none { it.tag == "notice" }) nm.cancel("notice-group", 0)
+        }
+        if (intent.action == DONE) clear()
         val n = intent.getLongExtra(EXTRA_N, 0)
+        /** Not sent: the notice says so and a tap runs the same action again. */
+        fun retry(msg: Int) {
+            val p = PendingIntent.getBroadcast(ctx, (nid and 0xFFFF) * 4 + (if (intent.action == SNOOZE) 1 else 3), Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val t = ctx.getString(msg)
+            nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(t).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).build())
+                .setGroup("notices").setContentIntent(p).setAutoCancel(true).build())
+        }
         if (intent.action == NOT_USEFUL) {
             val pr = goAsync()
             kotlin.concurrent.thread {
-                try { Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/feedback", org.json.JSONObject().put("rating", "not_useful").toString()) } finally { pr.finish() }
+                try {
+                    val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/feedback", org.json.JSONObject().put("rating", "not_useful").toString(), 6000).first
+                    if (code in 200..299) clear() else retry(R.string.notice_feedback_failed)
+                } finally { pr.finish() }
             }
             return
         }
         if (intent.action != SNOOZE) return
+        // Instant feedback: the notice says "Snoozing…" until the server answers.
+        nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_snoozing)).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).build())
+            .setTimeoutAfter(30_000).setOnlyAlertOnce(true).setGroup("notices").build())
         val pr = goAsync()
         kotlin.concurrent.thread {
             try {
-                val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/snooze", org.json.JSONObject().put("minutes", 10).toString()).first
+                val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/snooze", org.json.JSONObject().put("minutes", RingService.SNOOZE_MIN).toString(), 6000).first
                 // Copy the new reminder into the phone's alarm clock now, so it comes on time.
-                if (code == 200) Alarms.syncAsync(ctx.applicationContext)
+                if (code == 200) { clear(); Alarms.syncAsync(ctx.applicationContext) } else retry(R.string.notice_snooze_failed)
             } finally { pr.finish() }
         }
     }

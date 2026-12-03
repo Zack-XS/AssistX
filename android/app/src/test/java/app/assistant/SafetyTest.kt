@@ -42,4 +42,14 @@ class SafetyTest {
         assertEquals("abcde", Safety.text("abcdefgh", 5))
         assertEquals("short", Safety.text("short", 2000))
     }
+
+    @Test
+    fun everyInlineScriptIsHashedAndRemoteOnesAreNot() {
+        val page = "<head><script id=\"theme-boot\">var a=1</script><script src=\"https://x/y.js\"></script></head><body><script>var b=2</script></body>"
+        val h = Safety.scriptHashes(page)
+        assertEquals(2, h.size)
+        assertEquals(true, h.all { it.startsWith("'sha256-") && it.endsWith("'") })
+        assertEquals(false, h[0] == h[1])
+        assertEquals(emptyList<String>(), Safety.scriptHashes("<p>none</p>"))
+    }
 }

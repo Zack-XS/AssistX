@@ -10,6 +10,7 @@ use crate::assets;
 use crate::check;
 use crate::frontmatter;
 use crate::markdown;
+use crate::market;
 use crate::model::{PageRef, Section};
 use crate::roadmap;
 use crate::showcase;
@@ -134,7 +135,11 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
     }
 
     let icons = assets::load_icons();
-    let menu_svg = icons.get("menu").cloned().unwrap_or_default();
+    let menu_svg = format!(
+        r#"<span class="i-menu">{}</span><span class="i-x">{}</span>"#,
+        icons.get("menu").cloned().unwrap_or_default(),
+        icons.get("x").cloned().unwrap_or_default()
+    );
     let sun_svg = icons.get("sun").cloned().unwrap_or_default();
     let moon_svg = icons.get("moon").cloned().unwrap_or_default();
 
@@ -237,6 +242,7 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
     screens.sort();
     let home = crate::home::page(&gh, &screens, &icons);
     fs::write(out_dir.join("index.html"), home).map_err(|e| e.to_string())?;
+    market::write(out_dir, repo_root, &sun_svg, &moon_svg)?;
 
     Ok(())
 }

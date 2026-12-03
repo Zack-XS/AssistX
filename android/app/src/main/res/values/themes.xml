@@ -9,6 +9,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:colorAccent">@color/ax_ink</item>
+        <!-- The system splash uses the page colour, so there is no flash between splash and first paint. -->
+        <item name="android:windowSplashScreenBackground">@color/page</item>
     </style>
 
     <!-- The voice screen: see-through, full screen, no frame. -->
@@ -19,6 +24,8 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
         <item name="android:windowAnimationStyle">@style/VoiceWindowAnim</item>
     </style>
 

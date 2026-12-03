@@ -100,10 +100,10 @@ class WakeService : Service() {
             startActivity(i)
         } else {
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CH_WAKE, "AssistX heard you", NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CH_WAKE, getString(R.string.ch_wake_heard), NotificationManager.IMPORTANCE_HIGH))
             val pi = PendingIntent.getActivity(this, 41, i, PendingIntent.FLAG_IMMUTABLE)
-            nm.notify(NOTE_WAKE, Notification.Builder(this, CH_WAKE).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("AssistX is listening").setContentText("Tap to talk").setFullScreenIntent(pi, true).setContentIntent(pi).setAutoCancel(true).build())
+            nm.notify(NOTE_WAKE, Notification.Builder(this, CH_WAKE).setSmallIcon(R.drawable.ic_stat_assistx)
+                .setContentTitle(getString(R.string.note_wake_title)).setContentText(getString(R.string.note_wake_text)).setFullScreenIntent(pi, true).setContentIntent(pi).setAutoCancel(true).build())
         }
         // Keep the microphone free for the voice card; it hands it back when it closes
         // (or after a while, if the card was never opened).
@@ -123,14 +123,14 @@ class WakeService : Service() {
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Wake word", NotificationManager.IMPORTANCE_MIN))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.ch_wake), NotificationManager.IMPORTANCE_MIN))
         val stop = PendingIntent.getService(this, 40, Intent(this, WakeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Say \u201cAssistX\u201d")
-            .setContentText("Listening for the wake word on this phone. Nothing is kept or sent until you say it.")
+            .setSmallIcon(R.drawable.ic_stat_assistx)
+            .setContentTitle(getString(R.string.note_wake_word_title))
+            .setContentText(getString(R.string.note_wake_word_text))
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Turn off", stop).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), getString(R.string.action_turn_off), stop).build())
             .build()
     }
 

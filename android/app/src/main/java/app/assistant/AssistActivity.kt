@@ -45,28 +45,37 @@ class AssistActivity : Activity() {
     private var pulse: android.animation.ObjectAnimator? = null
     private var micPulse: android.animation.ObjectAnimator? = null
 
-    /** The button's words. While it says "Listening" the button breathes gently. */
-    private var micLabel: String = ""
+    private enum class MicState { TALK, LISTENING, THINKING }
+
+    /** The button's state. While it is listening the button breathes gently. */
+    private var micState: MicState = MicState.TALK
         set(v) {
             field = v
-            mic.text = v
+            mic.text = getString(when (v) { MicState.TALK -> R.string.voice_talk; MicState.LISTENING -> R.string.voice_listening; MicState.THINKING -> R.string.voice_thinking })
             micPulse?.cancel(); micPulse = null
-            if (v.startsWith("Listening")) {
+            if (v == MicState.LISTENING && !animsOff()) {
                 micPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(mic,
-                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.04f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.1f)).apply {
-                    duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.05f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.05f)).apply {
+                    duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
                     interpolator = android.view.animation.AccelerateDecelerateInterpolator(); start()
                 }
             } else { mic.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }
         }
 
+    /** A pill with a ripple and a thin outline, so the button reads as a button and shows when it is pressed. */
+    private fun ripple(fill: Int, line: Int, dp: Float): android.graphics.drawable.Drawable {
+        val shape = GradientDrawable().apply { cornerRadius = 40 * dp; setColor(fill); setStroke((1 * dp).toInt().coerceAtLeast(1), line) }
+        return android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape, null)
+    }
+
     /** A soft press: the button shrinks a little under the finger and springs back. No movement across the screen. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // the listener only animates and returns false, so clicks and TalkBack still work
     private fun softPress(v: android.view.View) {
         v.setOnTouchListener { view, e ->
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start()
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             }
             false
         }
@@ -81,9 +90,23 @@ class AssistActivity : Activity() {
             field = v
             settle()
             heard.text = v
-            heard.alpha = 0.55f
-            heard.animate().alpha(1f).setStartDelay(0).setDuration(220).start()
+            if (animsOff()) { heard.animate().cancel(); heard.alpha = 1f } else {
+                heard.alpha = 0.55f
+                heard.animate().alpha(1f).setStartDelay(0).setDuration(220).start()
+            }
         }
+
+    /** A status or error: shown, and said once to TalkBack. Partial words never come through here, so they stay silent. */
+    private fun status(text: String) {
+        val same = text == heard.text.toString() // a retry of "Listening…" would repeat; the opening one is read when the view gets focus
+        heardText = text
+        if (!same) heard.announceForAccessibility(text)
+    }
+
+    /** The phone's "remove animations" setting: no glide, no word-by-word fade. */
+    private var noAnim = false
+    private fun readAnimsOff() { noAnim = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    private fun animsOff() = noAnim
 
     /** The answer. "Thinking" breathes; a real answer appears word by word. It never moves. */
     private var answerText: String = ""
@@ -93,17 +116,19 @@ class AssistActivity : Activity() {
             pulse?.cancel(); pulse = null
             settle()
             answer.text = v
-            if (v.startsWith("Thinking")) {
+            val thinking = v == getString(R.string.voice_thinking) && busy // a server reply with these words is a real answer
+            if (thinking) {
                 Sfx.startLoop(this) // a soft loop while it works; it stops the moment words arrive
                 glow.idle = 0.38f // a slow, brighter glow while it works
-                pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
-                    duration = 800; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+                if (!animsOff()) pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
+                    duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
                     interpolator = android.view.animation.AccelerateDecelerateInterpolator(); start()
                 }
             } else {
                 Sfx.stopLoop()
                 answer.alpha = 1f
                 answer.translationY = 0f
+                // Not announced here: the app's own voice reads the answer aloud (TalkBack would talk over it).
                 glow.idle = 0.22f
                 reveal(v)
             }
@@ -120,7 +145,7 @@ class AssistActivity : Activity() {
     private fun reveal(text: String) {
         revealAnim?.cancel()
         val words = Regex("\\S+").findAll(text).map { it.range }.toList()
-        if (words.isEmpty()) return
+        if (words.isEmpty() || animsOff()) return // the plain text is already shown
         val full = answer.currentTextColor
         val rgb = full and 0x00FFFFFF
         val peak = android.graphics.Color.alpha(full)
@@ -128,16 +153,20 @@ class AssistActivity : Activity() {
         val fades = words.map { r -> WordFade(rgb).also { sp.setSpan(it, r.first, r.last + 1, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) } }
         answer.text = sp
         val n = fades.size
+        var from = 0
         revealAnim = android.animation.ValueAnimator.ofFloat(0f, n + 3f).apply {
             duration = (n * 90L).coerceIn(500L, 3200L)
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { va ->
                 val pos = va.animatedValue as Float
-                for (i in 0 until n) {
+                // Only the few words still fading change; words already full are never touched again.
+                val to = minOf(n - 1, pos.toInt())
+                for (i in from..to) {
                     val k = ((pos - i) / 3f).coerceIn(0f, 1f) // each word fades over three words' time
                     fades[i].color = (((peak * (k * k * (3f - 2f * k))).toInt()) shl 24) or rgb
                 }
-                answer.invalidate()
+                from = maxOf(from, minOf(n, Math.ceil((pos - 3f).toDouble()).toInt()))
+                if (to >= 0) answer.invalidate()
             }
             start()
         }
@@ -145,23 +174,27 @@ class AssistActivity : Activity() {
 
     /** Let the layout change (a longer line, an answer arriving) glide instead of jump. */
     private fun settle() {
+        if (animsOff()) return
         val tr = android.transition.TransitionSet().setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
             .addTransition(android.transition.ChangeBounds()).addTransition(android.transition.Fade())
             .setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
         android.transition.TransitionManager.beginDelayedTransition(top, tr)
     }
+    /** A disabled Talk button looks disabled (faded, no ripple) and TalkBack says so. */
+    private fun setMicEnabled(on: Boolean) { mic.isEnabled = on; mic.alpha = if (on) 1f else 0.45f }
     private var busy = false
     private var retries = 0
     private var attempt = -1
     private var ready = false
+    private var startSounded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readAnimsOff()
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         WakeService.pauseFor(this, true) // the wake word listener lets go of the microphone
-        Sfx.play(this, "live_start")
         val dp = resources.displayMetrics.density
         // See-through: the screen behind shows through a soft dark veil, so text is white on every phone.
         val fg = Color.WHITE
@@ -170,54 +203,78 @@ class AssistActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding((44 * dp).toInt(), (80 * dp).toInt(), (44 * dp).toInt(), (40 * dp).toInt())
         }
-        heard = TextView(this).apply { textSize = 28f; gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = "Listening\u2026"; contentDescription = "What you said" }
-        answer = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
-        val scroll = ScrollView(this).apply { addView(answer) }
+        heard = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES }
+        answer = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
+        // What you said and the answer scroll together, so a long dictation at big text never squeezes the answer out.
+        val scroll = ScrollView(this).apply { addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); addView(answer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }) }
         mic = Button(this).apply {
-            text = "Talk"
+            text = getString(R.string.voice_talk)
             isAllCaps = false
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = 40 * dp; setColor(0x40FFFFFF); setStroke((1 * dp).toInt(), 0x80FFFFFF.toInt()) }
-            contentDescription = "Talk again"
-            setOnClickListener { listen() }
+            minHeight = (48 * dp).toInt()
+            setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(0x66FFFFFF, Color.WHITE)))
+            background = ripple(0x40FFFFFF, 0xCCFFFFFF.toInt(), dp)
+            setOnClickListener { if (!busy && micState == MicState.TALK) listen() }
         }
         val open = Button(this).apply {
-            text = "Open app"
+            text = getString(R.string.voice_open)
             isAllCaps = false
-            setBackgroundColor(Color.TRANSPARENT)
+            minHeight = (48 * dp).toInt()
+            background = ripple(Color.TRANSPARENT, 0x80FFFFFF.toInt(), dp)
             setTextColor(fg)
             setOnClickListener { startActivity(Intent(this@AssistActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, (16 * dp).toInt(), 0, 0) }
-        // No Talk button: hold the assistant button (or say the wake word) to talk again.
+        // Talk, Open app and Close, in a row at the bottom. Talk starts the microphone again.
         row.gravity = Gravity.CENTER
-        row.addView(open)
+        val cell = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = (4 * dp).toInt(); marginEnd = (4 * dp).toInt() } }
+        row.addView(mic, cell())
+        row.addView(open, cell())
+        val close = Button(this).apply {
+            text = getString(R.string.voice_close)
+            isAllCaps = false
+            minHeight = (48 * dp).toInt()
+            background = ripple(Color.TRANSPARENT, 0x80FFFFFF.toInt(), dp)
+            setTextColor(fg)
+            setOnClickListener { finish() }
+        }
+        row.addView(close, cell())
+        rowButtons = listOf(mic, open, close)
+        applySizes()
+        for (b in rowButtons) { b.ellipsize = android.text.TextUtils.TruncateAt.END; b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
         // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        top.addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val middle = android.widget.FrameLayout(this)
         middle.addView(top, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sheet.addView(middle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         sheet.addView(row)
+        // Keep clear of the bars, the camera cutout and rounded corners (landscape and 3-button navigation too).
+        sheet.setOnApplyWindowInsetsListener { v, i ->
+            val b = i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(b.left + (44 * dp).toInt(), b.top + (48 * dp).toInt(), b.right + (44 * dp).toInt(), b.bottom + (24 * dp).toInt())
+            i
+        }
         glow = VoiceGlow(this)
+        Sfx.onFocusLost = { main.post { glow.ducked = true } } // another app has the audio: dim the glow
         val root = android.widget.FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()) }
         root.addView(glow, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(sheet, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // Open smoothly: the veil and the words fade in and settle; the glow fades in on its own.
         rootView = root
-        softPress(open)
+        softPress(mic); softPress(open); softPress(close)
         // The pieces fade in one after another (they only fade; nothing slides).
-        listOf<android.view.View>(heard, scroll, row).forEachIndexed { i, v ->
+        listOf<android.view.View>(scroll, row).forEachIndexed { i, v ->
+            if (animsOff()) return@forEachIndexed
             v.alpha = 0f
             v.animate().alpha(1f).setStartDelay(160L + 120L * i).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         }
-        root.alpha = 0f
-        sheet.scaleX = 1.03f; sheet.scaleY = 1.03f
-        root.animate().alpha(1f).setDuration(320).start()
-        sheet.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+        if (!animsOff()) root.alpha = 0f
+        if (!animsOff()) {
+            sheet.scaleX = 1.03f; sheet.scaleY = 1.03f
+            root.animate().alpha(1f).setDuration(320).start()
+            sheet.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+        }
         tts = TextToSpeech(this) {
             if (it == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
@@ -229,13 +286,32 @@ class AssistActivity : Activity() {
                 })
             }
         }
-        if (Alarms.token(this).isEmpty()) { heardText = "Open the app once and connect it to your server first."; mic.isEnabled = false; return }
+        if (Alarms.token(this).isEmpty()) { heard.post { status(getString(R.string.voice_connect_first)) }; setMicEnabled(false); return }
         main.postDelayed({ listen() }, if (WakeService.active) WakeService.HANDOVER_MS else 0)
+    }
+
+    private var rowButtons: List<Button> = emptyList()
+
+    /** Text sizes in sp. Run again when the font size changes (the manifest handles that change itself). */
+    private fun applySizes() {
+        heard.textSize = 28f
+        answer.textSize = 18f
+        for (b in rowButtons) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySizes()
+    }
+
+    override fun finish() {
+        if (!isFinishing) Sfx.play(this, "live_end")
+        super.finish()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!busy) listen() // pressed again or said the wake word again: listen again
+        if (!busy && micState == MicState.TALK && Alarms.token(this).isNotEmpty()) listen() // pressed again or said the wake word again: listen again
     }
 
     private fun listen() {
@@ -243,6 +319,7 @@ class AssistActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
             return
         }
+        readAnimsOff()
         stopSpeaking()
         rec?.destroy()
         if (attempt < 0) attempt = Speech.good(this).coerceIn(0, Speech.count(this) - 1)
@@ -251,26 +328,26 @@ class AssistActivity : Activity() {
         rec = r
         // Never answers: try the next speech service.
         main.postDelayed({ if (rec === r && !ready && attempt + 1 < Speech.count(this)) { attempt++; listen() } }, 2500)
-        heardText = "Listening\u2026"
-        micLabel = "Listening\u2026"
+        status(getString(R.string.voice_listening))
+        micState = MicState.LISTENING
         glow.idle = 0.15f
         glow.listening = true
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onPartialResults(b: Bundle?) { text(b)?.let { heardText = it } }
+            override fun onPartialResults(b: Bundle?) { text(b)?.let { heardText = it } } // silent: no announcement for partial words
             override fun onResults(b: Bundle?) {
-                micLabel = "Talk"
                 glow.listening = false
                 retries = 0
                 val t = text(b)
                 val cb = awaiting
-                if (t.isNullOrBlank()) { heardText = "I did not catch that. Tap Talk."; if (cb != null) { awaiting = null; cb(null) }; return }
+                if (t.isNullOrBlank()) { status(getString(R.string.voice_not_caught)); if (cb != null) { awaiting = null; cb(null) }; micState = MicState.TALK; return }
+                micState = MicState.THINKING // stays so until the answer is in (ask) or the question's reply is taken
                 heardText = t
                 Speech.remember(this@AssistActivity, attempt)
-                if (cb != null) { awaiting = null; cb(t); return } // an answer to a question the assistant asked
+                if (cb != null) { awaiting = null; micState = MicState.TALK; heard.announceForAccessibility(t); cb(t); return } // an answer to a question the assistant asked
                 ask(t)
             }
             override fun onError(error: Int) {
-                micLabel = "Talk"
+                micState = MicState.TALK
                 glow.listening = false
                 // The on-device recognizer failed: try the phone's normal speech service once.
                 if ((!ready || Speech.tryNext(error)) && attempt + 1 < Speech.count(this@AssistActivity)) { attempt++; main.postDelayed({ listen() }, 300); return }
@@ -278,17 +355,21 @@ class AssistActivity : Activity() {
                 if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && retries++ < 2) {
                     main.postDelayed({ listen() }, 600); return
                 }
-                heardText = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I did not hear anything. Tap Talk."
-                    else -> "I cannot listen: " + Speech.why(error) + "."
-                }
+                status(when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> getString(R.string.voice_not_heard)
+                    else -> getString(R.string.voice_cannot_listen, Speech.why(error))
+                })
                 awaiting?.let { awaiting = null; it(null) }
             }
-            override fun onReadyForSpeech(p: Bundle?) { ready = true; glow.burst() } // the mic is open: flare
+            override fun onReadyForSpeech(p: Bundle?) {
+                ready = true
+                glow.burst() // the mic is open: flare
+                if (!startSounded) { startSounded = true; Sfx.play(this@AssistActivity, "live_start") } // the cue means "speak now"; once per screen
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) { glow.feed(rmsdB) }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { micLabel = "Thinking\u2026"; glow.level = 0f; glow.listening = false }
+            override fun onEndOfSpeech() { micState = MicState.THINKING; glow.level = 0f; glow.listening = false }
             override fun onEvent(eventType: Int, params: Bundle?) {}
             private fun text(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
         })
@@ -298,22 +379,28 @@ class AssistActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) listen() else heardText = "The microphone is off for this app."
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) listen() else status(getString(R.string.voice_mic_off))
     }
 
     /** Send what was said to the "Voice" chat and wait for the answer. */
     private fun ask(text: String) {
         busy = true
-        answerText = "Thinking\u2026"
-        mic.isEnabled = false
+        spokenByTalkBack = false
+        answerText = getString(R.string.voice_thinking)
+        // One announcement for the words and the wait, so the second never cuts the first.
+        heard.announceForAccessibility(getString(R.string.voice_heard_thinking, text, getString(R.string.voice_thinking)))
+        setMicEnabled(false)
+        micState = MicState.THINKING
         io.execute {
-            val (reply, listenAfter) = try { send(text) } catch (e: Exception) { "Something went wrong: ${e.message}" to false }
+            val (reply, listenAfter) = try { send(text) } catch (e: Exception) { getString(R.string.voice_went_wrong) to false }
             main.post {
                 busy = false
-                mic.isEnabled = true
-                micLabel = "Talk"
+                setMicEnabled(true)
+                micState = MicState.TALK
                 answerText = reply
                 speak(reply, listenAfter)
+                // The app's voice is silent when media volume is 0: then TalkBack reads the answer instead.
+                if (getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) { spokenByTalkBack = true; answer.announceForAccessibility(reply) }
             }
         }
     }
@@ -329,6 +416,7 @@ class AssistActivity : Activity() {
      * opens when the words end (live mode).
      */
     private fun speak(text: String, listenAfter: Boolean) {
+        Sfx.stopLoop() // the thinking loop never overlaps the spoken answer
         stopSpeaking()
         val clean = text.replace(Regex("[*_#`>]"), "").take(1500)
         if (!serverVoice) { phoneVoice(clean, listenAfter); return }
@@ -345,8 +433,13 @@ class AssistActivity : Activity() {
         }
     }
 
+    /** Set when TalkBack was already given the answer, so a failed voice does not say it twice. */
+    private var spokenByTalkBack = false
+
     private fun phoneVoice(text: String, listenAfter: Boolean) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (listenAfter) LISTEN_AFTER else "answer")
+        val ok = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (listenAfter) LISTEN_AFTER else "answer") == TextToSpeech.SUCCESS
+        // Neither voice could speak: TalkBack reads the answer, once.
+        if (!ok && !spokenByTalkBack) answer.announceForAccessibility(text)
     }
 
     private fun play(wav: ByteArray, listenAfter: Boolean) {
@@ -416,13 +509,13 @@ class AssistActivity : Activity() {
         // First time, the chat was deleted (404), or it was archived from the chat list (409): start a new one.
         if (r.first == 404 || r.first == 409) {
             val (c, b) = call("POST", "/v1/threads", JSONObject().put("title", "Voice").toString())
-            if (c != 201) return (if (c == -1) "I cannot reach your server. Check that you are on the same network." else "The server answered $c.") to false
+            if (c != 201) return (if (c == -1) getString(R.string.voice_no_server) else getString(R.string.voice_server_answered, c)) to false
             thread = JSONObject(b).getString("id")
             prefs.edit().putString("voice_thread", thread).apply()
             r = post()
         }
-        if (r.first == -1) return "I cannot reach your server. Check that you are on the same network." to false
-        if (r.first != 202) return "The server answered ${r.first}." to false
+        if (r.first == -1) return getString(R.string.voice_no_server) to false
+        if (r.first != 202) return getString(R.string.voice_server_answered, r.first) to false
         val turn = JSONObject(r.second).optString("turn_id")
         val until = System.currentTimeMillis() + 300_000 // a cold local model can take a while to load
         var listen = false
@@ -432,7 +525,7 @@ class AssistActivity : Activity() {
         while (System.currentTimeMillis() < until) {
             Thread.sleep(800)
             val (c, b) = Alarms.http(this, "GET", "/v1/turns/$turn")
-            if (c != 200) { if (++lost > 25) return "I lost the connection to your server. Try again." to false; continue }
+            if (c != 200) { if (++lost > 25) return getString(R.string.voice_lost) to false; continue }
             lost = 0
             val t = JSONObject(b)
             when (t.optString("status")) {
@@ -445,19 +538,19 @@ class AssistActivity : Activity() {
                 "waiting" -> {
                     // Waiting for a yes or an answer: ask out loud and listen, unless it must be a tap.
                     val a = pendingFor(turn) ?: continue
-                    if (!a.optBoolean("voice_ok")) return "This one needs your tap on the screen. Open the app to answer." to false
-                    if (++tries > 4) return "I did not get an answer. It is still waiting in the app." to false
-                    if (!askAloud(a)) return "I did not hear an answer. It is still waiting in the app." to false
+                    if (!a.optBoolean("voice_ok")) return getString(R.string.voice_needs_tap) to false
+                    if (++tries > 4) return getString(R.string.voice_no_answer) to false
+                    if (!askAloud(a)) return getString(R.string.voice_no_answer_heard) to false
                 }
             }
         }
-        if (!finished) return "The model is taking too long. It may still be loading. Try again in a moment." to false
+        if (!finished) return getString(R.string.voice_too_slow) to false
         // The newest page holds the newest messages: follow the cursor to the end.
         var cursor = ""
         var answer = ""
         while (true) {
             val (c, b) = Alarms.http(this, "GET", "/v1/threads/$thread/messages?limit=200" + (if (cursor.isEmpty()) "" else "&cursor=$cursor"))
-            if (c != 200) return "The server answered $c." to false
+            if (c != 200) return getString(R.string.voice_server_answered, c) to false
             val page = JSONObject(b)
             val items = page.optJSONArray("items") ?: break
             for (i in 0 until items.length()) {
@@ -470,7 +563,7 @@ class AssistActivity : Activity() {
             cursor = page.optString("next_cursor", "")
             if (cursor.isEmpty() || cursor == "null") break
         }
-        return (if (answer.isNotEmpty()) answer else "No answer yet. Open the app to see it when it comes.") to (listen && answer.isNotEmpty())
+        return (if (answer.isNotEmpty()) answer else getString(R.string.voice_no_answer_yet)) to (listen && answer.isNotEmpty())
     }
 
     /** The approval this turn is waiting on, if any. */
@@ -491,9 +584,9 @@ class AssistActivity : Activity() {
             val none = "\u0000"
             main.post {
                 answerText = q
-                heardText = if (isQuestion) "Listening\u2026" else "Say yes or no\u2026"
+                heardText = if (isQuestion) getString(R.string.voice_listening) else getString(R.string.voice_say_yes_no)
                 awaiting = { t -> Thread { try { got.offer(t ?: none, 5, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) {} }.start() }
-                speak(if (round == 0) q else "Please say yes or no.", true)
+                speak(if (round == 0) q else getString(R.string.voice_please_yes_no), true)
             }
             val said = got.poll(90, java.util.concurrent.TimeUnit.SECONDS)
             if (said == null || said == none) { main.post { awaiting = null }; return false }
@@ -521,8 +614,8 @@ class AssistActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Sfx.onFocusLost = null
         Sfx.stopLoop()
-        Sfx.play(this, "live_end")
         pulse?.cancel()
         micPulse?.cancel()
         revealAnim?.cancel()

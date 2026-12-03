@@ -90,7 +90,7 @@ fn color_showcase() -> String {
         }
         s.push_str("</div>");
     }
-    s.push_str(r#"<p class="demo-label">Tap a hex value to copy it.</p><div class="toast" id="color-toast">Copied</div>"#);
+    s.push_str(r#"<p class="demo-label">Tap a hex value to copy it.</p><div class="toast" id="color-toast" role="status">Copied</div>"#);
     s.push_str("</section>");
     s
 }
@@ -244,11 +244,11 @@ fn components_showcase(icons: &HashMap<String, String>) -> String {
     s.push_str("<h3>Sheet</h3>");
     s.push_str(r##"<button class="btn secondary" data-demo="sheet-open" data-target="#demo-sheet" data-scrim="#demo-scrim">Open sheet</button>"##);
     s.push_str(r##"<div class="sheet-scrim" id="demo-scrim" data-demo="sheet-close" data-target="#demo-sheet" data-scrim="#demo-scrim"></div>"##);
-    s.push_str(r##"<div class="sheet-panel" id="demo-sheet"><div class="demo-label">Pick a model</div><div style="margin:var(--space-4) 0"><button class="btn secondary" style="width:100%;justify-content:flex-start">Qwen 9B — local</button></div><button class="btn ghost" data-demo="sheet-close" data-target="#demo-sheet" data-scrim="#demo-scrim">Cancel</button></div>"##);
+    s.push_str(r##"<div class="sheet-panel" id="demo-sheet" role="dialog" aria-label="Pick a model"><div class="demo-label">Pick a model</div><div style="margin:var(--space-4) 0"><button class="btn secondary" style="width:100%;justify-content:flex-start">Qwen 9B — local</button></div><button class="btn ghost" data-demo="sheet-close" data-target="#demo-sheet" data-scrim="#demo-scrim">Cancel</button></div>"##);
 
     s.push_str("<h3>Toast</h3>");
     s.push_str(r##"<button class="btn secondary" data-demo="toast" data-target="#demo-toast">Show toast</button>"##);
-    s.push_str(r#"<div class="toast" id="demo-toast">Saved to memory</div>"#);
+    s.push_str(r#"<div class="toast" id="demo-toast" role="status">Saved to memory</div>"#);
 
     // The real chat screen, light and dark, so the parts above can be seen in place.
     s.push_str("<h3>In the app</h3>");

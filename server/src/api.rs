@@ -157,6 +157,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/places/{id}", get(get_place).patch(rename_place).delete(forget_place))
         .route("/v1/nodes", get(list_nodes).post(add_node))
         .route("/v1/models", get(get_models).patch(patch_models))
+        .route("/v1/models/kiro", get(get_kiro_models))
         .route("/v1/nodes/work/poll", post(node_poll))
         .route("/v1/nodes/work/{id}", post(node_answer))
         .route("/v1/phone/actions", get(phone_actions))
@@ -171,6 +172,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/tokens/{id}", axum::routing::delete(revoke_token))
         .route("/v1/test/tick", post(test_tick))
         .merge(crate::lists::routes())
+        .merge(crate::skills::routes())
         .merge(crate::detect::routes())
         .merge(crate::signals::router())
         .fallback(|| async { ApiError::not_found("Route") })
@@ -208,9 +210,20 @@ async fn guard(State(app): State<AppState>, mut req: Request, next: Next) -> Res
     }
     if req.uri().path() != "/v1/health" {
         let token = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer "));
+        let source = crate::hub_http::caller(&req);
+        if app.auth_blocked(&source) {
+            let wait = 60 - (crate::util::unix_now() % 60);
+            let mut r = ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many wrong tokens. Wait a minute.").into_response();
+            if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
+                r.headers_mut().insert(header::RETRY_AFTER, v);
+            }
+            return cors(r);
+        }
         let Some(caller) = token.and_then(|t| auth::check_token(&app.db, t)) else {
+            app.auth_failed(&source);
             return cors(ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "Missing or wrong token.").into_response());
         };
+        app.auth_ok(&source);
         // Trigger tokens may only reach /v1/triggers/{source} (not built yet).
         if caller.scope == Scope::Trigger && !req.uri().path().starts_with("/v1/triggers/") {
             return cors(ApiError::scope().into_response());
@@ -279,6 +292,16 @@ async fn get_models(State(app): State<AppState>) -> ApiResult {
 async fn patch_models(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
     need_owner(&c)?;
     crate::models::update(&app, &b).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// The models `kiro-cli` offers, for the Kiro pickers. Always 200: a failure comes back as `error` with an empty list, so the page falls back to typing an id.
+async fn get_kiro_models(Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    let r = tokio::task::spawn_blocking(crate::kiro::list_models).await.map_err(|e| ApiError::invalid(e.to_string()))?;
+    ok(match r {
+        Ok(models) => json!({ "models": models, "error": null }),
+        Err(e) => json!({ "models": [], "error": e }),
+    })
 }
 
 async fn get_config(State(app): State<AppState>) -> ApiResult {
@@ -827,7 +850,7 @@ async fn search_memory(State(app): State<AppState>, Query(q): Query<MemQ>) -> Ap
     let limit = q.limit.unwrap_or(50).clamp(1, 200) as usize;
     let args = json!({ "query": q.q, "folder": q.folder, "direct": q.direct, "person": q.person, "kind": q.kind, "status": q.status, "source": q.source,
         "since": q.since, "until": q.until, "min_confidence": q.min_confidence, "sort": q.sort, "offset": q.offset });
-    let mut query = crate::memory_query::from_args(&args).map_err(ApiError::invalid)?;
+    let mut query = crate::memory_query::from_args(&args, &app.cfg.timezone).map_err(ApiError::invalid)?;
     query.limit = limit;
     let a = app.clone();
     let (page, info) = tokio::task::spawn_blocking(move || { let p = crate::memory_query::run(&a, &query); let i = crate::memory_query::answer(&query, &p); (p, i) })

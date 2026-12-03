@@ -1,3 +1,8 @@
+---
+title: Using Kiro as the AssistX model
+description: Run AssistX replies through kiro-cli instead of a local or mock model.
+order: 50
+---
 # Using Kiro as the AssistX model
 
 AssistX can ask `kiro-cli` (headless) for every model reply. Mock and local models are unchanged.

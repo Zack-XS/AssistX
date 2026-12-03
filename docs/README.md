@@ -59,6 +59,7 @@ How the server is built, part by part.
 - [Scheduler and notices](architecture/scheduler-and-notices.md): Jobs, alarms, reminders, tasks, sounds and unasked notices.
 - [Voice](architecture/voice.md): Live mode, spoken answers and the voice screen.
 - [Models](architecture/models.md): Model profiles, auto mode, cloud rules and model tests.
+- [Using Kiro as the model](kiro-model.md): Run AssistX replies through kiro-cli.
 - [Accounts and encryption](architecture/accounts.md): Several people on one server, keys, sign-in and remembered phones.
 - [Multi-device plan](architecture/multi-device.md): A plan for one owner with many devices. Not built yet.
 - [Location](architecture/location.md): Phone points, visits, places, place triggers, geofences, noticing and travel time.

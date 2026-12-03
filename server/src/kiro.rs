@@ -124,19 +124,31 @@ impl Kiro {
             }
         }
         p.push_str("\n=== CONVERSATION ===\n");
+        // Which call each result answers, by call id, so several results in a row are not a blur.
+        let mut calls: std::collections::HashMap<String, String> = Default::default();
         for m in &req.messages {
             let content = m["content"].as_str().unwrap_or("");
             match m["role"].as_str().unwrap_or("user") {
                 "assistant" => {
                     p.push_str(&format!("[assistant]\n{content}\n"));
                     for c in m["tool_calls"].as_array().into_iter().flatten() {
+                        let a = c["function"]["arguments"].as_str().unwrap_or("{}");
+                        calls.insert(c["id"].as_str().unwrap_or("").to_string(), format!("{} {}", c["function"]["name"].as_str().unwrap_or(""), serde_json::from_str::<Value>(a).unwrap_or(json!({}))));
                         let args: Value = serde_json::from_str(c["function"]["arguments"].as_str().unwrap_or("{}")).unwrap_or(json!({}));
                         p.push_str(&format!("<tool_call>{}</tool_call>\n", json!({ "name": c["function"]["name"], "args": args })));
                     }
                 }
-                "tool" => p.push_str(&format!("[tool result]\n{content}\n")),
+                "tool" => {
+                    let which = calls.get(m["tool_call_id"].as_str().unwrap_or("")).map(|c| format!(": {c}")).unwrap_or_default();
+                    // Empty is a real answer: say so, or the model reads it as a tool that stayed silent.
+                    let body = if content.trim().is_empty() { "(empty: the tool ran and returned nothing)" } else { content };
+                    p.push_str(&format!("[tool result{which}]\n{body}\n"));
+                }
                 r => p.push_str(&format!("[{r}]\n{content}\n")),
             }
+        }
+        if req.messages.last().is_some_and(|m| m["role"] == "tool") {
+            p.push_str("[note] The tool results above are the real and complete output of your calls. The tools worked and answered. Use them now: call another tool if one is still needed, else answer the user in plain words from the results.\n");
         }
         p.push_str("[assistant]\n");
         p
@@ -154,7 +166,7 @@ impl Kiro {
                 Some(j) => (&after[..j], &after[j + "</tool_call>".len()..]),
                 None => (after, ""),
             };
-            match serde_json::from_str::<Value>(body.trim()).ok().and_then(Kiro::call_from) {
+            match Kiro::lenient_json(body).and_then(Kiro::call_from) {
                 Some((name, args)) => {
                     // The same call written twice in one reply is one call.
                     if !calls.iter().any(|c: &ToolCall| c.name == name && c.args == args) {
@@ -167,6 +179,30 @@ impl Kiro {
         }
         plain.push_str(rest);
         (plain.trim().to_string(), calls)
+    }
+
+    /// The JSON in a tool-call block. Models often wrap it in a code fence or leave raw newlines
+    /// inside a string (a note with two lines); both are fixed rather than shown as text, because
+    /// text in place of a call means the tool never runs and later turns see a call with no result.
+    fn lenient_json(body: &str) -> Option<Value> {
+        let b = body.trim();
+        if let Ok(v) = serde_json::from_str::<Value>(b) {
+            return Some(v);
+        }
+        let b = b.trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
+        let (mut out, mut in_str, mut esc) = (String::new(), false, false);
+        for c in b.chars() {
+            match c {
+                _ if esc => { esc = false; out.push(c) }
+                '\\' if in_str => { esc = true; out.push(c) }
+                '"' => { in_str = !in_str; out.push(c) }
+                '\n' if in_str => out.push_str("\\n"),
+                '\r' if in_str => out.push_str("\\r"),
+                '\t' if in_str => out.push_str("\\t"),
+                _ => out.push(c),
+            }
+        }
+        serde_json::from_str(&out).ok()
     }
 
     /// Name and arguments from a tool-call object. Accepts `args`, `arguments`, `parameters` or

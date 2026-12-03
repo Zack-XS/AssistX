@@ -4367,3 +4367,60 @@ fn words_beside_a_tool_call_are_not_a_second_visible_reply() {
     assert!(evs.iter().any(|e| e.kind == "tool.started"), "the tool activity is still shown");
     assert!(evs.iter().any(|e| e.kind == "thinking" && e.data["text"].as_str().unwrap_or("").contains("Let me save that")), "the narration is kept as thinking");
 }
+
+/// Real Kiro on the exact request the engine builds after a tool call (needs a logged-in kiro-cli):
+/// `cargo test --test golden real_kiro_answers_from_engine_tool_result -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_kiro_answers_from_engine_tool_result() {
+    use agent_core::model::Adapter;
+    let s = start("real_kiro_tool", json!([]));
+    s.mock.push(&[
+        json!({ "tool_calls": [{ "name": "save_note", "args": { "text": "The user likes tea." } }] }),
+        json!({ "text": "Saved." }),
+    ]);
+    let th = s.thread();
+    let t = s.send(&th, "remember that I like tea");
+    s.wait_turn(&t, &["done"]);
+    let req = s.mock.requests().last().unwrap().clone();
+    let prompt = agent_core::kiro::Kiro::render_prompt(&req);
+    let tail = prompt.split("=== CONVERSATION ===").nth(1).unwrap_or("");
+    println!("PROMPT TAIL:\n{tail}");
+    let k = agent_core::kiro::Kiro::new(&agent_core::kiro::bin_path(), None, Duration::from_secs(150));
+    let r = k.chat(&req).unwrap();
+    println!("KIRO: calls={:?} text={:?}", r.tool_calls.len(), r.text);
+    let l = r.text.clone().unwrap_or_default().to_lowercase();
+    assert!(r.tool_calls.is_empty(), "{r:?}");
+    assert!(!["not respond", "no response", "unavailable", "didn't return", "did not return", "silent"].iter().any(|b| l.contains(b)), "{l}");
+    assert!(l.contains("tea") || l.contains("saved") || l.contains("note"), "{l}");
+}
+
+#[test]
+#[ignore]
+fn real_kiro_answers_from_plugin_tool_results() {
+    use agent_core::model::Adapter;
+    for (name, file, content, want) in [("ok", "note.txt", Some("The vault code is ZEBRA-42."), "zebra-42"), ("empty", "blank.txt", Some(""), "empty"), ("missing", "gone.txt", None, "gone.txt")] {
+        let s = start("real_kiro_plugin", json!([]));
+        s.mock.push(&[load("files"), run("files", "read", json!({ "path": file })), json!({ "text": "x" })]);
+        if let Some(c) = content {
+            std::fs::write(s.files.join(file), c).unwrap();
+        }
+        let th = s.thread();
+        let t = s.send(&th, &format!("what does {file} say?"));
+        s.wait_turn(&t, &["done"]);
+        let req = s.mock.requests().last().unwrap().clone();
+        let prompt = agent_core::kiro::Kiro::render_prompt(&req);
+        println!("--- {name} PROMPT TAIL:\n{}", prompt.split("=== CONVERSATION ===").nth(1).unwrap_or(""));
+        let k = agent_core::kiro::Kiro::new(&agent_core::kiro::bin_path(), None, Duration::from_secs(150));
+        let r = k.chat(&req).unwrap();
+        println!("--- {name} KIRO: calls={:?} text={:?}", r.tool_calls, r.text);
+        let l = r.text.clone().unwrap_or_default().to_lowercase();
+        // After an error Kiro may try another tool; it must not claim the tool was silent.
+        assert!(r.tool_calls.is_empty() || name == "missing", "{name}: {r:?}");
+        if name == "missing" && r.text.is_none() {
+            continue;
+        }
+        assert!(!["not respond", "no response", "unavailable", "didn't return", "did not return", "silent", "not working"].iter().any(|b| l.contains(b)), "{name}: {l}");
+        assert!(l.contains(want), "{name}: {l}");
+    }
+}

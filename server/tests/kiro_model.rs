@@ -173,3 +173,105 @@ fn real_kiro_is_assistx_and_calls_tools_with_args() {
     assert_eq!(reply.tool_calls[0].args["items"], json!(["milk", "eggs"]));
     assert!(!reply.text.unwrap_or_default().to_lowercase().contains("i'm kiro"));
 }
+
+/// A chat that already made one tool call and got `result` back, shaped as the engine writes it.
+fn after_tool(result: &str) -> Request {
+    let call = json!({"id":"kiro_0","type":"function","function":{"name":"run_plugin_tool","arguments":"{\"plugin\":\"lists\",\"tool\":\"list_get\",\"args\":{\"list\":\"Groceries\"}}"}});
+    Request {
+        system: "You are AssistX. Answer from tool results.".into(),
+        messages: vec![
+            json!({"role":"user","content":"What is on my Groceries list?"}),
+            json!({"role":"assistant","content":"","tool_calls":[call]}),
+            json!({"role":"tool","tool_call_id":"kiro_0","content":result}),
+        ],
+        tools: vec![json!({"type":"function","function":{"name":"run_plugin_tool","description":"Run a plugin tool","parameters":{"type":"object","properties":{"plugin":{"type":"string"},"tool":{"type":"string"},"args":{"type":"object"}},"required":["plugin","tool"]}}})],
+        ..Default::default()
+    }
+}
+
+fn wrapped(verdict: &str, body: &str) -> String {
+    format!("{verdict}\n<outside source=\"tool:lists.list_get\" trust=\"low\">\n{body}\n</outside>")
+}
+
+#[test]
+fn prompt_names_the_tool_each_result_belongs_to() {
+    let (bin, dir) = fake("named", &finished("ok"));
+    kiro(&bin, 10).chat(&after_tool(&wrapped("[core] RESULT: DONE. lists.list_get worked. The result is below.", "{\"items\":[\"milk\"]}"))).unwrap();
+    let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+    let tail = stdin.split("=== CONVERSATION ===").nth(1).unwrap();
+    assert!(tail.contains("[tool result: run_plugin_tool {"), "{tail}");
+    assert!(tail.contains("milk"), "{tail}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Real Kiro: after each kind of tool result the answer must use it and not call the tool dead.
+/// `cargo test --test kiro_model real_kiro_uses -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_kiro_uses_tool_results() {
+    let ok = wrapped("[core] RESULT: DONE. lists.list_get worked. The result is below.", "{\n  \"items\": [\"zucchini\", \"quince\"]\n}");
+    let empty = wrapped("[core] RESULT: DONE. lists.list_get worked. The result is below.", "{\n  \"items\": []\n}");
+    let err = wrapped("[core] RESULT: FAILED. lists.list_get did NOT happen. Do not say it worked. Tell the user plainly what went wrong (the error is below) and do what the error says. Do not retry the same call unless the error says to.", "{\n  \"error\": \"no list named Groceries\"\n}");
+    let k = Kiro::new(&agent_core::kiro::bin_path(), None, Duration::from_secs(150));
+    let bad = ["not respond", "unresponsive", "no response", "didn't return", "did not return", "isn't available", "not available", "unavailable", "no output", "timed out", "can't load", "cannot load"];
+    for (name, res, must) in [("ok", ok, "zucchini"), ("empty", empty, "empty"), ("error", err, "no list")] {
+        let r = k.chat(&after_tool(&res)).unwrap();
+        let text = r.text.clone().unwrap_or_default();
+        println!("CASE {name}: calls={} text={text}", r.tool_calls.len());
+        let l = text.to_lowercase();
+        assert!(r.tool_calls.is_empty(), "{name}: repeated the call: {r:?}");
+        assert!(!bad.iter().any(|b| l.contains(b)), "{name}: false failure claim: {text}");
+        assert!(l.contains(must), "{name}: did not use the result: {text}");
+    }
+}
+
+/// Two calls in one step, results come back in order: each result must be tied to its call.
+fn after_two_tools() -> Request {
+    let call = |id: &str, tool: &str, args: &str| json!({"id":id,"type":"function","function":{"name":"run_plugin_tool","arguments":format!("{{\"plugin\":\"lists\",\"tool\":\"{tool}\",\"args\":{args}}}")}});
+    let mut r = after_tool("");
+    r.messages = vec![
+        json!({"role":"user","content":"What is on Groceries, and what is on Chores?"}),
+        json!({"role":"assistant","content":"","tool_calls":[call("kiro_0","list_get","{\"list\":\"Groceries\"}"), call("kiro_1","list_get","{\"list\":\"Chores\"}")]}),
+        json!({"role":"tool","tool_call_id":"kiro_0","content":wrapped("[core] RESULT: DONE. lists.list_get worked. The result is below.", "{\"items\":[\"zucchini\"]}")}),
+        json!({"role":"tool","tool_call_id":"kiro_1","content":wrapped("[core] RESULT: DONE. lists.list_get worked. The result is below.", "{\"items\":[]}")}),
+    ];
+    r
+}
+
+#[test]
+fn each_result_is_tied_to_its_call_and_an_empty_one_is_said_to_be_empty() {
+    let (bin, dir) = fake("two", &finished("ok"));
+    kiro(&bin, 10).chat(&after_two_tools()).unwrap();
+    let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+    assert!(stdin.contains("[tool result: run_plugin_tool {\"args\":{\"list\":\"Groceries\"},\"plugin\":\"lists\",\"tool\":\"list_get\"}]"), "{stdin}");
+    assert!(stdin.contains("Chores"), "{stdin}");
+    let mut r = after_tool("");
+    r.messages[2]["content"] = json!("");
+    kiro(&bin, 10).chat(&r).unwrap();
+    let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+    assert!(stdin.contains("the tool ran and returned nothing"), "{stdin}");
+    assert!(stdin.contains("real and complete"), "{stdin}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore]
+fn real_kiro_uses_two_tool_results() {
+    let k = Kiro::new(&agent_core::kiro::bin_path(), None, Duration::from_secs(150));
+    let r = k.chat(&after_two_tools()).unwrap();
+    let text = r.text.clone().unwrap_or_default();
+    println!("TWO: calls={} text={text}", r.tool_calls.len());
+    let l = text.to_lowercase();
+    assert!(r.tool_calls.is_empty() && l.contains("zucchini") && l.contains("chores"), "{text}");
+    assert!(!["not respond", "no response", "unavailable", "didn't return", "did not return"].iter().any(|b| l.contains(b)), "{text}");
+}
+
+#[test]
+fn fenced_or_multiline_tool_call_still_runs() {
+    let (_, c) = Kiro::parse_reply("<tool_call>\n```json\n{\"name\":\"save_note\",\"args\":{\"text\":\"line one\nline two\"}}\n```\n</tool_call>");
+    assert_eq!(c.len(), 1);
+    assert_eq!(c[0].args["text"], "line one\nline two");
+    // Real garbage is still kept as text.
+    let (t, c) = Kiro::parse_reply("<tool_call>not json</tool_call>");
+    assert!(c.is_empty() && t == "not json");
+}

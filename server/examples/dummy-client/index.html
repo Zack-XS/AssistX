@@ -866,6 +866,9 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .ltext{cursor:pointer}
 .item.revoked :is(.t,.sub){color:var(--mute)}
 .chip.on{background:var(--ok);color:var(--on-ok)}
+.greet{margin:4px 6px 20px}
+.anext .anext-in{font-size:clamp(26px,8vw,34px)}
+#msg{min-height:48px}.laddbar input{min-height:48px}.acts button{min-height:48px}
 .rowact.skipped :is(.t,.sub){color:var(--mute)}.rowact.skipped .t{text-decoration:line-through}
 #updbar .ubtn{background:var(--field);color:var(--text);min-height:44px;padding:0 16px;font-size:14px}
 #updbar .ubtn.solid{background:var(--ink);color:var(--on-ink)}
@@ -1387,7 +1390,7 @@ async function renderHome() {
     updCard(upd()),
     needs,
     h("div", { class: "card" },
-      h("div", { class: "cardhead" }, icon("check", 22), h("h3", { class: "grow", text: "Today\u2019s overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "Automation", icon("chev", 16))),
+      h("div", { class: "cardhead" }, icon("check", 22), h("h3", { class: "grow", text: "Today\u2019s overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "Open", icon("chev", 16))),
       total ? h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: done + " of " + total }), h("div", { class: "sub", text: "Tasks completed" })), ring)
         : h("div", {}, h("div", { class: "sub", text: "Nothing scheduled today." }), h("div", { class: "row", style: "margin-top:16px" }, h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Add an alarm")))),
     h("div", { class: "card" },

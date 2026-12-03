@@ -20,7 +20,7 @@ In order. The roadmap page draws these as the road ahead.
 | 6 | AssistX website | A public home page: docs, downloads, recent pushes, contributors, info. See below. |
 | 7 | Phone screen data capture | Read what is on the phone screen into memory, only with a yes. |
 | 8 | Notification capture | Read phone notifications into memory, only with a yes. |
-| 9 | Email bridges | Mail beyond Gmail: other providers and plain IMAP. |
+| 9 | Email bridges | Proton Mail through Bridge is done (Settings, Integrations, Email). Still open: other providers and plain IMAP. |
 | 10 | PC control support | Run commands and drive apps on your own computers, with approvals ([Computers](../architecture/computers.md)). |
 | 11 | Improved secret storage | Secrets in the OS keychain, not only inside the database. |
 | 12 | Better storage reading | Faster, smarter reading of files and stored data. |

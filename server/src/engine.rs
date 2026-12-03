@@ -1374,8 +1374,8 @@ impl Turn {
                 // A fixed list in the code: looking up an app's package name must not stop the
                 // notification task the user asked for in the same turn.
                 | "known_apps"))
-            || (m.id == "calendar" && matches!(tool, "add_event" | "update_event" | "delete_event" | "skip_occurrence" | "unskip_occurrence"))
-            || (m.id == "lists" && matches!(tool, "add_items" | "rename_list"))
+            || (m.id == "calendar" && matches!(tool, "add_event" | "update_event" | "delete_event" | "skip_occurrence" | "unskip_occurrence" | "quick_add" | "move_event" | "cancel_event"))
+            || (m.id == "lists" && matches!(tool, "add_items" | "rename_list" | "add"))
             || (m.id == "phone" && matches!(tool, "open_app" | "set_timer" | "set_phone_alarm" | "navigate_to"));
         Ok((record_tool_result(&self.app, &self.thread, Some(&self.id), &action_id, &m.id, tool, out, undoable), if ack { "core" } else { "outside" }))
     }
@@ -1524,6 +1524,13 @@ fn usage(plugin: &str, tool: &str) -> Option<&'static str> {
         ("email", "reply_draft") => r#"reply_draft {"id":"<message id from inbox or search>","body":"Thanks, see you then."}"#,
         ("scheduler", "cancel_job") => r#"cancel_job {"id":"job_..."} (get the id from list_jobs)"#,
         ("scheduler", "skip_day") => r#"skip_day {"id":"job_...","date":"2026-11-21"} (the local day)"#,
+        ("calendar", "quick_add") => r#"quick_add {"title":"Dentist","when":"tomorrow 3pm","minutes":60} (when: today, tomorrow, friday 14:00, 2026-12-05 09:30, Dec 5 at 9am)"#,
+        ("calendar", "move_event") => r#"move_event {"event":"dentist","when":"friday 2pm"} (the event's title words, or its id)"#,
+        ("calendar", "agenda") => r#"agenda {"when":"today"} (today, tomorrow, friday, this week, next week, weekend, 2026-12-05)"#,
+        ("lists", "add") => r#"add {"text":"milk, eggs","list":"shopping"} (separate items with commas)"#,
+        ("lists", "done") => r#"done {"text":"milk"} (add "list" if the same item is on two lists)"#,
+        ("email", "quick_reply") => r#"quick_reply {"from":"Sam","body":"Thanks, see you then."} (replies to the newest mail from Sam; it saves a draft, nothing is sent)"#,
+        ("email", "mail_from") => r#"mail_from {"sender":"Sam"}"#,
         ("calendar", "add_event") => r#"add_event {"title":"Gym","start":"2026-11-20 18:00","end":"2026-11-20 19:00","repeat":"week","remind":[10]} (repeat: none, day, week, weekdays, month; end, repeat, remind are optional)"#,
         ("calendar", "update_event") => r#"update_event {"id":"<event id>","start":"2026-11-20 19:00"} (find the id with find_events)"#,
         ("calendar", "skip_occurrence") => r#"skip_occurrence {"event_id":"<event id>","date":"2026-11-20"}"#,

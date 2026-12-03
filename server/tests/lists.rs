@@ -72,6 +72,33 @@ fn texts(v: &Value) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn one_step_tools_add_done_and_find_item() {
+    let t = start("onestep");
+    // no list named and none yet: "shopping"; items split on commas
+    let a = t.tool("add", json!({ "text": "milk, eggs; bread" })).unwrap();
+    assert_eq!(a["list"], "Shopping");
+    assert_eq!(a["ids"].as_array().unwrap().len(), 3);
+    t.tool("add", json!({ "text": "Call the bank", "list": "to do" })).unwrap();
+    // done finds the list itself
+    let d = t.tool("done", json!({ "text": "milk" })).unwrap();
+    assert_eq!(d["list"], "Shopping");
+    assert_eq!(d["checked"], json!(["milk"]));
+    let d2 = t.tool("done", json!({ "text": "bank" })).unwrap();
+    assert_eq!(d2["list"], "To-do");
+    assert!(t.tool("done", json!({ "text": "caviar" })).is_err());
+    // the same item on two lists asks for the list
+    t.tool("add", json!({ "text": "batteries", "list": "to do" })).unwrap();
+    t.tool("add", json!({ "text": "batteries", "list": "shopping" })).unwrap();
+    assert!(t.tool("done", json!({ "text": "batteries" })).unwrap_err().contains("more than one list"));
+    assert!(t.tool("done", json!({ "text": "batteries", "list": "shopping" })).is_ok());
+    let f = t.tool("find_item", json!({ "text": "batter" })).unwrap();
+    assert_eq!(f["found"].as_array().unwrap().len(), 2);
+    // with two lists and none named, add goes to shopping
+    let b = t.tool("add", json!({ "items": ["jam"] })).unwrap();
+    assert_eq!(b["list"], "Shopping");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn tools_add_tick_remove_clear_rename_delete_and_undo_each() {
     let t = start("tools");
     // add makes the list; the same open words are not added twice

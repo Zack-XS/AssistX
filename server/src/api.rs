@@ -104,6 +104,10 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/oauth/{provider}", get(oauth_status).delete(oauth_disconnect))
         .route("/v1/oauth/{provider}/start", post(oauth_start))
         .route("/v1/oauth/{provider}/finish", post(oauth_finish))
+        .route("/v1/email", get(email_status))
+        .route("/v1/email/provider", axum::routing::put(email_provider))
+        .route("/v1/email/proton", axum::routing::put(email_proton_save).delete(email_proton_disconnect))
+        .route("/v1/email/proton/check", post(email_proton_check))
         .route("/v1/app/version", get(app_version))
         .route("/v1/app/apk", get(app_apk))
         .route("/v1/ambient/chunks", post(ambient_upload).get(ambient_chunks).delete(ambient_forget))
@@ -1593,6 +1597,38 @@ async fn oauth_finish(State(app): State<AppState>, Extension(c): Extension<Calle
     let a = app.clone();
     let r = tokio::task::spawn_blocking(move || crate::oauth::finish(&a, &provider, &code, &state)).await.map_err(|e| ApiError::invalid(e.to_string()))?;
     r.map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+// ---------------- which email account: Gmail or Proton Mail (src/proton.rs) ----------------
+
+async fn email_status(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    ok(crate::proton::status(&app))
+}
+
+async fn email_provider(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    need_owner(&c)?;
+    crate::proton::set_provider(&app, b["provider"].as_str().unwrap_or_default()).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// Saves the Bridge user name, password and address after a real test connection, and pins its certificate.
+async fn email_proton_save(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    need_owner(&c)?;
+    let a = app.clone();
+    let r = tokio::task::spawn_blocking(move || crate::proton::save(&a, &b)).await.map_err(|e| ApiError::invalid(e.to_string()))?;
+    r.map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+async fn email_proton_check(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    let a = app.clone();
+    let r = tokio::task::spawn_blocking(move || crate::proton::check(&a)).await.map_err(|e| ApiError::invalid(e.to_string()))?;
+    r.map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+async fn email_proton_disconnect(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    ok(crate::proton::disconnect(&app))
 }
 
 // ---------------- recipes (src/recipes.rs) ----------------

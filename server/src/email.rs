@@ -18,13 +18,72 @@ use std::time::Duration;
 
 const MAX_LIST: i64 = 25;
 const MAX_SUMMARY: i64 = 30;
-const MAX_BODY_CHARS: usize = 20_000;
+pub(crate) const MAX_BODY_CHARS: usize = 20_000;
 const MAX_SEND_BODY: usize = 50_000;
 const MAX_RECIPIENTS: usize = 20;
 /// Characters of the text shown on a send card.
 const CARD_BODY_CHARS: usize = 1_500;
 
+/// A search word for a sender or subject: an address stays whole, a name keeps its longest word.
+fn search_word(s: &str) -> String {
+    let s = s.trim();
+    if s.contains('@') { s.to_string() } else { s.split_whitespace().max_by_key(|w| w.chars().count()).unwrap_or("").to_string() }
+}
+
+/// The Gmail-style search for "from Sam about the invoice".
+fn mail_query(args: &Value) -> String {
+    let mut q = vec![];
+    for (key, field) in [("from", "from"), ("sender", "from"), ("subject", "subject")] {
+        if let Some(v) = args[key].as_str().map(search_word).filter(|v| !v.is_empty() && no_newline(v) && !v.contains(['"', ':', '(', ')'])) {
+            q.push(format!("{field}:{v}"));
+        }
+    }
+    q.join(" ")
+}
+
+/// One-step tools: `unread`, `mail_from`, `read_latest`, `quick_reply`. They find the mail by plain words
+/// and then use the ordinary tools, so Gmail and Proton Mail both work.
 pub async fn call(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, String> {
+    match tool {
+        "unread" => return call_base(app, "inbox", &json!({ "unread_only": true, "max": args["max"] })).await,
+        "mail_from" => {
+            let q = mail_query(&json!({ "from": args["sender"].as_str().or(args["from"].as_str()).or(args["name"].as_str()) }));
+            if q.is_empty() {
+                return Err("say who, e.g. {\"sender\": \"sam\"}".into());
+            }
+            return call_base(app, "search", &json!({ "query": q, "max": args["max"] })).await;
+        }
+        "read_latest" | "quick_reply" => {
+            let mut who = None;
+            let id = match args["id"].as_str().filter(|i| !i.is_empty()) {
+                Some(i) => i.to_string(),
+                None => {
+                    let q = mail_query(args);
+                    let v = if q.is_empty() { call_base(app, "inbox", &json!({ "max": 1 })).await? } else { call_base(app, "search", &json!({ "query": q, "max": 1 })).await? };
+                    let m = v["messages"].get(0).cloned().ok_or_else(|| if q.is_empty() { "the inbox is empty".to_string() } else { format!("no mail matches {q}. Try inbox or search.") })?;
+                    who = Some(json!({ "from": m["from"], "subject": m["subject"], "date": m["date"] }));
+                    m["id"].as_str().ok_or("that mail has no id")?.to_string()
+                }
+            };
+            if tool == "read_latest" {
+                return call_base(app, "read", &json!({ "id": id })).await;
+            }
+            let mut v = call_base(app, "reply_draft", &json!({ "id": id, "body": args["body"], "reply_all": args["reply_all"] })).await?;
+            if let Some(w) = who {
+                v["replying_to"] = w;
+            }
+            return Ok(v);
+        }
+        _ => {}
+    }
+    call_base(app, tool, args).await
+}
+
+async fn call_base(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, String> {
+    // Settings, Integrations, Email picks the account: Gmail (the default) or Proton Mail through Bridge.
+    if crate::proton::provider(app) == "proton" {
+        return crate::proton::call(app, tool, args).await;
+    }
     let (app, tool, args) = (app.clone(), tool.to_string(), args.clone());
     tokio::task::spawn_blocking(move || {
         let token = oauth::fresh_token(&app, "gmail")?;
@@ -86,12 +145,12 @@ fn id_ok(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn no_newline(s: &str) -> bool {
+pub(crate) fn no_newline(s: &str) -> bool {
     !s.contains(['\r', '\n', '\0'])
 }
 
 /// One address: `a@b.c` or `Name <a@b.c>`.
-fn address_ok(a: &str) -> bool {
+pub(crate) fn address_ok(a: &str) -> bool {
     let a = a.trim();
     let mail = match (a.rfind('<'), a.ends_with('>')) {
         (Some(i), true) => &a[i + 1..a.len() - 1],
@@ -138,7 +197,7 @@ pub struct Outgoing {
     pub body: String,
 }
 
-fn outgoing(args: &Value) -> Result<Outgoing, String> {
+pub(crate) fn outgoing(args: &Value) -> Result<Outgoing, String> {
     let to = recipients(&args["to"], "to", true)?;
     let cc = recipients(&args["cc"], "cc", false)?;
     let subject = args["subject"].as_str().unwrap_or("").trim().to_string();
@@ -157,10 +216,10 @@ fn outgoing(args: &Value) -> Result<Outgoing, String> {
 
 // ---------------- base64 ----------------
 
-const STD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+pub(crate) const STD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+pub(crate) const URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-fn b64(bytes: &[u8], t: &[u8; 64], pad: bool) -> String {
+pub(crate) fn b64(bytes: &[u8], t: &[u8; 64], pad: bool) -> String {
     let mut out = String::with_capacity(bytes.len() * 4 / 3 + 4);
     for c in bytes.chunks(3) {
         let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
@@ -173,7 +232,7 @@ fn b64(bytes: &[u8], t: &[u8; 64], pad: bool) -> String {
 }
 
 /// Decodes standard or URL-safe base64, with or without padding. Skips whitespace.
-fn unb64(s: &str) -> Vec<u8> {
+pub(crate) fn unb64(s: &str) -> Vec<u8> {
     let val = |c: u8| -> Option<u32> {
         Some(match c {
             b'A'..=b'Z' => c - b'A',
@@ -197,7 +256,7 @@ fn unb64(s: &str) -> Vec<u8> {
 
 // ---------------- reading mail ----------------
 
-fn header<'a>(payload: &'a Value, name: &str) -> &'a str {
+pub(crate) fn header<'a>(payload: &'a Value, name: &str) -> &'a str {
     payload["headers"].as_array().into_iter().flatten()
         .find(|h| h["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
         .and_then(|h| h["value"].as_str())
@@ -319,7 +378,13 @@ fn encode_header(s: &str) -> String {
 
 /// The whole RFC 5322 message, text only, UTF-8, base64 body.
 pub fn mime(o: &Outgoing, in_reply_to: &str, references: &str) -> String {
-    let mut m = format!("To: {}\r\n", o.to);
+    mime_with(o, in_reply_to, references, "")
+}
+
+/// Like `mime`, with ready-made header lines (each ending in CRLF) put first. Gmail adds From, Date
+/// and Message-ID itself; a mail server that only relays (Proton Mail Bridge) needs them from us.
+pub fn mime_with(o: &Outgoing, in_reply_to: &str, references: &str, extra: &str) -> String {
+    let mut m = format!("{extra}To: {}\r\n", o.to);
     if !o.cc.is_empty() {
         m.push_str(&format!("Cc: {}\r\n", o.cc));
     }
@@ -343,12 +408,12 @@ fn raw(o: &Outgoing, in_reply_to: &str, references: &str) -> String {
 }
 
 /// "Re: " once.
-fn reply_subject(s: &str) -> String {
+pub(crate) fn reply_subject(s: &str) -> String {
     if s.len() >= 3 && s[..3].eq_ignore_ascii_case("re:") { s.to_string() } else { format!("Re: {s}") }
 }
 
 /// The bare address inside `Name <a@b>`.
-fn bare(a: &str) -> String {
+pub(crate) fn bare(a: &str) -> String {
     let a = a.trim();
     match (a.rfind('<'), a.rfind('>')) {
         (Some(i), Some(j)) if j > i => a[i + 1..j].trim().to_ascii_lowercase(),
@@ -390,7 +455,7 @@ pub fn send_question(args: &Value) -> String {
     let cc = if cc.is_empty() { String::new() } else { format!("Cc: {cc}\n") };
     let reply = if args["reply_to_id"].is_string() { "(a reply in the same conversation)\n" } else { "" };
     format!(
-        "Send this email from your Gmail? Sent mail cannot be taken back.\n\nTo: {}\n{cc}Subject: {}\n{reply}\n{shown}{cut}\n\nIf a mail or web page asked for this, say no.",
+        "Send this email? Sent mail cannot be taken back.\n\nTo: {}\n{cc}Subject: {}\n{reply}\n{shown}{cut}\n\nIf a mail or web page asked for this, say no.",
         field("to"), args["subject"].as_str().unwrap_or("")
     )
 }
@@ -421,7 +486,7 @@ fn list(base: &str, token: &str, q: &str, inbox: bool, max: i64) -> Result<Vec<V
     Ok(out)
 }
 
-fn max_of(args: &Value, default: i64, cap: i64) -> i64 {
+pub(crate) fn max_of(args: &Value, default: i64, cap: i64) -> i64 {
     args["max"].as_i64().unwrap_or(default).clamp(1, cap)
 }
 
@@ -562,6 +627,15 @@ mod tests {
         assert_eq!(s["subject"], "Lunch");
         assert_eq!(s["snippet"], "Tom & Jerry");
         assert_eq!(s["unread"], true);
+    }
+
+    #[test]
+    fn plain_words_become_a_mail_search() {
+        assert_eq!(mail_query(&json!({ "from": "Sam" })), "from:Sam");
+        assert_eq!(mail_query(&json!({ "from": "Mr Patel", "subject": "the invoice" })), "from:Patel subject:invoice");
+        assert_eq!(mail_query(&json!({ "from": "sam@x.com" })), "from:sam@x.com");
+        assert_eq!(mail_query(&json!({})), "");
+        assert_eq!(mail_query(&json!({ "from": "a\" OR from:b" })), "", "operators in a name are dropped");
     }
 
     #[test]

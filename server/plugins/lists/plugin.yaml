@@ -7,6 +7,17 @@ needs:
   network: []
   secrets: []
 tools:
+  - name: add
+    tags: [writes]
+    autonomy: auto                  # one step: add {text: "milk, eggs", list?}
+    undo: undo_add_items
+  - name: done
+    tags: [writes]
+    autonomy: auto                  # one step: done {text: "milk"}; finds the list itself
+    undo: uncheck_items
+  - name: find_item
+    tags: [reads]
+    autonomy: auto                  # which list is it on: find_item {text: "milk"}
   - name: list_lists
     tags: [reads]
     autonomy: auto

@@ -1223,7 +1223,7 @@ const TAGS = {
   General: "appearance theme dark light open app on feel vibration haptics sounds account sign out update version power off",
   Status: "parts activity use today usage safety health check working errors",
   Voice: "phone assistant dictation button speech talk microphone mic wake connection",
-  Integrations: "plugins tools apps connect sign in login oauth tokens keys api autonomy auto ask never google spotify email gmail calendar music",
+  Integrations: "plugins tools apps connect sign in login oauth tokens keys api autonomy auto ask never google spotify email gmail proton bridge calendar music",
   Privacy: "listen capture microphone keep text quiet places delete heard data",
   Intelligence: "model ai llm brain each job recent runs speed thinking cloud local",
   Memory: "facts folders remember forget notes confidence",
@@ -1467,6 +1467,45 @@ function oauthBlock(prov, st) {
       st.connected ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!confirm("Disconnect " + info.name + "?")) return; await api("DELETE", "/v1/oauth/" + prov); subRebuild(); } }, "Disconnect") : null),
   ].filter(Boolean);
 }
+// Email: pick Gmail or Proton Mail. Proton goes through Proton Mail Bridge, so it takes a Bridge user name and password, not a sign-in.
+async function emailBlock() {
+  const st = await api("GET", "/v1/email");
+  if (st.error) return [h("div", { class: "sub", style: "padding:10px 0", text: st.error.message })];
+  const px = st.proton || {};
+  const pick = async which => { const r = await api("PUT", "/v1/email/provider", { provider: which }); if (r.error) return alert(r.error.message); subRebuild(); };
+  const seg = h("div", { class: "row", style: "gap:12px;margin:16px 0", role: "group", "aria-label": "Email account" },
+    [["gmail", "Gmail"], ["proton", "Proton Mail"]].map(([k, name]) => h("button", { class: "pill" + (st.provider === k ? " solid" : ""), type: "button", "aria-pressed": String(st.provider === k), onclick: () => pick(k) }, name)));
+  if (st.provider !== "proton") return [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg, ...oauthBlock("gmail", await api("GET", "/v1/oauth/gmail"))];
+  const user = h("input", { type: "email", placeholder: "you@example.com", value: px.user || "", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge user name" });
+  const pass = h("input", { type: "password", placeholder: px.connected ? "Paste a new password to replace it" : "Bridge password", autocomplete: "off", "aria-label": "Bridge password" });
+  const host = h("input", { type: "text", value: px.host || "127.0.0.1", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge address" });
+  const imap = h("input", { type: "number", value: px.imap_port || 1143, min: 1, max: 65535, "aria-label": "IMAP port" });
+  const smtp = h("input", { type: "number", value: px.smtp_port || 1025, min: 1, max: 65535, "aria-label": "SMTP port" });
+  const out = h("div", { class: "sub", role: "status", style: "margin:12px 0 16px" });
+  const run = async fn => { out.textContent = "Testing\u2026"; const r = await fn(); if (r.error) { out.textContent = r.error.message; return false; } return r; };
+  const save = async () => {
+    const body = { user: user.value.trim(), host: host.value.trim(), imap_port: +imap.value, smtp_port: +smtp.value };
+    if (pass.value) body.password = pass.value;
+    const r = await run(() => api("PUT", "/v1/email/proton", body));
+    if (r) { await api("PUT", "/v1/email/provider", { provider: "proton" }); subRebuild(); }
+  };
+  const test = async () => { const r = await run(() => api("POST", "/v1/email/proton/check")); if (r) out.textContent = "\u2713 Works. " + (r.unread ?? 0) + " unread of " + (r.messages ?? 0) + " in the inbox."; };
+  return [
+    h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg,
+    h("div", { class: "kv" }, h("span", { text: "Proton Mail" }), h("b", { text: px.connected ? "\u2713 Connected" : "Not connected" })),
+    px.connected ? h("div", { class: "sub", style: "padding:10px 0", text: "Bridge certificate saved: " + String(px.fingerprint || "").slice(0, 16) + "\u2026. It must match every time you connect." }) :
+      h("div", { class: "sub", style: "padding:10px 0", text: "Proton has no direct link, so mail goes through Proton Mail Bridge (a free program from Proton for paid plans). Run it on this server or on a computer at home, then enter the user name and password the Bridge app shows. That password is not your Proton password. Sending mail always asks you first." }),
+    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge user name" }), user),
+    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge password" }), pass),
+    h("label", { class: "field", style: "margin-top:12px" }, h("span", { text: "Bridge address" }), host),
+    h("div", { class: "row", style: "gap:12px" }, h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "IMAP port" }), imap), h("label", { class: "field", style: "flex:1;min-width:0" }, h("span", { text: "SMTP port" }), smtp)),
+    h("div", { class: "row", style: "gap:12px" },
+      h("button", { class: "pill solid", type: "button", onclick: save }, px.connected ? "Save and test again" : "Connect Proton Mail"),
+      px.connected ? h("button", { class: "pill", type: "button", onclick: test }, "Test connection") : null,
+      px.connected ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!confirm("Disconnect Proton Mail? Gmail becomes the email account again.")) return; await api("DELETE", "/v1/email/proton"); subRebuild(); } }, "Disconnect") : null),
+    out,
+  ].filter(Boolean);
+}
 // The provider sent the browser back with a code. The app passes it in; a browser has it in the address.
 async function oauthCheck() {
   let link = null;
@@ -1493,7 +1532,7 @@ async function subIntegrations(b) {
       (() => { const s = h("select", { "aria-label": "Autonomy for " + p.id + "." + t.name }, ["auto", "ask", "never"].map(l => h("option", { value: l, text: l, selected: l === t.effective }))); s.onchange = async () => { const x = await api("PATCH", "/v1/config", { autonomy: [{ plugin: p.id, tool: t.name, level: s.value }] }); if (x.error) { alert(x.error.message); subRebuild(); } }; return s; })()));
     // Access tokens: only for a plugin that asks for them (needs.secrets in its plugin.yaml).
     const prov = p.needs && p.needs.oauth;
-    const connection = prov ? oauthBlock(prov, await api("GET", "/v1/oauth/" + prov)) : [];
+    const connection = p.id === "email" ? await emailBlock() : prov ? oauthBlock(prov, await api("GET", "/v1/oauth/" + prov)) : [];
     const wanted = ((p.needs && p.needs.secrets) || []).filter(n => !prov || !n.startsWith(prov.toUpperCase() + "_"));
     if (wanted.length || prov) any = true;
     const tokens = wanted.length ? [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Access tokens" }), ...wanted.map(name => {
@@ -1523,7 +1562,7 @@ async function subIntegrations(b) {
       } }, "Connect with the Home Assistant integration");
       return h("div", { style: "margin:16px 0" }, btn, mk, out, shown);
     })()] : [];
-    b.append(h("details", { class: "card", open: (wanted.length > 0 && wanted.some(n => !have.has(n))) }, h("summary", { style: "cursor:pointer;list-style:none" }, h("b", { text: p.id }), h("span", { class: "sub", text: " \u00b7 " + p.status + (wanted.length ? " \u00b7 needs " + wanted.length + " token" + (wanted.length > 1 ? "s" : "") : prov ? " \u00b7 sign in needed" : "") }), h("div", { class: "sub", text: p.summary })), connection, tokens, test, tools));
+    b.append(h("details", { class: "card", open: (wanted.length > 0 && wanted.some(n => !have.has(n))) }, h("summary", { style: "cursor:pointer;list-style:none" }, h("b", { text: p.id }), h("span", { class: "sub", text: " \u00b7 " + p.status + (wanted.length ? " \u00b7 needs " + wanted.length + " token" + (wanted.length > 1 ? "s" : "") : prov && p.id !== "email" ? " \u00b7 sign in needed" : "") }), h("div", { class: "sub", text: p.summary })), connection, tokens, test, tools));
   }
   b.append(h("p", { class: "sub", text: "auto runs on its own, ask waits for your yes, never blocks the tool." }));
   b.append(h("p", { class: "sub", text: "Tokens and sign-ins are kept on the server and used only by that plugin. The assistant never sees them." }));

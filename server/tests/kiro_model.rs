@@ -643,3 +643,16 @@ fn working_with_no_tool_call_is_asked_again_and_the_call_runs() {
     assert!(std::fs::read_to_string(dir.join("stdin")).unwrap().contains("no tool call"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Screenshot 7:10: "Good—the plugins are loaded. Now I'll check the calendar, weather, alarms/reminders, and email."
+/// showed as a chat reply. It is working that announces the next step, not an answer; it is asked again.
+#[test]
+fn announcing_the_next_step_with_no_tool_call_is_asked_again() {
+    let first = finished("Good—the plugins are loaded. Now I~ll check the calendar, weather, alarms/reminders, and email.").replace('~', "\\u0027"); // an apostrophe would end the shell quote
+    let second = finished("<tool_call>{\"name\":\"clock\",\"args\":{}}</tool_call>");
+    let body = format!("d=$(dirname \"$0\")\nif [ -f \"$d/ran\" ]; then {second}; else touch \"$d/ran\"; {first}; fi");
+    let (bin, dir) = fake("announceretry", &body);
+    let r = kiro(&bin, 20).chat_stream(&req(true), &mut |_| true, &mut |_| {}).unwrap();
+    assert_eq!(r.tool_calls.len(), 1, "{:?}", r.text);
+    let _ = std::fs::remove_dir_all(dir);
+}

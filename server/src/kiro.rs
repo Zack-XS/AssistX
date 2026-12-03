@@ -91,7 +91,9 @@ const STALL_REMINDER: &str = "[note] Your last attempt wrote your working and ma
 /// Tools were on offer and the model wrote its working ("The user wants ... I need to load ...") instead of a call or an answer.
 /// shortcut: four opening phrases, not a classifier; widen if more show up.
 fn stalled(plain: &str) -> bool {
-    !plain.contains("<answer>") && ["The user wants", "The user is asking", "The user asks", "Let me "].iter().any(|p| plain.trim_start().starts_with(p))
+    !plain.contains("<answer>") && (["The user wants", "The user is asking", "The user asks", "Let me "].iter().any(|p| plain.trim_start().starts_with(p))
+            // "Good—the plugins are loaded. Now I'll check ...": announces its next step instead of taking it.
+            || (plain.len() < 400 && ["Now I'll ", "Now I will ", "Next I'll ", "Next, I'll "].iter().any(|p| plain.contains(p))))
 }
 
 const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro. Answer directly. Do not narrate your steps or announce what you will do. Write <scratch>your working, or empty</scratch> then <answer>only the final reply, with no working</answer>. Only the answer is shown.";

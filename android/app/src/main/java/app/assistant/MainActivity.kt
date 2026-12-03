@@ -28,7 +28,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
-import android.util.Base64
 import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -415,11 +414,11 @@ class MainActivity : Activity() {
     @Deprecated("Android 12 only: later versions use the callback registered in onCreate.")
     override fun onBackPressed() = back()
 
-    /** Back is handled by the page: close a sub page, then go to Home, then leave. */
+    /** Back is handled by the page (`window.__back()`: tour, chat menu, sign-in step, sub page, tab). The app leaves only on "exit". */
     private fun back() {
-        web.evaluateJavascript(
-            "(function(){try{if(!document.getElementById('subpage').hidden){closeSubSoft();return 'sub'}if(view!=='home'){show('home');return 'tab'}}catch(e){}return 'exit'})()"
-        ) { r -> if (r == null || r.contains("exit")) finish() }
+        web.evaluateJavascript("(function(){try{return typeof window.__back==='function'?String(window.__back()):'exit'}catch(e){return 'exit'}})()") { r ->
+            if (r == null || r.contains("exit")) finish()
+        }
     }
 
     private fun js(code: String) = web.evaluateJavascript(code, null)
@@ -818,14 +817,13 @@ class MainActivity : Activity() {
     private val page: String by lazy { assets.open("index.html").bufferedReader().use { it.readText() } }
 
     /**
-     * Only the page's own script may run, named by its SHA-256 (security review #23). The page can read the token
+     * Only the page's own inline scripts (the theme boot script in the head and the main one) may run, each named by its SHA-256 (security review #23). The page can read the token
      * through [Bridge.getConfig], so a slipped-in script must never run. Nothing else loads: no outside script,
      * style, image, frame or form. The user's own server address stays allowed for API calls.
      */
     private val pageCsp: String by lazy {
-        val script = page.substringAfter("<script>", "").substringBefore("</script>")
-        val hash = Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(script.toByteArray()), Base64.NO_WRAP)
-        "default-src 'none'; script-src 'sha256-$hash'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        val hashes = Safety.scriptHashes(page).joinToString(" ")
+        "default-src 'none'; script-src $hashes; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
 
     /** What the page may ask the app to do. Only the page from HOST can reach it (see shouldOverrideUrlLoading). */

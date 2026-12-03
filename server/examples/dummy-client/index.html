@@ -46,7 +46,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:
 .card h3{margin:0;font-size:var(--fs-title);line-height:var(--lh-snug);font-weight:600}
 .cardhead{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-4)}
 .cardhead .grow{flex:1}
-.link{background:none;border:0;color:var(--mute);font-size:var(--fs-sm);display:inline-flex;align-items:center;gap:2px;padding:var(--space-1) 0}
+.link{background:none;border:0;color:var(--mute);font-size:var(--fs-sm);display:inline-flex;align-items:center;gap:var(--space-0);padding:var(--space-1) 0}
 .date{color:var(--mute);margin:var(--space-2) var(--space-2) 0}
 .greet{font-size:var(--fs-head);font-weight:600;letter-spacing:-.01em;margin:var(--space-1) var(--space-2) var(--space-5);line-height:var(--lh-snug)}
 .big{font-size:clamp(var(--fs-num),10vw,var(--fs-hero));font-weight:600;letter-spacing:-.03em;line-height:var(--lh-tight)}
@@ -66,7 +66,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:
 .row{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center}
 /* tabs */
 #tabs{display:flex;background:var(--card);border-radius:var(--radius-xl);margin:0 var(--space-4) var(--space-4);padding:var(--space-2) var(--space-2);box-shadow:0 0 0 1px var(--line)}
-#tabs button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:var(--space-2) 0;color:var(--mute);font-size:var(--fs-cap)}
+#tabs button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:var(--space-1);padding:var(--space-2) 0;color:var(--mute);font-size:var(--fs-cap)}
 #tabs button[aria-current=page]{color:var(--text);font-weight:700}
 #tabs button[aria-current=page] svg{stroke-width:2.4}
 /* chat */
@@ -80,7 +80,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:
 body.has-chat #hello{display:none}
 .me{align-self:flex-end;background:var(--ink);color:var(--on-ink);border-radius:var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);padding:var(--space-3) var(--space-4);line-height:var(--lh-body);max-width:82%;white-space:pre-wrap;word-break:break-word}
 .mewrap{align-self:flex-end;max-width:82%;display:flex;flex-direction:column;align-items:flex-end}.mewrap .me{max-width:100%}
-.meta{font-size:var(--fs-cap);color:var(--mute);margin:3px var(--space-2) 0}
+.meta{font-size:var(--fs-cap);color:var(--mute);margin:var(--space-1) var(--space-2) 0}
 .me,.bot{cursor:pointer}
 .msgwrap{align-self:flex-start;max-width:88%}
 .bot{background:var(--bubble);border-radius:var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-xs);padding:var(--space-3) var(--space-4);line-height:var(--lh-body);word-break:break-word;align-self:flex-start;max-width:88%}
@@ -131,7 +131,7 @@ body.hide-process .turn{display:none}
 .card.alarm .tm{font-weight:600;letter-spacing:-.02em;line-height:var(--lh-tight);font-variant-numeric:tabular-nums}
 .card.alarm.off .tm,.card.alarm.off .sub{color:var(--mute)}
 .card.ringing{box-shadow:0 0 0 2px var(--bad)}
-.quick{display:flex;gap:var(--space-2);overflow-x:auto;padding-bottom:2px}.quick .pill{white-space:nowrap}
+.quick{display:flex;gap:var(--space-2);overflow-x:auto;padding-bottom:var(--space-0)}.quick .pill{white-space:nowrap}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}.row2[hidden]{display:none}
 textarea.note{width:100%;background:var(--field);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3) var(--space-3);resize:vertical}
 input.bigtime{font-size:var(--fs-hero);font-weight:600;background:none;border:0;text-align:center;width:100%;font-variant-numeric:tabular-nums}
@@ -205,7 +205,7 @@ input.bigtime{font-size:var(--fs-hero);font-weight:600;background:none;border:0;
 #splash .sp-ring{stroke-dasharray:130;stroke-dashoffset:130;animation:cxdraw .8s .35s var(--ease-inout) forwards}
 #splash .sp-dot{transform-origin:33.2px 42px;transform:scale(0);animation:spdot var(--dur-page) 1.05s var(--spring) forwards}
 #splash .sp-hi{margin:0;color:var(--mute);font-size:var(--fs-title);animation:spup var(--dur-brand) 1.1s var(--ease) both}
-#splash .sp-name{margin:2px 0 0;font-size:var(--fs-hero);letter-spacing:-.03em;animation:spup var(--dur-brand) 1.25s var(--ease) both}
+#splash .sp-name{margin:var(--space-0) 0 0;font-size:var(--fs-hero);letter-spacing:-.03em;animation:spup var(--dur-brand) 1.25s var(--ease) both}
 @keyframes sppop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
 @keyframes spdot{to{transform:scale(1)}}
 @keyframes spup{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -218,7 +218,7 @@ input.bigtime{font-size:var(--fs-hero);font-weight:600;background:none;border:0;
 #connect .cx-in>*:nth-child(2){animation-delay:.03s}#connect .cx-in>*:nth-child(3){animation-delay:.06s}#connect .cx-in>*:nth-child(4){animation-delay:.09s}
 #connect .cx-in>*:nth-child(5){animation-delay:.12s}#connect .cx-in>*:nth-child(6){animation-delay:.15s}#connect .cx-in>*:nth-child(n+7){animation-delay:.18s}
 @keyframes cxin{from{opacity:0;transform:translateX(var(--cx-dx,28px))}to{opacity:1;transform:none}}
-#connect .cx-bar{position:fixed;top:var(--sat,0px);left:0;right:0;height:3px;overflow:hidden;opacity:0;transition:opacity var(--dur-quick);z-index:var(--z-above);pointer-events:none}
+#connect .cx-bar{position:fixed;top:var(--sat,0px);left:0;right:0;height:var(--space-1);overflow:hidden;opacity:0;transition:opacity var(--dur-quick);z-index:var(--z-above);pointer-events:none}
 #connect.busy .cx-bar{opacity:1}
 #connect .cx-bar::before{content:"";position:absolute;inset:0;background:var(--ink);border-radius:var(--radius-xs);transform-origin:left;animation:cxbar 1.2s var(--ease-inout) infinite}
 @keyframes cxbar{0%{transform:translateX(-100%) scaleX(.3)}60%{transform:translateX(55%) scaleX(.45)}100%{transform:translateX(100%) scaleX(.3)}}
@@ -311,7 +311,7 @@ button.loading:not(.pill){opacity:.55;pointer-events:none}
 .group .setrow b{font-weight:500;width:fit-content}
 /* sub pages look like the settings list */
 #subBody .card>.cardhead{padding-top:var(--space-3)}
-#subBody .tog .sub{font-size:var(--fs-sm);margin-top:2px}
+#subBody .tog .sub{font-size:var(--fs-sm);margin-top:var(--space-0)}
 @media (prefers-reduced-motion:no-preference){
   /* Tabs: the page fades through; its top-level blocks rise once, in order. */
   .view.on.fresh{animation:fadethrough var(--dur-slow) .04s var(--ease-decel) both}
@@ -420,7 +420,7 @@ button,.setrow,.item,.start{transition:background-color var(--dur-quick) var(--e
 .arow .grow{flex:1;min-width:0}
 .arow-main{background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit;display:block;min-height:var(--touch)}
 .atm{font-size:var(--fs-num);font-weight:600;letter-spacing:-.02em;line-height:var(--lh-tight);font-variant-numeric:tabular-nums;transition:opacity var(--dur-quick)}
-.asub{color:var(--mute);font-size:var(--fs-sm);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity var(--dur-quick)}
+.asub{color:var(--mute);font-size:var(--fs-sm);margin-top:var(--space-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity var(--dur-quick)}
 .arow.off .atm,.arow.off .asub{color:var(--mute)}
 .arem{gap:var(--space-3)}.arem-main{display:flex;align-items:center;gap:var(--space-4);background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;min-width:0}
 .atime{text-align:center;padding-bottom:var(--space-4)}.ahint{min-height:1.3em}
@@ -461,7 +461,7 @@ details.more[open]>summary{margin-bottom:var(--space-4)}details.more[open]>summa
 .mhead{display:flex;align-items:flex-start;gap:var(--space-3);width:100%;text-align:left;background:none;border:0;padding:var(--space-3) var(--space-0);color:var(--text);font:inherit}
 .mhead b{font-weight:600}.mhead .sub{font-size:var(--fs-sm);margin-top:1px}
 .mpath{color:var(--mute);font-size:var(--fs-cap)}
-.mdoubt{flex:none;font-size:var(--fs-cap);color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);border-radius:var(--radius-pill);padding:2px var(--space-2);margin-top:2px}
+.mdoubt{flex:none;font-size:var(--fs-cap);color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);border-radius:var(--radius-pill);padding:var(--space-0) var(--space-2);margin-top:var(--space-0)}
 .ment .macts{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;padding:var(--space-1) var(--space-0) var(--space-4)}
 .ment .macts[hidden]{display:none}
 .ment .msrc{flex-basis:100%;padding:var(--space-2) var(--space-0) var(--space-1)}
@@ -586,7 +586,7 @@ details.more>summary{min-height:28px}
 /* ---------- round 2: contrast, touch size, states, themes (ui-perfect 2026-12-02) ---------- */
 /* Tokens added here are the ones this block uses; older rules keep their literals (shortcut: migrate when each rule is next touched). */
 :root{color-scheme:light;--on-bad:#fff;--on-ok:#fff;--line-strong:#858585;--touch:48px;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Roboto Mono",monospace;
-  --space-0:2px;--shadow-low:0 1px 3px rgba(0,0,0,.15);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;
+  --space-0:2px;--shadow-low:0 1px 3px rgba(0,0,0,.15);--shadow-lift:0 0 0 1px rgba(0,0,0,.06),0 18px 48px rgba(0,0,0,.14);--shadow-flat:0 0 0 1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;
   --radius-xs:6px;--radius-sm:10px;--radius-md:14px;--radius-lg:20px;--radius-xl:30px;--radius-pill:999px;
   --fs-cap:12px;--fs-sm:14px;--fs-body:16px;--fs-title:17px;--fs-head:22px;--fs-num:32px;--fs-display:34px;--fs-hero:44px;
   --lh-tight:1.15;--lh-snug:1.4;--lh-body:1.5;
@@ -595,7 +595,7 @@ details.more>summary{min-height:28px}
   --z-under:-1;--z-above:2;--z-sub:5;--z-connect:9;--z-splash:12;--z-menu:20;--z-tour:60;--z-toast:70}
 html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--shadow-low:0 0 0 1px var(--line-strong)}
 /* First paint when the head script could not run (the Android page policy): follow the phone. Keep in step with the dark set at the top. */
-@media (prefers-color-scheme:dark){html:not([data-resolved]){color-scheme:dark;--page:#000;--card:#111;--raised:#1a1a1a;--line:#262626;--text:#ededed;--mute:#8f8f8f;--ink:#ededed;--on-ink:#0a0a0a;--bubble:#1c1c1c;--field:#212121;--ok:#43c076;--warn:#e2a826;--bad:#ff6b63;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--code:#0a0a0a;--scrim:rgba(0,0,0,.56);--shadow:0 0 0 1px var(--line);--shadow-raised:0 0 0 1px var(--line)}}
+@media (prefers-color-scheme:dark){html:not([data-resolved]){color-scheme:dark;--page:#000;--card:#111;--raised:#1a1a1a;--line:#262626;--text:#ededed;--mute:#8f8f8f;--ink:#ededed;--on-ink:#0a0a0a;--bubble:#1c1c1c;--field:#212121;--ok:#43c076;--warn:#e2a826;--bad:#ff6b63;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--code:#0a0a0a;--scrim:rgba(0,0,0,.56);--shadow:0 0 0 1px var(--line);--shadow-raised:0 0 0 1px var(--line);--shadow-low:0 0 0 1px var(--line-strong)}}
 ::placeholder{color:var(--mute);opacity:1}
 #f{box-shadow:none;border-color:var(--line-strong);border-radius:var(--radius-xl);gap:var(--space-2)}
 /* Edges of inputs reach 3:1. */
@@ -708,7 +708,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 .meta.warn{color:var(--warn)}
 .daysep{align-self:center;font-size:var(--fs-cap);font-weight:500;color:var(--mute);margin:var(--space-2) 0}
 .typing{min-height:48px;align-items:center}.typing i{width:8px;height:8px}
-#cards{max-height:min(45dvh,320px);overflow:auto;overscroll-behavior:contain;padding-top:2px}
+#cards{max-height:min(45dvh,320px);overflow:auto;overscroll-behavior:contain;padding-top:var(--space-0)}
 .apr pre{max-height:30dvh}
 .apr input[type=text]{flex:1 1 160px;min-width:0;background:var(--field);border:1px solid var(--line-strong);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);min-height:var(--touch)}
 .apr.danger{border:1px solid var(--bad);box-shadow:0 0 0 1px var(--bad)}
@@ -751,7 +751,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 /* A press is felt even when nothing moves: the fill changes. */
 .pill:not(.solid):active{background-color:var(--line)}
 #send:active{background-color:var(--field)}
-.pill.solid:active,#send:active,.ladd-btn:active{background-color:var(--ink);filter:brightness(.88)}
+.pill.solid:active,#send:active,.ladd-btn:active{background-color:color-mix(in srgb,var(--ink),var(--page) 22%)}
 .pill.solid.bad:active,#send.stop:active,#send.live:active{background-color:var(--bad)}
 @media (prefers-reduced-motion:no-preference){.me,.mewrap,.msgwrap{animation:rise var(--dur-base) var(--ease) both}.nogo :is(.me,.mewrap,.msgwrap){animation:none}#send svg{animation:iconin var(--dur-quick) var(--ease) both}@keyframes iconin{from{opacity:0;transform:scale(.7)}}}
 @media (max-height:520px){#tabs{display:none}.top{padding-bottom:var(--space-2)}.top h1{font-size:var(--fs-head)}}
@@ -852,10 +852,15 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
 .ring .pct{font-size:var(--fs-body)}
 .sub.flush{margin:0 0 var(--space-3)}
 @media (min-width:700px){#homeBody>.card.half{align-self:start}}
+/* Phone width: the Needs card is tight, the setup rows stack their buttons under the text, and a toast keeps clear of the tour buttons. */
+@media (max-width:400px){.card.needs .cardhead{margin-bottom:0}.card.needs .item{padding:var(--space-2) 0}.card.needs .item .sub{-webkit-line-clamp:1}#subBody .card.list .item{flex-wrap:wrap}#subBody .card.list .item>.row{flex:1 0 100%;flex-wrap:nowrap}#subBody .card.list .item>.row .pill{flex:1 1 0;min-width:0}}
+@media (max-width:360px){#connect{padding-inline:var(--space-6)}}
+@media (max-height:640px){#cards:has(.apr.danger){max-height:32dvh}}
+.kv>span:last-child{flex:none;white-space:nowrap}
 /* shortcut: 7 calendar cells of 48px need 336px; at 320 they stay 41px wide. */
 /* Settings: "Allowed" never shrinks; the text column gets the room on a narrow phone. */
 #connect .cx-allowed{white-space:nowrap;flex:none}
-@media (max-width:400px){#connect .cx-perm{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:var(--space-3);row-gap:var(--space-1);align-items:center}#connect .cx-perm .grow{display:contents}#connect .cx-perm .t{grid-column:2}#connect .cx-perm .grow .sub{grid-column:1/-1}#connect .cx-perm>:last-child{grid-column:1/-1;justify-self:start}.card.needs .item{gap:var(--space-3)}.card.needs .item .chip{display:none}.card.needs .item .t{display:-webkit-box;-webkit-line-clamp:5;font-weight:500}}
+@media (max-width:400px){#connect .cx-perm{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:var(--space-3);row-gap:var(--space-1);align-items:center}#connect .cx-perm .grow{display:contents}#connect .cx-perm .t{grid-column:2}#connect .cx-perm .grow .sub{grid-column:1/-1}#connect .cx-perm>:last-child{grid-column:1/-1;justify-self:start}.card.needs .item{gap:var(--space-3)}.card.needs .item .chip{display:none}.card.needs .item .t{display:-webkit-box;-webkit-line-clamp:4;font-weight:500}}
 /* A press is felt even with reduced motion: the fill changes. */
 .lcheck:not(:disabled):active{background-color:var(--field)}
 .adays button:not(.on):active{background-color:color-mix(in srgb,var(--text) 14%,var(--field))}
@@ -959,6 +964,10 @@ function toast(text, bad) {
   while (box.children.length >= (tourEl ? 1 : 2)) box.firstChild.remove(); // over a dialog: one at a time, so buttons stay free
   // In Chat the note sits above the message box, never over it.
   box.style.bottom = view === "chat" && $("subpage").hidden ? Math.round($("app").getBoundingClientRect().bottom - $("composer").getBoundingClientRect().top + 8) + "px" : "";
+  // Over the tour the note goes to the half of the screen the tour card is not in.
+  const tc = tourEl && tourEl.querySelector(".tcard"), low = !!tc && tc.getBoundingClientRect().top > innerHeight / 3;
+  box.style.top = low ? "calc(var(--sat,0px) + var(--space-4))" : ""; if (low) box.style.bottom = "auto";
+  if (tc && !low) box.style.bottom = "calc(var(--sab,0px) + var(--space-4))";
   const t = h("div", { class: "toast" + (bad ? " bad" : "") }, h("span", { text }));
   // Errors stay longer (about 1s per 5 words, at least 5s); the live region exists from the start so the first one is read.
   t.onclick = () => { t.classList.add("out"); setTimeout(() => t.remove(), 240); }; box.append(t); setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, bad ? Math.max(5000, text.split(/\s+/).length * 200) : Math.max(2800, text.length * 60));
@@ -1221,7 +1230,7 @@ function openSub(title, build, from) {
 function vtShape(open) {
   const d = document.documentElement, dur = open ? 500 : 380, easing = "cubic-bezier(.2,0,0,1)";
   const card = getComputedStyle(d).getPropertyValue("--card").trim() || "#fff", page = getComputedStyle(d).getPropertyValue("--page").trim() || "#fafafa";
-  const lift = "0 0 0 1px rgba(0,0,0,.06), 0 18px 48px rgba(0,0,0,.14)", flat = "0 0 0 1px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04)";
+  const cs = getComputedStyle(d), lift = cs.getPropertyValue("--shadow-lift").trim(), flat = cs.getPropertyValue("--shadow-flat").trim();
   const k = (a, b) => open ? [a, b] : [b, a];
   // Returned so the caller can end them: "fill: both" would otherwise keep shaping every later transition
   // (it made the theme switch show the old look shrunk and dim).

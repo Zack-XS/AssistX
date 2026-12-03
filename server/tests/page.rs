@@ -148,3 +148,29 @@ fn page_escapes_model_text_with_text_content_only() {
     // The page only ever uses a data: image source; there is no remote <img> tag.
     assert!(!s.contains("<img "));
 }
+
+/// The custom properties written in the first `{...}` after `marker`.
+fn props_after(page: &str, marker: &str) -> std::collections::BTreeMap<String, String> {
+    let rest = &page[page.find(marker).unwrap_or_else(|| panic!("missing block {marker}")) + marker.len()..];
+    let body = &rest[..rest.find('}').unwrap()];
+    format!("{}{}", marker.rsplit('{').next().unwrap(), body)
+        .split(';')
+        .filter_map(|d| d.split_once(':'))
+        .filter(|(k, _)| k.trim().starts_with("--"))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect()
+}
+
+#[test]
+fn dark_colours_match_in_the_theme_block_and_the_no_script_copy() {
+    let p = page();
+    let mut dark = props_after(&p, "html[data-resolved=dark]{--page");
+    dark.extend(props_after(&p, "html[data-resolved=dark]{color-scheme:dark;--on-bad"));
+    let nojs = props_after(&p, "html:not([data-resolved]){color-scheme:dark;--page");
+    assert_eq!(dark, nojs, "the no-script dark set drifted from the dark set");
+    assert_eq!(
+        props_after(&p, "html[data-resolved=dark]{--line:#8f8f8f"),
+        props_after(&p, "html:not([data-resolved]){--line:#8f8f8f"),
+        "the high-contrast dark sets drifted"
+    );
+}

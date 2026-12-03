@@ -462,7 +462,11 @@ body.hm{background:var(--page);color:var(--text)}
 .apr-q{font-weight:var(--fw-600);margin:0 0 var(--space-3)}
 .apr-btns{display:flex;gap:var(--space-3)}
 .chat-body .bubbles{margin:0;gap:var(--space-4)}
-.swatch .meta .val{background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.swatch .meta .val{background:none;border:0;padding:0;text-align:left;cursor:pointer;min-height:44px;display:inline-flex;align-items:center}
+.hm-more,.hm-foot a{min-height:44px;display:inline-flex;align-items:center}
+@media (min-width:840px) and (pointer:fine){.swatch .meta .val,.hm-more,.hm-foot a{min-height:24px}}
+/* Phone: 44px tap areas. Links in table cells, headings and roadmap text grow their hit area with padding and cancel it with margin, so the layout keeps its height. */
+@media (max-width:839px){.btn{min-height:44px}.anchor{display:inline-block;min-width:44px;text-align:center;padding:14px 0;margin:-14px 0}td a,h2 a:not(.anchor),.stitle a,.rm-details p a{display:inline-block;padding:14px 0;margin:-14px 0}}
 .swatch .meta .val:hover{color:var(--accent);text-decoration:underline}
 .ui-state-btns{display:flex;flex-wrap:wrap;gap:var(--space-3);margin:0 0 var(--space-5)}
 .smart-card{max-width:380px;margin:0 0 var(--space-5)}
@@ -610,6 +614,8 @@ pub const APP_JS: &str = r#"(function(){
     Array.prototype.forEach.call(document.querySelectorAll('.skip,.hm-logo,.hm-nav nav,.theme-btn,#main,footer'),function(n){n.inert=v;});
     if(v){sb.setAttribute('role','dialog');sb.setAttribute('aria-modal','true');sb.setAttribute('aria-label','Navigation');var f=document.getElementById('q');if(f)f.focus();}
     else{sb.removeAttribute('role');sb.removeAttribute('aria-modal');sb.removeAttribute('aria-label');if(menuBtn&&!keep){menuBtn.focus();}}}
+  // Growing past the phone layout with the menu open must not leave the page inert.
+  if(window.matchMedia&&sb){var wide=window.matchMedia('(min-width:840px)');var onWide=function(e){if(e.matches&&sb.classList.contains('open'))openSB(false,true);};if(wide.addEventListener)wide.addEventListener('change',onWide);else if(wide.addListener)wide.addListener(onWide);}
   document.addEventListener('click',function(e){
     if(e.target.closest('.menu-btn')){openSB(!sb.classList.contains('open'));}
     else if(e.target===scrim||e.target.closest('[data-close-nav]')){openSB(false);}

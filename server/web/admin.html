@@ -18,7 +18,7 @@ input{font:inherit;color:var(--text)}
 ::placeholder{color:var(--faint);opacity:1}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.skip{position:absolute;left:12px;top:-60px;z-index:60;background:var(--ink);color:var(--on-ink);padding:10px 16px;border-radius:10px;font-weight:500;text-decoration:none}
+.skip{position:absolute;left:12px;top:-60px;z-index:60;background:var(--ink);color:var(--on-ink);padding:11px 16px;border-radius:10px;font-weight:500;text-decoration:none}
 .skip:focus{top:12px}
 #main:focus{outline:0}
 h1[tabindex="-1"]:focus{outline:0}
@@ -91,8 +91,8 @@ h1,h2,h3{margin:0;letter-spacing:-.015em}
 .grid{display:grid;gap:14px}
 .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 14px}
 .stat{padding:16px 18px}
-.stat .k{font-size:0.8125rem;color:var(--mute);display:flex;align-items:center;gap:6px}
-.stat .v{font-size:1.75rem;font-weight:600;letter-spacing:-.02em;margin-top:6px}
+.stat .k{font-size:0.8125rem;color:var(--mute);display:flex;align-items:center;gap:6px}.stat .k svg{flex:none}
+.stat .v{font-size:1.75rem;font-weight:600;letter-spacing:-.02em;margin-top:6px;white-space:nowrap}
 .stat .s{font-size:0.8125rem;color:var(--faint);margin-top:2px}
 .two{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
 .meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:0.8125rem;color:var(--mute);margin:0 2px 18px}
@@ -120,7 +120,7 @@ th{font-size:0.8125rem;font-weight:500;color:var(--faint);text-align:left;paddin
 td{padding:12px 16px;border-bottom:1px solid var(--line2);font-size:0.875rem;vertical-align:middle}
 tr.row{cursor:pointer;transition:background .12s}
 .rowbtn{display:flex;align-items:center;gap:10px;text-align:left;border-radius:8px;min-height:36px}
-.rowbtn b{font-weight:500;min-width:0;overflow-wrap:break-word}
+.rowbtn b{font-weight:500;min-width:0;overflow-wrap:anywhere}
 tr.row:focus-within{background:var(--hover)}
 tr.row:hover{background:var(--hover)}
 tr.row:last-child td{border-bottom:0}
@@ -135,7 +135,7 @@ tr.row.fresh{animation:flash 1.6s var(--ease)}
 .act{display:flex;gap:12px;padding:10px 0;align-items:flex-start}
 .act+.act{border-top:1px solid var(--line2)}
 .act .dot{width:28px;height:28px;border-radius:8px;background:var(--field);display:grid;place-items:center;flex:none;color:var(--mute)}
-.act .txt{flex:1;min-width:0;font-size:0.875rem}.act .txt b{font-weight:500}
+.act .txt{flex:1;min-width:0;font-size:0.875rem;overflow-wrap:anywhere}.act .txt b{font-weight:500}
 .act time{font-size:0.8125rem;color:var(--faint);white-space:nowrap}
 .day{font-size:0.8125rem;font-weight:500;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;margin:18px 0 4px}
 .day:first-child{margin-top:4px}
@@ -143,7 +143,7 @@ tr.row.fresh{animation:flash 1.6s var(--ease)}
 /* attention list */
 .att{display:flex;align-items:center;gap:12px;padding:10px 0}
 .att+.att{border-top:1px solid var(--line2)}
-.att .txt{flex:1;min-width:0;font-size:0.875rem}
+.att .txt{flex:1;min-width:0;font-size:0.875rem;overflow-wrap:anywhere}
 
 /* drawer, modal, toast */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.28);opacity:0;transition:opacity .25s;z-index:20}
@@ -207,19 +207,20 @@ tr.row.fresh{animation:flash 1.6s var(--ease)}
   .toolbar{flex-wrap:wrap}.search{max-width:none;flex-basis:100%}
   .btn,.seg button{min-height:44px}.btn.ghost{min-width:44px}.search .input{height:44px}.tabs .nav{min-height:44px}
   .rowbtn{min-height:44px}
-  .rowbtn b{display:block;max-width:14ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill{white-space:normal;height:auto;min-height:22px;padding-top:2px;padding-bottom:2px}
   .input{height:44px}
   .seg{display:flex;width:100%}.seg button{flex:1 0 auto;padding:0 8px}
   .toasts{left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom))}.toast{max-width:none}
 }
-@media (max-width:389px){.rowbtn b{max-width:9ch}}
+@media (max-width:389px){.stat .v{font-size:1.5rem}.stat{padding:16px 14px}}
 @media (min-width:761px){.tabs{display:none}}
+@media (min-width:761px){td:first-child{min-width:9rem}}
 @media (pointer:coarse){.btn,.seg button,.nav{min-height:44px}.input{height:44px}}
 #main:focus-visible{outline:2px solid var(--ink)}
 @media (prefers-contrast:more){:root{--edge:#767676;--line:#767676;--line2:#999;--faint:var(--mute)}}
 @media (forced-colors:active){.nav[aria-current=page],.seg button[aria-pressed=true]{outline:2px solid CanvasText}.pill{border:1px solid CanvasText}.btn{border-color:CanvasText}.bar::before{background:Highlight}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
-</style></head><body><div class="bar" id="bar" role="progressbar" aria-label="Loading" aria-hidden="true"></div><div id="root"></div><div class="toasts" id="toasts"></div>
+</style></head><body><div class="bar" id="bar" role="progressbar" aria-label="Loading" aria-hidden="true"></div><div id="root"></div><div class="toasts" id="toasts" aria-live="polite"></div>
 <script>
 "use strict";
 // Both secrets live only in these variables: a reload, "Sign out" or 30 idle minutes forgets them.
@@ -481,7 +482,7 @@ function vAccounts(v) {
   const draw = () => {
     const q = query.trim().toLowerCase(), list = all.filter(GROUPS[filter]).filter(a => !q || a.username.includes(q));
     body.replaceChildren(...(list.length ? list.map(a => h("tr", { class: "row" + (a.id === freshId ? " fresh" : ""), onclick: () => drawer(a.id) },
-      h("td", {}, h("button", { class: "rowbtn", type: "button", "data-fk": "row:" + a.id, "aria-label": "Open " + a.username, onclick: e => { e.stopPropagation(); drawer(a.id); } }, h("div", { class: "av", text: a.username.slice(0, 1).toUpperCase() }), h("b", { text: a.username }))),
+      h("td", {}, h("button", { class: "rowbtn", type: "button", "data-fk": "row:" + a.id, "aria-label": "Open " + a.username, onclick: e => { e.stopPropagation(); drawer(a.id); } }, h("div", { class: "av", text: a.username.slice(0, 1).toUpperCase() }), h("b", { text: a.username, title: a.username }))),
       h("td", {}, pill(a)),
       h("td", { class: "num hide-m", text: String(a.phones) }),
       h("td", { class: "num hide-m", text: size(a.disk_bytes) }),
@@ -577,6 +578,7 @@ let scrimEl = null, drawerEl = null;
 let drawerBack = null, drawerFree = null, drawerKeys = null;
 function closeDrawer() {
   openId = ""; if (!drawerEl) return;
+  document.body.style.overflow = "";
   const d = drawerEl, s = scrimEl; drawerEl = scrimEl = null;
   document.removeEventListener("keydown", drawerKeys); if (drawerFree) drawerFree(); drawerFree = null;
   d.inert = true; d.classList.remove("on"); s.classList.remove("on"); setTimeout(() => { d.remove(); s.remove(); }, 320);
@@ -590,6 +592,7 @@ function drawer(id, refresh) {
   const a = cache && cache.accounts.find(x => x.id === id); if (!a) { closeDrawer(); return; }
   openId = id;
   if (!drawerEl) {
+    document.body.style.overflow = "hidden";
     scrimEl = h("div", { class: "scrim", onclick: closeDrawer }); drawerEl = h("aside", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "dtitle" });
     drawerBack = document.activeElement; const tab = trapTab(drawerEl);
     drawerKeys = e => { if (e.key === "Escape" && !document.querySelector(".modal")) closeDrawer(); else if (!document.querySelector(".modal")) tab(e); };

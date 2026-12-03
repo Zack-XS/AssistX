@@ -1711,6 +1711,8 @@ async function subIntelligence(b) {
           onclick: () => { if (mdl.source !== x.id) save({ source: x.id }); } },
           h("span", { class: "dot" }),
           h("span", { class: "grow" }, h("div", { class: "t", text: x.label }), x.built && mdl.source === x.id ? h("div", { class: "sub", text: x.ready ? "Ready" : "Needs setup" }) : null)))),
+        mdl.source_is_server_default ? h("div", { class: "sub", style: "margin-top:8px", text: "This is the server default. No separate choice is saved." }) : null,
+        mdl.local_only && (mdl.source === "kiro" || mdl.source === "proton") ? h("div", { class: "sub", style: "margin-top:8px;color:var(--bad)", text: "\u26a0 Keep everything on my server is on, so " + (mdl.source === "kiro" ? "Kiro CLI" : "Proton Bridge") + " is not used. A local model answers instead." }) : null,
         !mdl.source ? h("div", { class: "sub", style: "margin-top:8px", text: "No source picked. The advanced model settings below decide." }) : null,
         chosen ? h("div", { class: "sub", style: "margin-top:8px" + (chosen.ready ? "" : ";color:var(--bad)"), text: (chosen.ready ? "" : "\u26a0 ") + chosen.note }) : null),
         mdl.source === "kiro" ? kiroBox : null);

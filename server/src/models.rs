@@ -495,7 +495,7 @@ pub fn describe(app: &App) -> Value {
     let kiro_tasks: Vec<Value> = KIRO_TASKS.iter().map(|(id, label)| json!({ "id": id, "label": label, "model": s["kiro"]["tasks"][id] })).collect();
     let kiro_plugins: serde_json::Map<String, Value> = s["kiro"]["tasks"].as_object().map(|o| o.iter().filter(|(k, _)| k.starts_with("plugin:"))
         .map(|(k, v)| (k.trim_start_matches("plugin:").to_string(), v.clone())).collect()).unwrap_or_default();
-    json!({ "source": src, "sources": sources, "kiro": { "default": kiro_default(&s), "tasks": kiro_tasks, "plugin_models": kiro_plugins },
+    json!({ "source": src, "source_is_server_default": src.is_some() && !s["source"].as_str().is_some_and(|x| source_profile_id(x).is_some()), "sources": sources, "kiro": { "default": kiro_default(&s), "tasks": kiro_tasks, "plugin_models": kiro_plugins },
         "mode": s["mode"], "cloud": s["cloud"], "cloud_upgrade": s["cloud_upgrade"], "local_only": local_only(app), "keep_light_loaded": s["keep_light_loaded"] != false, "profiles": list, "can_add": can_add,
         "modes": MODES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "tasks": tasks, "plugin_models": s["tasks"].as_object().map(|o| o.iter().filter(|(k, _)| k.starts_with("plugin:"))
@@ -505,6 +505,15 @@ pub fn describe(app: &App) -> Value {
 /// PATCH /v1/models: `{add?, remove?, mode?, cloud?, cloud_upgrade?, set?: {profile: {model}}, tasks?: {job: profile | null}}`.
 /// A job is `dreaming`, `background`, `build`, or `plugin:<id>` (for example `plugin:spotify`).
 pub fn update(app: &App, b: &Value) -> Result<Value, String> {
+    // The checks below read saved settings (a new source or added profile must be visible to them),
+    // so the steps save as they go. A rejected request puts the original back: all or nothing.
+    let before = settings(app);
+    let r = update_steps(app, b);
+    if r.is_err() { save_settings(app, &before); }
+    r
+}
+
+fn update_steps(app: &App, b: &Value) -> Result<Value, String> {
     let mut s = settings(app);
     // `{add: "nim"}` puts a hidden cloud profile on the list; `{remove: "nim"}` takes it off again.
     for (field, on) in [("add", true), ("remove", false)] {

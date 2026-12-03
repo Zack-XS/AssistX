@@ -249,3 +249,65 @@ fn kiro_works_when_the_server_boots_with_kind_kiro_and_reaches_the_cli() {
     let line = log_lines(&fake).split_off(before).pop().expect("the chat reached the fake CLI");
     assert!(line.contains("--model claude-haiku-5.5"), "the chat override reached --model: {line}");
 }
+
+#[test]
+fn local_only_never_spawns_kiro_or_reaches_proton_and_a_local_model_answers() {
+    let fake = fake_dir();
+    let app = boot("openai", &scratch("src-local-only"));
+    models::update(&app, &json!({ "source": "kiro", "local_only": true })).unwrap();
+    let d = models::describe(&app);
+    assert_eq!(d["source"], "kiro");
+    assert_eq!(d["local_only"], true, "the page shows its note from these two");
+    let before = log_lines(&fake).len();
+    // The router asks for Kiro; local-only swaps in the local model before any adapter is built.
+    assert_eq!(models::allowed_profile(&app, "kiro"), "local");
+    let a = app.models.adapter_for(&app, "kiro", &["chat".to_string()]).unwrap();
+    assert!(!a.name().starts_with("kiro-cli"), "not Kiro: {}", a.name());
+    assert_eq!(log_lines(&fake).len(), before, "the fake Kiro CLI was never run");
+    // Proton Bridge is a cloud source too (not local). The bridge URL is a process-wide env var other tests
+    // rely on being unset, so only the page's inputs are checked: source proton, local-only on, not local.
+    models::update(&app, &json!({ "source": "proton" })).unwrap();
+    let d = models::describe(&app);
+    assert_eq!((d["source"].as_str(), d["local_only"].as_bool()), (Some("proton"), Some(true)));
+    assert_eq!(log_lines(&fake).len(), before);
+    // Local-only off again: Kiro is back.
+    models::update(&app, &json!({ "source": "kiro", "local_only": false })).unwrap();
+    assert_eq!(models::allowed_profile(&app, "kiro"), "kiro");
+}
+
+#[test]
+fn a_rejected_combined_update_changes_nothing() {
+    let app = boot("openai", &scratch("src-atomic"));
+    models::update(&app, &json!({ "source": "local-smart", "mode": "auto-local", "kiro": { "default": "auto" } })).unwrap();
+    let snap = || { let d = models::describe(&app); (d["source"].clone(), d["mode"].clone(), d["kiro"].clone(), d["local_only"].clone(), models::settings(&app)) };
+    let was = snap();
+    for bad in [
+        json!({ "source": "kiro", "kiro": { "default": "has space" } }),
+        json!({ "source": "kiro", "kiro": { "tasks": { "chat": "ok-id", "nonsense": "auto" } } }),
+        json!({ "source": "kiro", "local_only": true, "mode": "no-such-mode" }),
+        json!({ "source": "proton", "add": "nim", "cloud": "not-a-profile" }),
+        json!({ "add": "nim", "kiro": { "default": "a b" } }),
+        json!({ "source": "kiro", "tasks": { "nonsense": "local" } }),
+    ] {
+        assert!(models::update(&app, &bad).is_err(), "{bad}");
+        assert_eq!(snap(), was, "left unchanged by {bad}");
+    }
+    // A valid combined request still applies every part.
+    models::update(&app, &json!({ "source": "kiro", "add": "nim", "mode": "auto-smart", "cloud": "nim", "kiro": { "default": "gpt-5.6-luna", "tasks": { "build": "auto" } } })).unwrap();
+    let d = models::describe(&app);
+    assert_eq!((d["source"].as_str(), d["mode"].as_str(), d["cloud"].as_str()), (Some("kiro"), Some("auto-smart"), Some("nim")));
+    assert_eq!(d["kiro"]["default"], "gpt-5.6-luna");
+    assert!(ids(&d, "profiles").contains(&"nim".to_string()));
+    models::update(&app, &json!({ "remove": "nim" })).unwrap();
+    assert!(!ids(&models::describe(&app), "profiles").contains(&"nim".to_string()));
+}
+
+#[test]
+fn a_kiro_boot_server_says_its_source_is_the_server_default() {
+    let app = boot("kiro", &scratch("src-default-flag"));
+    assert_eq!(models::describe(&app)["source_is_server_default"], true);
+    models::update(&app, &json!({ "source": "local-smart" })).unwrap();
+    assert_eq!(models::describe(&app)["source_is_server_default"], false);
+    let app = boot("openai", &scratch("src-default-flag2"));
+    assert_eq!(models::describe(&app)["source_is_server_default"], false);
+}

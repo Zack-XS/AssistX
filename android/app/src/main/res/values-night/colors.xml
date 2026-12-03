@@ -2,4 +2,9 @@
 <resources>
     <color name="page">#000000</color>
     <color name="icon_bg">#0A0A0A</color>
+    <color name="ax_ink">#EDEDED</color>
+    <color name="ax_bg">#000000</color>
+    <color name="ax_raised">#1A1A1A</color>
+    <color name="ax_line">#262626</color>
+    <color name="ax_mute">#8F8F8F</color>
 </resources>

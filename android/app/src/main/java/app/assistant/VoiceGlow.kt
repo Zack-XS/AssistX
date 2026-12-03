@@ -7,6 +7,8 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.SweepGradient
+import android.os.Build
+import android.provider.Settings
 import android.view.View
 import kotlin.math.max
 import kotlin.math.sin
@@ -28,6 +30,10 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     private var t = 0f
     private var angle = 0f
     private var appear = 0f
+    /** "Remove animations" (animation scale 0): one still frame, no spin, breath or ripples. */
+    private var calm = false
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } // decoration: TalkBack skips it
 
     /** Raw loudness, 0 (quiet) to 1 (loud). Smoothed when drawn. */
     @Volatile var level = 0f
@@ -41,11 +47,13 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     private val ripples = ArrayList<Float>()
 
     /**
-     * The moment you press to talk: the glow flares, spins up and sends two ripples in from the edge,
+     * The moment you press to talk: the glow flares, spins up and sends three ripples in from the edge,
      * then settles over about a second and a half.
+     * Does nothing when animations are removed.
      */
     fun burst() {
         post {
+            if (calm) return@post
             burst = 1f
             ripples.clear()
             ripples.add(0f); ripples.add(-0.18f); ripples.add(-0.36f)
@@ -65,30 +73,31 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
+        calm = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         val now = System.nanoTime()
         val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
         last = now
         t += dt
-        appear = (appear + dt / 0.6f).coerceAtMost(1f)
+        appear = if (calm) 1f else (appear + dt / 0.6f).coerceAtMost(1f)
         val ease = appear * appear * (3f - 2f * appear) // smooth fade-in
         burst = (burst - dt / 1.5f).coerceAtLeast(0f)
         val eb = burst * burst
         // While the microphone is open, a gentle ripple every few seconds keeps it alive.
-        if (listening && t >= nextRipple) { ripples.add(0f); nextRipple = t + 2.6f }
-        val target = max(max(level, idle + 0.05f * sin(t * 1.6f)), 0.85f * eb) // idle breathing, or the flare
+        if (!calm && listening && t >= nextRipple) { ripples.add(0f); nextRipple = t + 2.6f }
+        val target = max(max(level, idle + (if (calm) 0f else 0.05f * sin(t * (2f * Math.PI.toFloat() / 1.4f)))), 0.85f * eb) // idle breathing, or the flare
         smooth += (target - smooth) * (1f - Math.pow(if (target > smooth) 0.0004 else 0.03, dt.toDouble()).toFloat()) // frame-rate independent, quick up, slow down
         val w = width.toFloat()
         val h = height.toFloat()
         val sw = sweep ?: return
-        angle = (angle + dt * (22f + 160f * smooth + 520f * eb)) % 360f
+        if (!calm) angle = (angle + dt * (22f + 160f * smooth + 520f * eb)) % 360f
         matrix.setRotate(angle, w / 2f, h / 2f)
         sw.setLocalMatrix(matrix)
         paint.shader = sw
         // Layers from the very edge inwards, each fainter: this makes the soft fall-off.
-        val layers = 14
+        val layers = if (Build.VERSION.SDK_INT >= 31) 14 else 8
         val reach = (22f + 70f * smooth + 46f * eb) * dp
         val step = reach / layers
-        val corner = 44f * dp
+        val corner = (rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: (44f * dp)).coerceIn(16f * dp, 64f * dp)
         paint.strokeWidth = step * 1.3f
         for (i in 0 until layers) {
             val f = 1f - i / layers.toFloat()
@@ -100,11 +109,13 @@ class VoiceGlow(ctx: Context) : View(ctx) {
         }
         // Ripples: thin bright rings that run in from the edge and fade.
         val maxInset = 0.2f * minOf(w, h)
-        val it = ripples.listIterator()
-        while (it.hasNext()) {
-            val p = it.next() + dt / 1.4f
-            if (p >= 1f) { it.remove(); continue }
-            it.set(p)
+        if (calm) ripples.clear()
+        var k = ripples.size - 1
+        while (k >= 0) {
+            val p = ripples[k] + dt / 1.4f
+            if (p >= 1f) { ripples.removeAt(k); k--; continue }
+            ripples[k] = p
+            k--
             if (p <= 0f) continue
             val e = 1f - (1f - p) * (1f - p) // fast at first, then slows
             val inset = 4f * dp + e * maxInset
@@ -114,6 +125,11 @@ class VoiceGlow(ctx: Context) : View(ctx) {
             val r = corner + inset * 0.7f
             c.drawRoundRect(rect, r, r, paint)
         }
-        postInvalidateOnAnimation()
+        if (!calm) postInvalidateOnAnimation()
     }
+
+    // After a pause (screen off, app switch) do not jump: start timing again from the next frame.
+    override fun onDetachedFromWindow() { last = 0L; super.onDetachedFromWindow() }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); postInvalidateOnAnimation() }
 }

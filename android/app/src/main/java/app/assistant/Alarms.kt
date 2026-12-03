@@ -181,7 +181,7 @@ object Alarms {
         })
         val open = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(ctx, CH_REMIND)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(if (kind == "event") "Coming up" else "Reminder")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

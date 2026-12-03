@@ -146,15 +146,15 @@ class RingService : Service() {
         val snooze = PendingIntent.getService(this, 11, Intent(this, RingService::class.java).setAction(ACTION_SNOOZE), flags)
         val full = PendingIntent.getActivity(this, 12, Intent(this, RingActivity::class.java), flags)
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(text)
             .setContentText("Alarm")
             .setCategory(Notification.CATEGORY_ALARM)
             .setOngoing(true)
             .setFullScreenIntent(full, true)
             .setContentIntent(full)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), "Snooze $SNOOZE_MIN min", snooze).build())
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Stop", stop).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), "Snooze $SNOOZE_MIN min", snooze).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat_assistx), "Stop", stop).build())
             .build()
     }
 

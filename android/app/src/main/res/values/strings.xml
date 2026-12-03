@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">AssistX</string>
+    <string name="listener_label">AssistX automations</string>
     <!-- Long-press the app icon: jump straight to the Plan tab. -->
     <string name="sc_calendar">Calendar</string>
     <string name="sc_alarms">Alarms</string>
@@ -8,4 +10,13 @@
     <!-- Quick settings tiles. -->
     <string name="tile_talk">Talk</string>
     <string name="tile_chat">New chat</string>
+    <!-- Alarm card. -->
+    <string name="alarm">Alarm</string>
+    <string name="alarm_snooze">Snooze %1$d min</string>
+    <string name="alarm_stop">Stop</string>
+    <!-- Voice card. -->
+    <string name="voice_close">Close</string>
+    <!-- Dialogs. -->
+    <string name="mic_title">Microphone and notifications</string>
+    <string name="mic_message">The assistant can listen to you, to type what you say and, if you turn it on, to note what matters from your day. Speech is turned into text on this phone; the server gets text only. You choose when it listens. Android will also ask to show notifications, so reminders and alarms can reach you.</string>
 </resources>

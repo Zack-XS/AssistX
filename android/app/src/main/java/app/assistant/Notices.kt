@@ -32,13 +32,13 @@ object Notices {
 
     private fun channels(ctx: Context, nm: NotificationManager) {
         nm.deleteNotificationChannel("notices") // the old one, with the phone's plain sound
-        nm.createNotificationChannel(NotificationChannel(CH_NORMAL, "Assistant", NotificationManager.IMPORTANCE_DEFAULT).apply {
+        nm.createNotificationChannel(NotificationChannel(CH_NORMAL, "Assistant notices", NotificationManager.IMPORTANCE_DEFAULT).apply {
             setSound(friendly(ctx), android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         })
-        nm.createNotificationChannel(NotificationChannel(CH_SILENT, "Assistant (quiet)", NotificationManager.IMPORTANCE_LOW).apply {
+        nm.createNotificationChannel(NotificationChannel(CH_SILENT, "Quiet notices", NotificationManager.IMPORTANCE_LOW).apply {
             setSound(null, null); enableVibration(false)
         })
-        nm.createNotificationChannel(NotificationChannel(CH_URGENT, "Assistant (urgent)", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_URGENT, "Urgent notices", NotificationManager.IMPORTANCE_HIGH))
     }
 
     /** Ask the server for new notices and post them. Runs on a background thread. */
@@ -98,22 +98,23 @@ object Notices {
         val id = n.optLong("n").toInt()
         val pi = PendingIntent.getActivity(ctx, 1000 + (id and 0xFFFF), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = Notification.Builder(ctx, ch)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(if (urgent) Notification.CATEGORY_ALARM else Notification.CATEGORY_MESSAGE)
         if (silent) b.setOnlyAlertOnce(true)
-        // A reminder's notice: Snooze (same words again in 10 minutes) and Done.
+        // A reminder's notice: Snooze (same words again in 9 minutes) and Done.
         if (n.optString("job_id").let { it.isNotBlank() && it != "null" }) {
             fun act(code: String, label: String): Notification.Action {
                 val i = Intent(ctx, NoticeAction::class.java).setAction(code).putExtra(NoticeAction.EXTRA_N, n.optLong("n")).putExtra(NoticeAction.EXTRA_ID, id)
                 val p = PendingIntent.getBroadcast(ctx, (id and 0xFFFF) * 4 + (if (code == NoticeAction.SNOOZE) 1 else 2), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 return Notification.Action.Builder(null, label, p).build()
             }
-            b.addAction(act(NoticeAction.SNOOZE, "Snooze 10 min")).addAction(act(NoticeAction.DONE, "Done"))
+            b.addAction(act(NoticeAction.SNOOZE, "Snooze ${RingService.SNOOZE_MIN} min")).addAction(act(NoticeAction.DONE, "Done"))
         } else {
             // Anything else the assistant decided to tell you: say if it was not worth it. This goes into the review pack.
             val i = Intent(ctx, NoticeAction::class.java).setAction(NoticeAction.NOT_USEFUL).putExtra(NoticeAction.EXTRA_N, n.optLong("n")).putExtra(NoticeAction.EXTRA_ID, id)
@@ -141,7 +142,7 @@ class NoticeAction : android.content.BroadcastReceiver() {
         val pr = goAsync()
         kotlin.concurrent.thread {
             try {
-                val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/snooze", org.json.JSONObject().put("minutes", 10).toString()).first
+                val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/snooze", org.json.JSONObject().put("minutes", RingService.SNOOZE_MIN).toString()).first
                 // Copy the new reminder into the phone's alarm clock now, so it comes on time.
                 if (code == 200) Alarms.syncAsync(ctx.applicationContext)
             } finally { pr.finish() }

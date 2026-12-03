@@ -19,7 +19,7 @@ class Replaced : BroadcastReceiver() {
         val open = PendingIntent.getActivity(c, 2, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val name = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName.orEmpty() } catch (e: Exception) { "" }
         nm.notify(8, Notification.Builder(c, "updates")
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle("Assistant updated")
             .setContentText("Now on version $name. Tap to open. If listening was on, turn it on again.")
             .setContentIntent(open)

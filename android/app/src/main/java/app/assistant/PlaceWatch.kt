@@ -42,7 +42,7 @@ object PlaceWatch {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Listening places", NotificationManager.IMPORTANCE_DEFAULT))
             val tap = PendingIntent.getActivity(ctx, 30, Intent(ctx, MainActivity::class.java).setAction(ACTION_START).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             nm.notify(NOTE_ID, Notification.Builder(ctx, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_stat_assistx)
                 .setContentTitle("You are at $here")
                 .setContentText("Tap to start listening here. It stops when you leave.")
                 .setContentIntent(tap)

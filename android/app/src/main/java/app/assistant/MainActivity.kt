@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     }
     private var lastJsError = ""
     private var rescueShown = false
+    private var rescueScheduled = false
     private var forceInstall = false
     @Volatile private var oauthLink = ""
     private var barPx = intArrayOf(0, 0, 0, 0)
@@ -106,6 +107,8 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         web = WebView(this)
+        // No white frame in dark mode before the first paint.
+        web.setBackgroundColor(getColor(R.color.page))
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // Keep the page clear of the camera cutout, the keyboard, and the bars when they are showing.
@@ -134,8 +137,12 @@ class MainActivity : Activity() {
             allowContentAccess = false
             setSupportZoom(false)
             setSupportMultipleWindows(false)
+            textZoom = (resources.configuration.fontScale * 100).toInt().coerceIn(85, 200) // the phone's text size reaches the page
         }
         web.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        web.isHapticFeedbackEnabled = false // no stray system buzz on a long press
+        // Back at target SDK 36 goes through a callback; onBackPressed is no longer called there.
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, android.window.OnBackInvokedCallback { back() })
         web.addJavascriptInterface(Bridge(), "NativeApp")
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -148,9 +155,13 @@ class MainActivity : Activity() {
                 return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to pageCsp), page.byteInputStream())
             }
 
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                pushInsets() // the page lays out with real bar sizes from its first frame
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 pushInsets()
-                web.postDelayed({ if (!pageOk) showRescue() }, 8000)
+                if (!rescueScheduled) { rescueScheduled = true; web.postDelayed({ if (!pageOk) showRescue() }, 8000) }
             }
 
             // The page never leaves its own address; links go to the phone's browser. Only normal web links,
@@ -181,22 +192,24 @@ class MainActivity : Activity() {
 
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
                 AlertDialog.Builder(this@MainActivity).setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> result.confirm() }.setOnCancelListener { result.cancel() }.show()
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
 
             override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
                 AlertDialog.Builder(this@MainActivity).setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> result.confirm() }
-                    .setNegativeButton("Cancel") { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
 
             override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult): Boolean {
-                val input = EditText(this@MainActivity).apply { setText(defaultValue.orEmpty()) }
-                AlertDialog.Builder(this@MainActivity).setMessage(message).setView(input)
-                    .setPositiveButton("OK") { _, _ -> result.confirm(input.text.toString()) }
-                    .setNegativeButton("Cancel") { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
+                val pad = (24 * resources.displayMetrics.density).toInt()
+                val input = EditText(this@MainActivity).apply { setText(defaultValue.orEmpty()); setSingleLine(); requestFocus() }
+                val box = FrameLayout(this@MainActivity).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
+                AlertDialog.Builder(this@MainActivity).setMessage(message).setView(box)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
         }
@@ -212,7 +225,7 @@ class MainActivity : Activity() {
             }
         }
         web.loadUrl("https://$HOST/index.html")
-        askForMicrophoneOnce()
+        Sfx.warm(this)
         web.postDelayed({ Updater.check(this, true) }, 4000)
         Alarms.ensurePeriodic(this)
         Alarms.syncAsync(this)
@@ -314,7 +327,7 @@ class MainActivity : Activity() {
 
     /** Read the text in a photo here on the phone; only the text goes to the page. */
     private fun readPhotoUri(uri: android.net.Uri, shared: Boolean, after: () -> Unit) {
-        android.widget.Toast.makeText(this, "Reading the photo...", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Reading the photo\u2026", android.widget.Toast.LENGTH_SHORT).show()
         PhotoText.read(this, uri) { t ->
             after()
             when {
@@ -342,7 +355,7 @@ class MainActivity : Activity() {
                         startActivityForResult(i, REQ_PHOTO)
                     }
                 } catch (e: Exception) { js("alert('No camera or photo app found.')") }
-            }.show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     override fun onResume() {
@@ -363,9 +376,16 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideBars()
+    /** The phone's text size, language or dark mode changed: the page follows without a reload. */
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        web.settings.textZoom = (c.fontScale * 100).toInt().coerceIn(85, 200)
+        setBars(isNight())
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) Sfx.release()
     }
 
     override fun onDestroy() {
@@ -377,15 +397,9 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    // ---------- look: full screen ----------
+    // ---------- look ----------
 
-    /** Hide the status and navigation bars. A swipe from the edge shows them for a moment. */
-    private fun hideBars() {
-        window.insetsController?.apply {
-            hide(WindowInsets.Type.systemBars())
-            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
+    // The status and navigation bars stay visible (clock, battery, signal); the page draws under them.
 
     private fun isNight() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
@@ -398,8 +412,11 @@ class MainActivity : Activity() {
 
     // ---------- back ----------
 
-    @Deprecated("Back is handled by the page: close a sub page, then go to Home, then leave.")
-    override fun onBackPressed() {
+    @Deprecated("Android 12 only: later versions use the callback registered in onCreate.")
+    override fun onBackPressed() = back()
+
+    /** Back is handled by the page: close a sub page, then go to Home, then leave. */
+    private fun back() {
         web.evaluateJavascript(
             "(function(){try{if(!document.getElementById('subpage').hidden){closeSubSoft();return 'sub'}if(view!=='home'){show('home');return 'tab'}}catch(e){}return 'exit'})()"
         ) { r -> if (r == null || r.contains("exit")) finish() }
@@ -436,8 +453,8 @@ class MainActivity : Activity() {
         prefs.edit().putBoolean("asked_mic", true).apply()
         if (hasMic()) return
         AlertDialog.Builder(this)
-            .setTitle("Microphone")
-            .setMessage("The assistant can listen to you, to type what you say and, if you turn it on, to note what matters from your day. Speech is turned into text on this phone; the server gets text only. You choose when it listens.")
+            .setTitle(R.string.mic_title)
+            .setMessage(R.string.mic_message)
             .setPositiveButton("Continue") { _, _ ->
                 val wanted = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.RECORD_AUDIO)
                 requestPermissions(wanted, REQ_MIC)
@@ -745,10 +762,19 @@ class MainActivity : Activity() {
     /**
      * One small feel for each kind of moment. On phones with a good motor these are crisp "primitives" (short,
      * tuned taps); on others the same moment falls back to a plain predefined effect.
-     * tick: any tap · select: a tab or a choice · toggle: a switch · click: a main button · heavy: long press
-     * success: done · warn: needs a look · error: it failed.
+     * Names follow docs/design/haptics.md: tick: any tap or tab · click: a main button or switch · confirm: done
+     * reject: it failed (two knocks) · heavy: long press · attention: needs a look. The old names (select, toggle,
+     * success, error, warn) still work. Nothing buzzes when the Vibration switch or the phone's touch feedback is off,
+     * or faster than 10 a second.
      */
+    private var lastHaptic = 0L
+
     private fun haptic(kind: String) {
+        if (!prefs.getBoolean("haptics", true)) return
+        if (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (nowMs - lastHaptic < 100) return
+        lastHaptic = nowMs
         val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
         if (!v.hasVibrator()) return
         fun comp(vararg parts: Triple<Int, Float, Int>): VibrationEffect? {
@@ -760,17 +786,19 @@ class MainActivity : Activity() {
         val C = VibrationEffect.Composition.PRIMITIVE_CLICK
         val T = VibrationEffect.Composition.PRIMITIVE_TICK
         val L = VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+        val rise = VibrationEffect.Composition.PRIMITIVE_QUICK_RISE
+        fun pre(e: Int) = VibrationEffect.createPredefined(e)
         val fx = when (kind) {
-            "select" -> comp(Triple(L, 0.9f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-            "toggle" -> comp(Triple(C, 0.6f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            "click" -> comp(Triple(C, 0.8f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            "heavy" -> comp(Triple(C, 1f, 0), Triple(T, 0.5f, 40)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-            "success" -> comp(Triple(T, 0.6f, 0), Triple(C, 0.9f, 70)) ?: VibrationEffect.createWaveform(longArrayOf(0, 14, 70, 14), -1)
-            "warn" -> comp(Triple(C, 0.7f, 0), Triple(C, 0.7f, 110)) ?: VibrationEffect.createWaveform(longArrayOf(0, 20, 110, 20), -1)
-            "error" -> comp(Triple(C, 1f, 0), Triple(C, 0.8f, 80), Triple(C, 0.6f, 80)) ?: VibrationEffect.createWaveform(longArrayOf(0, 30, 60, 30, 60, 30), -1)
-            else -> comp(Triple(T, 0.45f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+            "click", "toggle" -> comp(Triple(C, 0.7f, 0)) ?: pre(VibrationEffect.EFFECT_CLICK)
+            "confirm", "success" -> comp(Triple(T, 0.6f, 0), Triple(C, 0.9f, 70)) ?: pre(VibrationEffect.EFFECT_DOUBLE_CLICK)
+            "reject", "error" -> comp(Triple(C, 0.9f, 0), Triple(C, 0.7f, 90)) ?: pre(VibrationEffect.EFFECT_DOUBLE_CLICK)
+            "heavy" -> comp(Triple(C, 1f, 0), Triple(T, 0.5f, 40)) ?: pre(VibrationEffect.EFFECT_HEAVY_CLICK)
+            "attention", "warn" -> comp(Triple(rise, 0.6f, 0), Triple(C, 0.9f, 40)) ?: pre(VibrationEffect.EFFECT_HEAVY_CLICK)
+            else -> comp(Triple(if (kind == "select") L else T, 0.6f, 0)) ?: pre(VibrationEffect.EFFECT_TICK) // tick, select
         }
-        v.vibrate(fx)
+        // With a usage, the phone's touch-feedback setting and Do Not Disturb are respected.
+        if (Build.VERSION.SDK_INT >= 33) v.vibrate(fx, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+        else v.vibrate(fx, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
     }
 
     // ---------- debug ----------
@@ -804,7 +832,7 @@ class MainActivity : Activity() {
     inner class Bridge {
         /** The page calls this once it has started, so the app knows this version works. */
         @JavascriptInterface
-        fun pageReady() { pageOk = true; runOnUiThread { openPendingThread(); openPendingView(); deliverShare() } }
+        fun pageReady() { pageOk = true; runOnUiThread { openPendingThread(); openPendingView(); deliverShare(); askForMicrophoneOnce() } }
 
         @JavascriptInterface
         fun getConfig(): String = JSONObject()
@@ -856,6 +884,10 @@ class MainActivity : Activity() {
         fun setTheme(dark: Boolean) {
             runOnUiThread { setBars(dark) }
         }
+
+        /** The Vibration switch in Settings, mirrored here so a stale page cannot bypass it. */
+        @JavascriptInterface
+        fun setHaptics(on: Boolean) { prefs.edit().putBoolean("haptics", on).apply() }
 
         @JavascriptInterface
         fun haptic(kind: String) {

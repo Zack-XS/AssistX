@@ -53,8 +53,8 @@ class AssistActivity : Activity() {
             micPulse?.cancel(); micPulse = null
             if (v.startsWith("Listening")) {
                 micPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(mic,
-                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.04f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.1f)).apply {
-                    duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.05f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.05f)).apply {
+                    duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
                     interpolator = android.view.animation.AccelerateDecelerateInterpolator(); start()
                 }
             } else { mic.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }
@@ -64,9 +64,9 @@ class AssistActivity : Activity() {
     private fun softPress(v: android.view.View) {
         v.setOnTouchListener { view, e ->
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
+                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start()
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             }
             false
         }
@@ -97,7 +97,7 @@ class AssistActivity : Activity() {
                 Sfx.startLoop(this) // a soft loop while it works; it stops the moment words arrive
                 glow.idle = 0.38f // a slow, brighter glow while it works
                 pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
-                    duration = 800; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+                    duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
                     interpolator = android.view.animation.AccelerateDecelerateInterpolator(); start()
                 }
             } else {
@@ -170,8 +170,8 @@ class AssistActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding((44 * dp).toInt(), (80 * dp).toInt(), (44 * dp).toInt(), (40 * dp).toInt())
         }
-        heard = TextView(this).apply { textSize = 28f; gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = "Listening\u2026"; contentDescription = "What you said" }
-        answer = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
+        heard = TextView(this).apply { textSize = 28f; gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = "Listening\u2026" }
+        answer = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0); accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
         val scroll = ScrollView(this).apply { addView(answer) }
         mic = Button(this).apply {
             text = "Talk"
@@ -193,6 +193,15 @@ class AssistActivity : Activity() {
         // No Talk button: hold the assistant button (or say the wake word) to talk again.
         row.gravity = Gravity.CENTER
         row.addView(open)
+        val close = Button(this).apply {
+            text = getString(R.string.voice_close)
+            isAllCaps = false
+            minHeight = (48 * dp).toInt()
+            setBackgroundColor(Color.TRANSPARENT)
+            setTextColor(fg)
+            setOnClickListener { finish() }
+        }
+        row.addView(close)
         // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         top.addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -201,6 +210,12 @@ class AssistActivity : Activity() {
         middle.addView(top, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         sheet.addView(middle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         sheet.addView(row)
+        // Keep clear of the bars, the camera cutout and rounded corners (landscape and 3-button navigation too).
+        sheet.setOnApplyWindowInsetsListener { v, i ->
+            val b = i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            v.setPadding(b.left + (44 * dp).toInt(), b.top + (48 * dp).toInt(), b.right + (44 * dp).toInt(), b.bottom + (24 * dp).toInt())
+            i
+        }
         glow = VoiceGlow(this)
         val root = android.widget.FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()) }
         root.addView(glow, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -208,7 +223,7 @@ class AssistActivity : Activity() {
         setContentView(root)
         // Open smoothly: the veil and the words fade in and settle; the glow fades in on its own.
         rootView = root
-        softPress(open)
+        softPress(open); softPress(close)
         // The pieces fade in one after another (they only fade; nothing slides).
         listOf<android.view.View>(heard, scroll, row).forEachIndexed { i, v ->
             v.alpha = 0f
@@ -329,6 +344,7 @@ class AssistActivity : Activity() {
      * opens when the words end (live mode).
      */
     private fun speak(text: String, listenAfter: Boolean) {
+        Sfx.stopLoop() // the thinking loop never overlaps the spoken answer
         stopSpeaking()
         val clean = text.replace(Regex("[*_#`>]"), "").take(1500)
         if (!serverVoice) { phoneVoice(clean, listenAfter); return }

@@ -126,7 +126,7 @@ object PhoneActions {
         val id = (System.currentTimeMillis() and 0xFFFFFF).toInt()
         val pi = PendingIntent.getActivity(ctx, 5000 + (id and 0xFFFF), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, CH)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_assistx)
             .setContentTitle(title)
             .setContentText("Tap to open")
             .setContentIntent(pi)

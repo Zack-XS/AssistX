@@ -4,7 +4,7 @@
 <style>
 /* The server's admin dashboard (docs/architecture/accounts.md, Admin dashboard). Served by the server at /admin.
    Two locks: the Server Access Code, then the admin login. Both are kept only in this page's memory. */
-:root{--page:#f6f6f5;--card:#fff;--raised:#fff;--line:#e7e7e5;--line2:#efefed;--text:#0b0b0b;--mute:#6b6b69;--faint:#6e6e6c;--edge:#8c8c8a;--on-bad:#fff;--ink:#0b0b0b;--on-ink:#fff;--field:#f3f3f1;--hover:#f6f6f4;
+:root{--page:#f6f6f5;--card:#fff;--raised:#fff;--line:#e7e7e5;--line2:#efefed;--text:#0b0b0b;--mute:#6b6b69;--faint:#6e6e6c;--edge:#858583;--on-bad:#fff;--ink:#0b0b0b;--on-ink:#fff;--field:#f3f3f1;--hover:#f6f6f4;
   --ok:#157a42;--ok-bg:#e8f4ec;--warn:#8a5d00;--warn-bg:#fbf1dc;--bad:#b8291f;--bad-bg:#fbe9e7;--shadow:0 1px 2px rgba(0,0,0,.04),0 0 0 1px var(--line);--pop:0 24px 64px rgba(0,0,0,.16),0 0 0 1px var(--line);
   --ease:cubic-bezier(.2,0,0,1);color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{--page:#0a0a0a;--card:#121212;--raised:#181818;--line:#262626;--line2:#1d1d1d;--text:#ededed;--mute:#9a9a9a;--faint:#8a8a8a;--edge:#6f6f6f;--on-bad:#2a0a08;--ink:#ededed;--on-ink:#0a0a0a;--field:#1b1b1b;--hover:#171717;
@@ -120,7 +120,7 @@ th{font-size:0.8125rem;font-weight:500;color:var(--faint);text-align:left;paddin
 td{padding:12px 16px;border-bottom:1px solid var(--line2);font-size:0.875rem;vertical-align:middle}
 tr.row{cursor:pointer;transition:background .12s}
 .rowbtn{display:flex;align-items:center;gap:10px;text-align:left;border-radius:8px;min-height:36px}
-.rowbtn b{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.rowbtn b{font-weight:500;min-width:0;overflow-wrap:break-word}
 tr.row:focus-within{background:var(--hover)}
 tr.row:hover{background:var(--hover)}
 tr.row:last-child td{border-bottom:0}
@@ -207,11 +207,14 @@ tr.row.fresh{animation:flash 1.6s var(--ease)}
   .toolbar{flex-wrap:wrap}.search{max-width:none;flex-basis:100%}
   .btn,.seg button{min-height:44px}.btn.ghost{min-width:44px}.search .input{height:44px}.tabs .nav{min-height:44px}
   .rowbtn{min-height:44px}
+  .rowbtn b{display:block;max-width:14ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .input{height:44px}
   .seg{display:flex;width:100%}.seg button{flex:1 0 auto;padding:0 8px}
   .toasts{left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom))}.toast{max-width:none}
 }
+@media (max-width:389px){.rowbtn b{max-width:9ch}}
 @media (min-width:761px){.tabs{display:none}}
-@media (pointer:coarse){.btn,.seg button,.nav{min-height:44px}}
+@media (pointer:coarse){.btn,.seg button,.nav{min-height:44px}.input{height:44px}}
 #main:focus-visible{outline:2px solid var(--ink)}
 @media (prefers-contrast:more){:root{--edge:#767676;--line:#767676;--line2:#999;--faint:var(--mute)}}
 @media (forced-colors:active){.nav[aria-current=page],.seg button[aria-pressed=true]{outline:2px solid CanvasText}.pill{border:1px solid CanvasText}.btn{border-color:CanvasText}.bar::before{background:Highlight}}
@@ -415,7 +418,7 @@ function shell() {
         h("button", { class: "btn ghost", type: "button", title: "Sign out", "aria-label": "Sign out", onclick: signOut }, icon("out", 16)))),
     h("div", {},
       h("div", { class: "mobilebar" }, brand(), h("button", { class: "btn ghost", type: "button", "aria-label": "Sign out", onclick: signOut }, icon("out", 16))),
-      h("main", { class: "main", id: "main", tabindex: "-1" })),
+      h("main", { class: "main", id: "main", tabindex: "-1", "aria-label": "Admin dashboard" })),
     h("nav", { class: "tabs", id: "tabs", "aria-label": "Admin" })));
   renderNav();
 }

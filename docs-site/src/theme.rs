@@ -59,7 +59,7 @@ h4{font-size:var(--fs-body);margin:var(--space-6) 0 var(--space-3)}
 p{margin:0 0 var(--space-5)}
 ul,ol{margin:0 0 var(--space-5);padding-left:1.4em}
 li{margin:0 0 var(--space-2)}
-code{font-family:var(--font-mono);font-size:.875em;background:var(--code);padding:1px 5px;border-radius:var(--radius-xs)}
+code{font-family:var(--font-mono);font-size:.9286em;background:var(--code);padding:1px 5px;border-radius:var(--radius-xs)}
 pre{background:var(--code);border-radius:var(--radius-md);padding:var(--space-6);overflow:auto}
 p code,li code,td code{overflow-wrap:anywhere}
 pre code{background:none;padding:0;font-size:var(--fs-mono);line-height:var(--lh-mono)}
@@ -165,7 +165,7 @@ h2:hover .anchor,h3:hover .anchor,.anchor:focus-visible{opacity:1}
 .btn.primary{background:var(--ink);color:var(--on-ink)}
 .btn.secondary{background:var(--field);color:var(--text);border-color:var(--line)}
 .btn.ghost{background:none;color:var(--text)}
-.btn.danger{color:var(--bad)}
+.btn.danger{background:none;color:var(--bad)}
 .btn.danger.solid{background:var(--bad);color:var(--on-bad)}
 .btn.icon{width:var(--touch-min);height:var(--touch-min);padding:0;justify-content:center;border-radius:var(--radius-full)}
 .bubbles{display:flex;flex-direction:column;gap:var(--space-7);max-width:420px;margin:0 0 var(--space-6)}
@@ -508,7 +508,8 @@ body.hm{background:var(--page);color:var(--text)}
 .prose blockquote{border-left:2px solid var(--text)}
 @media (max-width:839px){
   .hm-nav .menu-btn{display:inline-flex}
-  .sidebar{top:56px;box-shadow:none;border-right:1px solid var(--line)}
+  .sidebar{top:56px;background:var(--card);box-shadow:0 0 0 1px var(--line);border-right:1px solid var(--line)}
+  body.nav-open{overflow:hidden}
   .main .prose{padding-top:var(--space-8)}
   .nav .pl{padding:12px var(--space-3)}
   #results li a{padding:12px var(--space-5)}
@@ -605,12 +606,22 @@ pub const APP_JS: &str = r#"(function(){
   // On phones the closed sidebar is visibility:hidden, so focus has to move in when it opens and back to the button when it closes.
   function openSB(v,keep){if(!sb)return;sb.classList.toggle('open',v);scrim.classList.toggle('show',v);
     if(menuBtn){menuBtn.setAttribute('aria-expanded',v?'true':'false');menuBtn.setAttribute('aria-label',v?'Close navigation':'Open navigation');}
-    if(v){var f=document.getElementById('q');if(f)f.focus();}else if(menuBtn&&!keep){menuBtn.focus();}}
+    document.body.classList.toggle('nav-open',v);
+    Array.prototype.forEach.call(document.querySelectorAll('.skip,.hm-logo,.hm-nav nav,.theme-btn,#main,footer'),function(n){n.inert=v;});
+    if(v){sb.setAttribute('role','dialog');sb.setAttribute('aria-modal','true');sb.setAttribute('aria-label','Navigation');var f=document.getElementById('q');if(f)f.focus();}
+    else{sb.removeAttribute('role');sb.removeAttribute('aria-modal');sb.removeAttribute('aria-label');if(menuBtn&&!keep){menuBtn.focus();}}}
   document.addEventListener('click',function(e){
     if(e.target.closest('.menu-btn')){openSB(!sb.classList.contains('open'));}
     else if(e.target===scrim||e.target.closest('[data-close-nav]')){openSB(false);}
   });
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sb&&sb.classList.contains('open')){openSB(false);}});
+  document.addEventListener('keydown',function(e){if(!sb||!sb.classList.contains('open'))return;
+    if(e.key==='Escape'){openSB(false);return;}
+    if(e.key!=='Tab')return;
+    var t=Array.prototype.slice.call(sb.querySelectorAll('a[href],button,input')).filter(function(x){return !x.disabled&&x.offsetParent!==null;});
+    if(menuBtn)t.unshift(menuBtn);
+    if(!t.length)return;var a=document.activeElement,i=t.indexOf(a);
+    if(e.shiftKey&&i<=0){e.preventDefault();t[t.length-1].focus();}
+    else if(!e.shiftKey&&(i<0||i===t.length-1)){e.preventDefault();t[0].focus();}});
   // search
   var input=document.getElementById('q'),results=document.getElementById('results');
   var data=null,base=root.getAttribute('data-root')||'';

@@ -15,10 +15,10 @@ import android.media.SoundPool
  */
 object Sfx {
     private var pool: SoundPool? = null
-    private val ids = HashMap<String, Int>()
+    private val ids = java.util.concurrent.ConcurrentHashMap<String, Int>()
     /** Sample ids that finished loading. A sound asked for earlier waits and plays the moment it is ready. */
     private val loaded = HashSet<Int>()
-    private val waiting = HashMap<Int, Float>()
+    private val waiting = HashMap<Int, Float>() // guarded by `this`
     private var loop: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var appCtx: Context? = null
@@ -77,13 +77,24 @@ object Sfx {
             if (res == 0) return
             val am = ctx.getSystemService(AudioManager::class.java) ?: return
             appCtx = ctx.applicationContext
-            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build().also { am.requestAudioFocus(it) }
+            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener(::onFocus).build().also { am.requestAudioFocus(it) }
             loop = MediaPlayer.create(ctx.applicationContext, res, attrs, am.generateAudioSessionId())?.apply {
                 isLooping = true
                 setVolume(volume, volume)
                 start()
             }
         } catch (e: Exception) { loop = null }
+    }
+
+    /** Called on the main thread when another app takes the audio for good or for a while. */
+    @Volatile var onFocusLost: (() -> Unit)? = null
+
+    private fun onFocus(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> { stopLoop(); onFocusLost?.invoke() }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> synchronized(this) { try { loop?.setVolume(0.08f, 0.08f) } catch (e: Exception) { } }
+            AudioManager.AUDIOFOCUS_GAIN -> synchronized(this) { try { loop?.setVolume(0.3f, 0.3f) } catch (e: Exception) { } }
+        }
     }
 
     @Synchronized fun stopLoop() {

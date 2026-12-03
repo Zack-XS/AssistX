@@ -803,6 +803,8 @@ class MainActivity : Activity() {
         if (!(getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true)) return // screen off
         if (getSystemService(android.media.AudioManager::class.java)?.mode.let { it == android.media.AudioManager.MODE_IN_CALL || it == android.media.AudioManager.MODE_IN_COMMUNICATION }) return // on a call
         if (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
+        // Do Not Disturb (priority only, alarms only or total silence): no UI buzz. Alarms buzz on their own path.
+        if (getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter.let { it != null && it >= android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY }) return
         val nowMs = android.os.SystemClock.uptimeMillis()
         // A weak tick right after another buzz is dropped; confirm, reject, heavy and attention always play.
         val weak = kind == "tick" || kind == "click" || kind == "select" || kind == "toggle"

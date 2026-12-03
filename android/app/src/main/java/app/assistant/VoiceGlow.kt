@@ -32,6 +32,8 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     /** "Remove animations" (animation scale 0): one still frame, no spin, breath or ripples. */
     private var calm = false
     private var corner = 44f
+    /** Another app took the audio focus: the glow is held quiet (dim, no flare) until the next press to talk. */
+    @Volatile var ducked = false
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } // decoration: TalkBack skips it
 
@@ -56,6 +58,7 @@ class VoiceGlow(ctx: Context) : View(ctx) {
      */
     fun burst() {
         post {
+            ducked = false
             if (calm) return@post
             burst = 1f
             ripples.clear()
@@ -99,13 +102,13 @@ class VoiceGlow(ctx: Context) : View(ctx) {
         sw.setLocalMatrix(matrix)
         paint.shader = sw
         // Layers from the very edge inwards, each fainter: this makes the soft fall-off.
-        val layers = 14
+        val layers = 3 // few wide, overlapping strokes: a soft fall-off at a fifth of the draw cost
         val reach = (22f + 70f * smooth + 46f * eb) * dp
         val step = reach / layers
-        paint.strokeWidth = step * 1.3f
+        paint.strokeWidth = step * 1.7f
         for (i in 0 until layers) {
             val f = 1f - i / layers.toFloat()
-            paint.alpha = (255 * ease * f * f * (0.3f + 0.7f * smooth.coerceIn(0f, 1f))).toInt().coerceIn(0, 255)
+            paint.alpha = (255 * ease * f * f * (0.3f + 0.7f * smooth.coerceIn(0f, 1f)) * (if (ducked) 0.35f else 1f)).toInt().coerceIn(0, 255)
             val inset = step * (i + 0.5f)
             rect.set(inset, inset, w - inset, h - inset)
             val r = max(4f * dp, corner - inset)

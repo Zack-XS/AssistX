@@ -153,16 +153,20 @@ class AssistActivity : Activity() {
         val fades = words.map { r -> WordFade(rgb).also { sp.setSpan(it, r.first, r.last + 1, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) } }
         answer.text = sp
         val n = fades.size
+        var from = 0
         revealAnim = android.animation.ValueAnimator.ofFloat(0f, n + 3f).apply {
             duration = (n * 90L).coerceIn(500L, 3200L)
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { va ->
                 val pos = va.animatedValue as Float
-                for (i in 0 until n) {
+                // Only the few words still fading change; words already full are never touched again.
+                val to = minOf(n - 1, pos.toInt())
+                for (i in from..to) {
                     val k = ((pos - i) / 3f).coerceIn(0f, 1f) // each word fades over three words' time
                     fades[i].color = (((peak * (k * k * (3f - 2f * k))).toInt()) shl 24) or rgb
                 }
-                answer.invalidate()
+                from = maxOf(from, minOf(n, Math.ceil((pos - 3f).toDouble()).toInt()))
+                if (to >= 0) answer.invalidate()
             }
             start()
         }
@@ -182,6 +186,7 @@ class AssistActivity : Activity() {
     private var retries = 0
     private var attempt = -1
     private var ready = false
+    private var startSounded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -250,6 +255,7 @@ class AssistActivity : Activity() {
             i
         }
         glow = VoiceGlow(this)
+        Sfx.onFocusLost = { main.post { glow.ducked = true } } // another app has the audio: dim the glow
         val root = android.widget.FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()) }
         root.addView(glow, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(sheet, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -264,7 +270,6 @@ class AssistActivity : Activity() {
             v.animate().alpha(1f).setStartDelay(160L + 120L * i).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         }
         if (!animsOff()) root.alpha = 0f
-        main.postDelayed({ if (!isFinishing) Sfx.play(this, "live_start") }, 160)
         if (!animsOff()) {
             sheet.scaleX = 1.03f; sheet.scaleY = 1.03f
             root.animate().alpha(1f).setDuration(320).start()
@@ -356,7 +361,11 @@ class AssistActivity : Activity() {
                 })
                 awaiting?.let { awaiting = null; it(null) }
             }
-            override fun onReadyForSpeech(p: Bundle?) { ready = true; glow.burst() } // the mic is open: flare
+            override fun onReadyForSpeech(p: Bundle?) {
+                ready = true
+                glow.burst() // the mic is open: flare
+                if (!startSounded) { startSounded = true; Sfx.play(this@AssistActivity, "live_start") } // the cue means "speak now"; once per screen
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) { glow.feed(rmsdB) }
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -605,6 +614,7 @@ class AssistActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Sfx.onFocusLost = null
         Sfx.stopLoop()
         pulse?.cancel()
         micPulse?.cancel()

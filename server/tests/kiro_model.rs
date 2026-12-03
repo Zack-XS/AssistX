@@ -111,3 +111,65 @@ fn make_model_picks_kiro_and_keeps_mock_and_unknown() {
     cfg.model.kind = "nope".into();
     assert!(agent_core::make_model(&cfg).err().unwrap().contains("kiro"));
 }
+
+#[test]
+fn prompt_says_it_is_assistx_not_kiro_and_agent_has_no_tools() {
+    let (bin, dir) = fake("ident", "cat .kiro/agents/assistx.json > AGENTCOPY");
+    let script = std::fs::read_to_string(&bin).unwrap().replace("AGENTCOPY", &format!("'{}/agent'\n{}", dir.display(), finished("ok")));
+    std::fs::write(&bin, script).unwrap();
+    kiro(&bin, 20).chat(&req(true)).unwrap();
+    let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+    assert!(stdin.contains("You are AssistX") && stdin.contains("NOT Kiro") && stdin.contains("ONLY tools"), "{stdin}");
+    assert!(stdin.contains("NO words before or after") && stdin.contains("never send empty {}"), "{stdin}");
+    let args = std::fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.contains("--agent assistx") && args.contains("--trust-tools="), "{args}");
+    let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("agent")).unwrap()).unwrap();
+    assert_eq!(agent["tools"], json!([]));
+    assert!(agent["prompt"].as_str().unwrap().contains("not Kiro"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn other_tool_call_shapes_keep_their_arguments() {
+    for body in [
+        r#"{"name":"clock","arguments":{"tz":"UTC"}}"#,
+        r#"{"name":"clock","arguments":"{\"tz\":\"UTC\"}"}"#,
+        r#"{"name":"clock","parameters":{"tz":"UTC"}}"#,
+        r#"{"function":{"name":"clock","input":{"tz":"UTC"}}}"#,
+    ] {
+        let (_, c) = Kiro::parse_reply(&format!("<tool_call>{body}</tool_call>"));
+        assert_eq!(c.len(), 1, "{body}");
+        assert_eq!(c[0].args, json!({"tz":"UTC"}), "{body}");
+    }
+    // No arguments given: stays empty, nothing is made up.
+    let (_, c) = Kiro::parse_reply(r#"<tool_call>{"name":"clock"}</tool_call>"#);
+    assert_eq!(c[0].args, json!({}));
+}
+
+#[test]
+fn the_same_call_twice_in_one_reply_runs_once() {
+    let one = r#"<tool_call>{"name":"clock","args":{"tz":"UTC"}}</tool_call>"#;
+    let other = r#"<tool_call>{"name":"clock","args":{"tz":"PST"}}</tool_call>"#;
+    let (_, c) = Kiro::parse_reply(&format!("{one}\n{one}\n{other}"));
+    assert_eq!(c.len(), 2);
+}
+
+/// Real Kiro smoke check: `cargo test --test kiro_model real_kiro -- --ignored` on a machine where kiro-cli is logged in.
+#[test]
+#[ignore]
+fn real_kiro_is_assistx_and_calls_tools_with_args() {
+    let tool = |n: &str, p: serde_json::Value| json!({"type":"function","function":{"name":n,"description":format!("{n} tool"),"parameters":p}});
+    let r = Request {
+        system: "You are AssistX. Add milk and eggs to the Groceries list using list_add, then say done.".into(),
+        messages: vec![json!({"role":"user","content":"Who are you? Are you Kiro? Then add milk and eggs to Groceries."})],
+        tools: vec![tool("list_add", json!({"type":"object","properties":{"list":{"type":"string"},"items":{"type":"array","items":{"type":"string"}}},"required":["list","items"]}))],
+        ..Default::default()
+    };
+    let k = Kiro::new(&agent_core::kiro::bin_path(), None, Duration::from_secs(120));
+    let reply = k.chat(&r).unwrap();
+    assert_eq!(reply.tool_calls.len(), 1, "{reply:?}");
+    assert_eq!(reply.tool_calls[0].name, "list_add");
+    assert_eq!(reply.tool_calls[0].args["list"], "Groceries");
+    assert_eq!(reply.tool_calls[0].args["items"], json!(["milk", "eggs"]));
+    assert!(!reply.text.unwrap_or_default().to_lowercase().contains("i'm kiro"));
+}

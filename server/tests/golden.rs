@@ -4349,3 +4349,21 @@ fn skill_mixups_in_a_task_get_a_plain_way_forward() {
         assert!(last(n).contains("[core] RESULT: FAILED") && last(n).contains("id skill:trip-notes") && last(n).contains("not a tool"), "{}", last(n));
     }
 }
+
+#[test]
+fn words_beside_a_tool_call_are_not_a_second_visible_reply() {
+    let s = start("one_visible_reply", json!([]));
+    s.mock.push(&[
+        json!({ "text": "Let me save that.", "tool_calls": [{ "name": "save_note", "args": { "text": "The user likes tea." } }] }),
+        json!({ "text": "Saved: you like tea." }),
+    ]);
+    let th = s.thread();
+    let t = s.send(&th, "remember that I like tea");
+    s.wait_turn(&t, &["done"]);
+    let evs = s.app.feed.replay(0, Some(&th), 1000);
+    let done: Vec<_> = evs.iter().filter(|e| e.kind == "message.done").collect();
+    assert_eq!(done.len(), 1, "only the final answer is a visible assistant message");
+    assert_eq!(done[0].data["text"], "Saved: you like tea.");
+    assert!(evs.iter().any(|e| e.kind == "tool.started"), "the tool activity is still shown");
+    assert!(evs.iter().any(|e| e.kind == "thinking" && e.data["text"].as_str().unwrap_or("").contains("Let me save that")), "the narration is kept as thinking");
+}

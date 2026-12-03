@@ -490,6 +490,7 @@ html[data-resolved=dark] .laddbar{border:1px solid var(--line)}
 .arow+.arow::before,.alarms .ladd::before{content:"";position:absolute;top:0;left:16px;right:0;height:1px;background:var(--line)}
 .alarms .ladd:first-child::before{display:none}
 .arow .grow{flex:1;min-width:0}
+.arow-main{background:none;border:0;padding:0;text-align:left;font:inherit;color:inherit;display:block;min-height:var(--touch)}
 .atm{font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;transition:opacity .2s}
 .asub{color:var(--mute);font-size:14px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .2s}
 .arow.off .atm,.arow.off .asub{opacity:.4}
@@ -862,6 +863,9 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 #updbar{background:var(--raised);color:var(--text);box-shadow:0 1px 0 var(--line);padding:calc(var(--sat,0px) + 8px) 16px 8px;z-index:auto}
 #app:has(#updbar) #views{--sat:0px}
 #app:has(#updbar) #subpage{top:var(--updH,var(--sat,0px))}
+.ltext{cursor:pointer}
+.item.revoked :is(.t,.sub){color:var(--mute)}
+.chip.on{background:var(--ok);color:var(--on-ok)}
 .rowact.skipped :is(.t,.sub){color:var(--mute)}.rowact.skipped .t{text-decoration:line-through}
 #updbar .ubtn{background:var(--field);color:var(--text);min-height:44px;padding:0 16px;font-size:14px}
 #updbar .ubtn.solid{background:var(--ink);color:var(--on-ink)}
@@ -902,12 +906,12 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
       <div class="scroll" id="planBody"></div>
     </section>
     <section id="v-chat" class="view" aria-label="Assistant">
-      <div class="top"><h1>Assistant</h1><span class="row" style="gap:2px;align-items:center"><button class="iconbtn" id="chatMenuBtn" type="button" aria-label="Chat options" aria-haspopup="menu" aria-expanded="false"></button><button class="iconbtn" id="hist" type="button" aria-label="Chat history"></button></span></div>
-      <div id="chatMenu" role="menu" hidden>
+      <div class="top"><h1>Assistant</h1><span class="row" style="align-items:center"><button class="iconbtn" id="chatMenuBtn" type="button" aria-label="Chat options" aria-controls="chatMenu" aria-expanded="false"></button><button class="iconbtn" id="hist" type="button" aria-label="Chat history"></button></span></div>
+      <div id="chatMenu" hidden>
         <label class="menulabel" for="chatModel">Model for this chat</label>
         <select id="chatModel" aria-label="Model for this chat"></select>
         <div class="menusep"></div>
-        <button class="menuitem" id="sendLog" type="button" role="menuitem" aria-label="Send this chat's log to the server for review">Send log</button>
+        <button class="menuitem" id="sendLog" type="button" aria-label="Send this chat's log to the server for review">Send log</button>
       </div>
       <div id="chatScroll">
         <div id="hello"><h2>How can I help?</h2><p>Ask, or tell me something to remember.</p>
@@ -923,7 +927,7 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
       <div id="net" role="status" hidden></div>
       <div id="composer">
         <form id="f"><button class="round" id="plus" type="button" aria-label="New chat"></button><button class="round" id="cam" type="button" aria-label="Read text from a photo" hidden></button>
-          <textarea id="msg" rows="1" placeholder="Ask me anything..." aria-label="Message" autocomplete="off"></textarea>
+          <textarea id="msg" rows="1" placeholder="Ask me anything…" aria-label="Message" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter"></textarea>
           <button class="round" id="send" type="submit" aria-label="Send"></button></form>
       </div>
     </section>
@@ -950,6 +954,7 @@ function h(tag, a = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(a)) {
     if (v == null || v === false) continue;
+    if (k === "class" && tag === "div" && /(^| )sect( |$)/.test(v) && !a.role) { e.setAttribute("role", "heading"); e.setAttribute("aria-level", "2"); } // section labels are headings
     if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
     else if (k.startsWith("on")) e[k] = tag === "button" && k === "onclick" ? busyWrap(e, v) : v; else if (k === "style") e.style.cssText = v;
     else e.setAttribute(k, v === true ? "" : v);
@@ -1087,7 +1092,8 @@ async function flushOutbox() {
     for (const m of outbox()) {
       let r; try { r = await api("POST", "/v1/threads/" + m.thread + "/messages", { text: m.text, client_msg_id: m.id }); } catch (e) { break; }
       setOutbox(outbox().filter(x => x.id !== m.id));
-      if (r.error) line("sys", "Not sent: " + r.error.message);
+      const pe = pendingEls[m.id]; if (pe) { delete pendingEls[m.id]; pe.querySelector(".me").classList.remove("pending"); const mt = pe.querySelector(".meta"); mt.classList.remove("warn"); mt.textContent = sentText(null, null); mt.hidden = true; }
+      if (r.error) line("sys err", "Not sent: " + r.error.message);
       else if (m.thread === thread) { typing(true); setRunning(true); }
     }
   } finally { flushing = false; }
@@ -1271,7 +1277,26 @@ function closeSubSoft() {
   const v = $("views"); v.classList.remove("under"); v.classList.add("back"); setTimeout(() => v.classList.remove("back"), 420);
   sp.classList.add("out"); setTimeout(() => { sp.classList.remove("out"); closeSub(); }, 210);
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("subpage").hidden) closeSubSoft(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("subpage").hidden && !tourEl) closeSubSoft(); });
+// Hardware Back, in the order a person expects: tour, chat menu, sign-in step, sub page, tab, then leave. Returns what it did.
+window.__back = () => {
+  try {
+    if (tourEl) { tourEnd(true); return "tour"; }
+    const m = $("chatMenu"); if (!m.hidden) { window.__closeChatMenu && window.__closeChatMenu(); return "menu"; }
+    const c = $("connect");
+    if (!c.hidden) {
+      const t = (c.querySelector("h1") || {}).textContent || "";
+      if (/recovery key/i.test(t) || cxStep >= 4) return "connect"; // the key is shown once; permissions come before the app
+      if (/How to set up|^Recover$/.test(t)) { showAccount("in"); return "connect"; }
+      if (cxStep === 3) { showSac(); return "connect"; }
+      if (cxStep === 2) { showConnect(); return "connect"; }
+      return "exit";
+    }
+    if (!$("subpage").hidden) { closeSubSoft(); return "sub"; }
+    if (view !== "home") { show("home"); return "tab"; }
+  } catch (e) { /* fall through */ }
+  return "exit";
+};
 
 /* ---------- formatting ---------- */
 // "15:00" -> the phone's own clock style, so Home, Plan and alarms agree.
@@ -1287,17 +1312,19 @@ const short = (v, n = 700) => { const s = typeof v === "string" ? v : JSON.strin
 
 /* ---------- HOME ---------- */
 async function gather() {
-  const safe = async p => { try { return await api("GET", p); } catch (e) { return {}; } };
+  const failed = new Set(); // a failed call must not look like "nothing there"
+  const safe = async p => { try { const r = await api("GET", p); if (r && r.error) failed.add(p.split("?")[0]); return r; } catch (e) { failed.add(p.split("?")[0]); return {}; } };
   let down = false;
   try { await fetch(cfg.base + "/v1/health", { cache: "no-store" }); } catch (e) { down = true; }
   if (down) return { down };
   const d0 = new Date(), d2 = new Date(Date.now() + 2 * 86400000), dd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  const [jobs, cap, picks, apr, mem, cal] = await Promise.all([safe("/v1/jobs"), safe("/v1/ambient/status"), safe("/v1/ambient/picks?status=pending&limit=50"), safe("/v1/approvals?status=pending"), safe("/v1/memory?limit=200"), safe("/v1/calendar/events?from=" + dd(d0) + "&to=" + dd(d2))]);
-  return { jobs: jobs.items || [], cap, picks: picks.items || [], apr: (apr.items || []).filter(a => a.status ? a.status === "pending" : true), mem: (mem.items || []), events: (cal.events || []) };
+  const [jobs, cap, picks, apr, mem, cal, pw] = await Promise.all([safe("/v1/jobs"), safe("/v1/ambient/status"), safe("/v1/ambient/picks?status=pending&limit=50"), safe("/v1/approvals?status=pending"), safe("/v1/memory?limit=200"), safe("/v1/calendar/events?from=" + dd(d0) + "&to=" + dd(d2)), safe("/v1/power")]);
+  if (failed.has("/v1/jobs") && failed.has("/v1/calendar/events")) return { down: true };
+  return { pw: pw && pw.error ? null : pw, jobs: jobs.items || [], cap, picks: picks.items || [], apr: (apr.items || []).filter(a => a.status ? a.status === "pending" : true), mem: (mem.items || []), events: (cal.events || []) };
 }
 function insightsOf(d) {
   const out = [];
-  for (const a of d.apr) out.push({ kind: "approval", text: "Needs your yes: " + a.question, a });
+  for (const a of d.apr) out.push({ kind: "approval", text: a.question, a });
   for (const p of d.picks) out.push({ kind: "pick", text: p.text, p });
   // Weak facts are a gentle nudge, not a chore: only when several are really doubtful, and they can be hidden for a week.
   const hidden = (+localStorage.getItem("weakUntil") || 0) > Date.now();
@@ -1307,7 +1334,8 @@ function insightsOf(d) {
 }
 async function renderHome() {
   const body = $("homeBody"); if (!cfg.tok) return;
-  let d; try { d = await gather(); } catch (e) { return; }
+  if (!body.children.length) body.append(skel(), skel(2)); // something to look at while it loads
+  let d; try { d = await gather(); } catch (e) { d = { down: true }; }
   if (view !== "home") return;
   if (d.down) {
     settle(body, [h("div", { class: "card", style: "margin-top:24px" }, h("h3", { text: "Can\u2019t reach the server" }),
@@ -1333,13 +1361,14 @@ async function renderHome() {
         h("span", { class: "grow" }, h("div", { class: "t", text: u.j.kind === "task" ? (u.j.name || u.j.text) : u.j.text }), h("div", { class: "sub", text: (u.j.kind === "task" && u.j.description ? u.j.description + " · " : "") + when(u.j.next_run) })), icon("chev", 18));
   const ins = insightsOf(d);
   $("bell").replaceChildren(...[icon("bell", 24), ins.length ? h("span", { class: "badge" }) : null].filter(Boolean));
+  $("bell").setAttribute("aria-label", ins.length ? "Notifications, " + ins.length + " need you" : "Notifications");
   const R = 42, C = 2 * Math.PI * R;
-  const ring = h("div", { class: "ring" });
-  ring.innerHTML = '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="var(--field)" stroke-width="9"/><circle cx="50" cy="50" r="42" fill="none" stroke="var(--ink)" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (pct ? (C * pct / 100).toFixed(1) : 0) + " " + C.toFixed(1) + '"' + (pct ? '' : ' opacity="0"') + '/></svg>';
+  const ring = h("div", { class: "ring", role: "img", "aria-label": done + " of " + total + " done" });
+  ring.innerHTML = '<svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="42" fill="none" stroke="var(--field)" stroke-width="9"/><circle cx="50" cy="50" r="42" fill="none" stroke="var(--ink)" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (pct ? (C * pct / 100).toFixed(1) : 0) + " " + C.toFixed(1) + '"' + (pct ? '' : ' opacity="0"') + '/></svg>';
   ring.append(h("div", { class: "pct", text: pct + "%" }));
   const cap = d.cap || {};
   // Everything Home shows is gathered first and swapped in once, so cards never pop in afterwards (issue #8).
-  const pw = await api("GET", "/v1/power").catch(() => null);
+  const pw = d.pw;
   if (view !== "home") return;
   // The few things that need a person, on the first screen instead of behind the bell. Approvals come first.
   const needs = ins.length ? h("div", { class: "card needs" },
@@ -1355,21 +1384,21 @@ async function renderHome() {
     h("div", { class: "date", text: now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) }),
     h("div", { class: "greet", text: hr < 12 ? "Good morning." : hr < 18 ? "Good afternoon." : "Good evening." }),
     off,
-    h("p", { class: "lead", text: "Here\u2019s your day at a glance." }),
     updCard(upd()),
     needs,
     h("div", { class: "card" },
-      h("div", { class: "cardhead" }, icon("check", 24), h("h3", { class: "grow", text: "Today\u2019s overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "View all", icon("chev", 16))),
-      h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: total ? done + " of " + total : "0" }), h("div", { class: "sub", text: total ? "Tasks completed" : "Nothing scheduled today" })), ring)),
+      h("div", { class: "cardhead" }, icon("check", 22), h("h3", { class: "grow", text: "Today\u2019s overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "Automation", icon("chev", 16))),
+      total ? h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: done + " of " + total }), h("div", { class: "sub", text: "Tasks completed" })), ring)
+        : h("div", {}, h("div", { class: "sub", text: "Nothing scheduled today." }), h("div", { class: "row", style: "margin-top:16px" }, h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Add an alarm")))),
     h("div", { class: "card" },
-      h("div", { class: "cardhead" }, icon("calendar", 22), h("h3", { class: "grow", text: "Upcoming" }), h("button", { class: "link", type: "button", onclick: () => window.__open("calendar") }, "Open plan", icon("chev", 16))),
+      h("div", { class: "cardhead" }, icon("calendar", 22), h("h3", { class: "grow", text: "Upcoming" }), h("button", { class: "link", type: "button", onclick: () => window.__open("calendar") }, "Plan", icon("chev", 16))),
       up.length ? up.map(upRow) : h("div", { class: "empty", text: "Nothing coming up." }),
       h("div", { class: "row", style: "margin-top:14px" },
         h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-event") }, icon("plus", 16), " Event"),
         h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Alarm"))),
     h("div", { class: "sect", text: "Quick actions" }),
     h("div", { class: "quickacts" },
-      h("button", { class: "qa", type: "button", onclick: () => show("chat") }, h("span", { class: "chip" }, icon("chat", 20)), h("b", { text: "Ask" }), h("small", { text: "Chat, or tell me something" })),
+      h("button", { class: "qa", type: "button", onclick: () => show("chat") }, h("span", { class: "chip" }, icon("chat", 20)), h("b", { text: "Ask" }), h("small", { text: "Ask or tell me" })),
       h("button", { class: "qa", type: "button", onclick: () => { show("chat"); const m = $("msg"); m.value = "Remind me "; m.oninput(); m.focus(); } }, h("span", { class: "chip" }, icon("clock", 20)), h("b", { text: "Remind me" }), h("small", { text: "Say what and when" })),
       h("button", { class: "qa", type: "button", onclick: () => window.__open("lists") }, h("span", { class: "chip" }, icon("list", 20)), h("b", { text: "Add to a list" }), h("small", { text: "Shopping or to-dos" })),
       h("button", { class: "qa", type: "button", onclick: () => openSub("Memory", subMemory) }, h("span", { class: "chip" }, icon("brain", 20)), h("b", { text: "Memory" }), h("small", { text: "What I remember" }))),
@@ -1397,18 +1426,18 @@ const SECTIONS = [
   ["shield", "Privacy", "Phone capture and your data", subPrivacy],
   ["brain", "Intelligence", "Model and memory processing", subIntelligence],
   ["folder", "Memory", "Folders, facts and how sure it is", subMemory],
-  ["brain", "Mind map", "How people, places and groups connect", subMind],
-  ["bolt", "Automation", "Reminders and recent actions", subAutomation],
-  ["list", "Recipes", "Saved steps the assistant can run again", subRecipes],
+  ["share", "Mind map", "How people, places and groups connect", subMind],
+  ["repeat", "Automation", "Reminders and recent actions", subAutomation],
+  ["book", "Recipes", "Saved steps the assistant can run again", subRecipes],
   ["clock", "Alarms", "Opens Plan: alarms, sounds, ringing", goPlan("alarms")],
   ["calendar", "Calendar", "Opens Plan: events and reminders", goPlan("calendar")],
   ["list", "Lists", "Opens Plan: shopping, to-do and your own lists", goPlan("lists")],
   ["home", "Location", "Where you go and your places", subLocation],
   ["bell", "Noticing", "Leaving home, gym visits, parcels, bills, plans", subNoticing],
   ["heart", "Health", "Steps, sleep and heart rate from this phone", subHealth],
-  ["folder", "Computers", "Your Mac, Windows or Linux computers", subComputers],
+  ["monitor", "Computers", "Your Mac, Windows or Linux computers", subComputers],
   ["phone", "Devices", "Phones and access tokens", subDevices],
-  ["sliders", "Developer", "Server, model, status and tokens", subDeveloper],
+  ["terminal", "Developer", "Server, model, status and tokens", subDeveloper],
 ];
 // The master switch. Off means off: nothing runs, nothing is sent, and the phone keeps its uploads for later.
 async function powerCard() {
@@ -1765,7 +1794,7 @@ async function subIntegrations(b) {
         if (x.error) return alert(x.error.message + " (Settings, Devices, remove the old home-assistant link first.)");
         shown.replaceChildren(h("p", { class: "sub", text: "In Home Assistant, add the AssistX integration and paste these two. The token is shown once." }),
           h("div", { class: "secret", text: cfg.base }), h("div", { class: "secret", style: "margin-top:8px", text: x.token }),
-          h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => navigator.clipboard?.writeText(x.token) }, "Copy token"));
+          h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => copyText(x.token) }, "Copy token"));
       } }, "Connect with the Home Assistant integration");
       return h("div", { style: "margin:16px 0" }, btn, mk, out, shown);
     })()] : [];
@@ -1866,7 +1895,7 @@ async function subIntelligence(b) {
       h("div", { class: "sub", text: "Kept on your server only." }),
       keyed.map(p => h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: p.label }), h("div", { class: "sub", text: p.ready ? (p.key_optional ? "Ready" : "Key set") : "No key yet" })),
         h("button", { class: "pill", type: "button", onclick: async () => {
-          const k = prompt("Paste the key for " + p.label + ". It is stored on your server only."); if (!k) return;
+          const k = await askText("Add a key", { body: "Paste the key for " + p.label + ". It is stored on your server only.", secret: true, ok: "Save" }); if (!k) return;
           const x = await api("PUT", "/v1/secrets/" + p.key_secret, { value: k.trim() }); if (x.error) return alert(x.error.message); hap("success"); subRebuild(); } }, p.ready && !p.key_optional ? "Change" : "Add key")))));
     const pick = (job, cur) => {
       const s = h("select", { "aria-label": "Model for " + job }, h("option", { value: "", text: "Same as above", selected: !cur }), profs.map(p => h("option", { value: p.id, text: p.label.split(",")[0] + (p.local ? "" : " (cloud)"), selected: cur === p.id })));
@@ -2446,11 +2475,11 @@ async function planLists(body, gen) {
   if (gen !== planGen) return;
   const all = r.lists || [], out = [];
   // One card like the settings list: each list with a small progress bar and its count; new lists at the bottom.
-  const bar = l => { const t = (l.open || 0) + (l.done || 0); return h("span", { class: "lbar" }, h("i", { style: "width:" + (t ? Math.round(100 * (l.done || 0) / t) : 0) + "%" })); };
+  const bar = l => { const t = (l.open || 0) + (l.done || 0); return h("span", { class: "lbar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(t ? Math.round(100 * (l.done || 0) / t) : 0), "aria-label": l.name + ", " + (l.done || 0) + " of " + t + " done" }, h("i", { style: "width:" + (t ? Math.round(100 * (l.done || 0) / t) : 0) + "%" })); };
   const row = l => h("button", { class: "setrow", type: "button", onclick: ev => openList(l.id, l.name, ev.currentTarget) },
     h("span", { class: "setic" }, icon("list", 20)),
     h("span", { class: "grow" }, h("b", { text: l.name }), bar(l)),
-    h("span", { class: "lcount", text: l.open ? String(l.open) : "✓" }), icon("chev", 18));
+    h("span", { class: "lcount", "aria-label": l.open + " open" }, l.open ? String(l.open) : icon("check", 14)), icon("chev", 18));
   const missing = ["Shopping", "To-do"].filter(n => !all.some(l => l.name.toLowerCase() === n.toLowerCase()));
   const addRow = (label, fn) => h("button", { class: "setrow ladd", type: "button", onclick: fn }, h("span", { class: "setic" }, icon("plus", 20)), h("span", { class: "grow" }, h("b", { text: label })));
   if (!all.length) out.push(h("div", { class: "lempty" }, h("span", { class: "setic big" }, icon("list", 28)), h("b", { text: "No lists yet" }), h("span", { class: "sub", text: "Or ask: “add milk to my shopping list”." })));
@@ -2458,7 +2487,7 @@ async function planLists(body, gen) {
   settle(body, out);
 }
 async function newList(name) {
-  name = name || (prompt("Name of the new list", "") || "").trim(); if (!name) return;
+  name = name || ((await askText("New list", { ok: "Create" })) || "").trim(); if (!name) return;
   const x = await api("POST", "/v1/lists", { name });
   if (x.error) return alert(x.error.message); hap("success"); if (view === "plan") renderPlan(); openList(x.list.id, x.list.name);
 }
@@ -2486,8 +2515,8 @@ function openList(id, name, from) {
     const sync = async () => { const x = await api("GET", "/v1/lists/" + id).catch(() => null); if (!x || x.error) return x; cur = x.list; items = x.items; $("subTitle").textContent = cur.name; return x; };
     const draw = () => {
       const open = items.filter(i => !i.done), done = items.filter(i => i.done), total = items.length;
-      settle(head, [total ? h("div", { class: "lprog" }, h("span", { class: "sub", text: done.length + " of " + total + " done" }), h("span", { class: "lbar wide" }, h("i", { style: "width:" + Math.round(100 * done.length / total) + "%" }))) : null]);
-      settle(openBox, [h("div", { class: "card list" }, open.length ? open.map(row) : h("div", { class: "empty", style: "padding:14px 0", text: done.length ? "All done. ✨" : "Nothing here yet. Add the first item above." }))]);
+      settle(head, [total ? h("div", { class: "lprog" }, h("span", { class: "sub", text: done.length + " of " + total + " done" }), h("span", { class: "lbar wide", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(100 * done.length / total)), "aria-label": (cur ? cur.name : name) + ", " + done.length + " of " + total + " done" }, h("i", { style: "width:" + Math.round(100 * done.length / total) + "%" }))) : null]);
+      settle(openBox, [h("div", { class: "card list" }, open.length ? open.map(row) : h("div", { class: "empty", style: "padding:14px 0", text: done.length ? "All done." : "Nothing here yet. Add the first item above." }))]);
       settle(doneBox, done.length ? [
         h("div", { class: "lhead" }, h("button", { class: "link", type: "button", "aria-expanded": String(showDone), onclick: () => { showDone = !showDone; draw(); } },
           h("span", { class: "lchev" + (showDone ? " open" : "") }, icon("chev", 16)), "Done (" + done.length + ")"),
@@ -2495,7 +2524,7 @@ function openList(id, name, from) {
         showDone ? h("div", { class: "card list" }, done.map(row)) : null] : []);
     };
     const tick = async it => {
-      it.done = !it.done; hap(it.done ? "success" : "tick");
+      it.done = !it.done; hap(it.done ? "click" : "tick");
       // Ticking: the circle fills and the text crosses out where it is, then the row moves to Done.
       const el = b.querySelector('.litem[data-id="' + CSS.escape(it.id) + '"]');
       if (it.done && el && !calm()) { el.classList.add("done", "ticking"); setTimeout(draw, 420); } else draw();
@@ -2509,13 +2538,13 @@ function openList(id, name, from) {
     };
     const row = it => h("div", { class: "litem" + (it.done ? " done" : ""), "data-id": it.id },
       h("button", { class: "lcheck", type: "button", role: "checkbox", "aria-checked": String(!!it.done), "aria-label": it.text, onclick: () => tick(it) }, icon("tick", 16)),
-      h("button", { class: "grow ltext", type: "button", onclick: () => tick(it) }, h("span", { class: "t", text: it.text }),
+      h("div", { class: "grow ltext", onclick: () => tick(it) }, h("span", { class: "t", text: it.text }), // the circle is the one control; tapping the words ticks too, but is not a second stop for a screen reader
         (it.quantity || it.due || it.note) ? h("span", { class: "sub", text: [it.quantity ? "×" + it.quantity : "", it.due ? "by " + dayName(it.due.slice(0, 10)) : "", it.note].filter(Boolean).join(" · ") }) : null),
       h("button", { class: "iconbtn lx", type: "button", "aria-label": "Remove " + it.text, onclick: () => remove(it) }, icon("x", 16)));
     const put = async () => {
       const raw = add.value.trim(); if (!raw) return add.focus();
       const [text, quantity] = splitQty(raw);
-      const temp = { id: "new-" + Date.now(), text, quantity, done: false }; items.push(temp); add.value = ""; add.focus(); hap("success"); draw();
+      const temp = { id: "new-" + Date.now(), text, quantity, done: false }; items.push(temp); add.value = ""; add.focus(); hap("click"); draw();
       const x = await api("POST", "/v1/lists/" + id + "/items", { text, quantity }).catch(() => null);
       if (!x || x.error) { items = items.filter(i => i !== temp); draw(); toast((x && x.error && x.error.message) || "Couldn't add that.", true); return; }
       await sync(); draw();
@@ -2526,7 +2555,7 @@ function openList(id, name, from) {
       h("div", { class: "sect", text: "List" }),
       h("div", { class: "card" },
         h("button", { class: "linkrow", type: "button", onclick: () => shareList(id, cur ? cur.name : name) }, "Share"),
-        h("button", { class: "linkrow", type: "button", onclick: async () => { const n = (prompt("New name", cur ? cur.name : "") || "").trim(); if (!n) return;
+        h("button", { class: "linkrow", type: "button", onclick: async () => { const n = ((await askText("Rename list", { value: cur ? cur.name : "", ok: "Rename" })) || "").trim(); if (!n) return;
           const x = await api("PATCH", "/v1/lists/" + id, { name: n }); if (x.error) return toast(x.error.message, true); await sync(); draw(); } }, "Rename"),
         h("button", { class: "linkrow bad", type: "button", onclick: async () => { if (!confirm("Delete " + (cur ? cur.name : "this list") + " and everything on it?")) return;
           await api("DELETE", "/v1/lists/" + id); hap("success"); closeSubSoft(); if (view === "plan") renderPlan(); } }, "Delete list")));
@@ -2584,20 +2613,22 @@ async function planAlarms(body, gen) {
   // Every alarm in one card. The switch changes at once; the server is told in the background.
   const row = j => {
     const on = j.status === "active", t = alarmAt(j);
-    const sub = h("div", { class: "asub", text: [j.text, dayText(j.schedule)].filter(Boolean).join(" · ") });
+    const subTxt = isOn => [j.text, dayText(j.schedule), isOn ? "" : "Off"].filter(Boolean).join(" · "); // "Off" is a word, not only a faded row
+    const sub = h("div", { class: "asub", text: subTxt(on) });
     const [sw, swEl] = switchEl("Alarm " + t + " on", on);
-    const el = h("div", { class: "arow" + (on ? "" : " off"), role: "button", tabindex: "0", onclick: ev => editAlarm(j, ev.currentTarget), onkeydown: ev => { if (ev.key === "Enter") editAlarm(j, ev.currentTarget); } },
-      h("span", { class: "grow" }, h("div", { class: "atm", text: t }), sub), swEl);
+    // The row is not a button (it holds a switch); the time and label are one real button inside it.
+    const el = h("div", { class: "arow" + (on ? "" : " off"), onclick: ev => { if (!ev.target.closest(".switch")) editAlarm(j, el); } },
+      h("button", { class: "grow arow-main", type: "button", "aria-label": "Edit alarm " + t }, h("div", { class: "atm", text: t }), sub), swEl);
     sw.onclick = e => e.stopPropagation();
     sw.onchange = async () => {
-      const want = sw.checked; el.classList.toggle("off", !want); hap("click");
+      const want = sw.checked; el.classList.toggle("off", !want); sub.textContent = subTxt(want);
       let x;
       try {
         if (want && !repeats(j)) { // a one-time alarm that was off: set it again for the next time that clock time comes round
           await api("DELETE", "/v1/jobs/" + j.id); x = await api("POST", "/v1/jobs", { kind: "alarm", time: t, label: j.text, sound: j.sound || "default" });
         } else x = await api("POST", "/v1/jobs/" + j.id + (want ? "/resume" : "/pause"));
       } catch (e) { x = null; }
-      if (!x || x.error) { sw.checked = !want; el.classList.toggle("off", want); toast("Couldn't change that alarm.", true); return; }
+      if (!x || x.error) { sw.checked = !want; el.classList.toggle("off", want); sub.textContent = subTxt(!want); toast("Couldn't change that alarm.", true); return; }
       syncPhone(); if (want) toast(ringText(nextRing(t, j.schedule && j.schedule.every === "days" ? new Set(j.schedule.days) : null)) || "Alarm on."); renderPlan();
     };
     return el;
@@ -2706,7 +2737,7 @@ async function subLocation(b) {
   const [now, places, vis] = await Promise.all([api("GET", "/v1/location/now"), api("GET", "/v1/places"), api("GET", "/v1/location/visits")]); b.replaceChildren();
   const st = locState();
   if (st) b.append(h("div", { class: "card" }, h("div", { class: "item" },
-    h("span", { class: "chip", style: st.on ? "background:var(--ok);color:#fff" : "" }, icon("home", 18)),
+    h("span", { class: "chip" + (st.on ? " on" : "") }, icon("home", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: st.on ? "Location is on" : "Location is off" }),
       h("div", { class: "sub", text: st.on ? (st.background ? "About every 5 minutes, easy on the battery." : "On. Choose \u201cAllow all the time\u201d in phone settings so it restarts by itself.") : "Turn on to let the assistant learn your places." })),
     h("button", { class: "pill" + (st.on ? "" : " solid"), type: "button", onclick: () => NA.setLocation(!st.on) }, st.on ? "Turn off" : "Turn on"))));
@@ -2716,7 +2747,7 @@ async function subLocation(b) {
         h("div", { class: "t", text: here && here.name ? here.name : "A place with no name yet" }),
         h("div", { class: "sub", text: (now.here_since ? "Here since " + now.here_since.slice(11) + " \u00b7 " : "") + "seen " + (now.minutes_ago < 1 ? "just now" : now.minutes_ago + " min ago") + (here && here.address ? " \u00b7 " + here.address : "") })),
         h("button", { class: "pill solid", type: "button", onclick: async () => {
-          const n = prompt("What do you call this place?", here && here.name || ""); if (!n) return;
+          const n = await askText("Name this place", { body: "What do you call it?", value: here && here.name || "" }); if (!n) return;
           const x = await api("POST", "/v1/places", { name: n }); if (x.error) return alert(x.error.message); hap("success"); subRebuild(); } }, "Name it"))
     : h("div", { class: "empty", text: now.note || "No location yet." })));
   const vs = (vis.visits || []).slice(0, 15);
@@ -2726,7 +2757,7 @@ async function subLocation(b) {
   b.append(h("div", { class: "sect", text: "Your places" }), h("div", { class: "card" }, ps.length ? ps.map(p => h("div", { class: "item" },
     h("span", { class: "grow" }, h("div", { class: "t", text: p.name || "Not named yet" }),
       h("div", { class: "sub", text: p.visits + " visits \u00b7 " + p.hours + " h \u00b7 " + (p.named_by === "user" ? "named by you" : p.named_by === "openstreetmap" ? "from OpenStreetMap" : "waiting for a name") })),
-    h("button", { class: "pill", type: "button", onclick: async () => { const n = prompt("Name this place", p.name || ""); if (!n) return; await api("PATCH", "/v1/places/" + p.id, { name: n }); subRebuild(); } }, "Rename"),
+    h("button", { class: "pill", type: "button", onclick: async () => { const n = await askText("Rename place", { value: p.name || "" }); if (!n) return; await api("PATCH", "/v1/places/" + p.id, { name: n }); subRebuild(); } }, "Rename"),
     h("button", { class: "pill bad", type: "button", onclick: async () => { if (!confirm("Forget " + (p.name || "this place") + "? Its visits stay, without a place.")) return; await api("DELETE", "/v1/places/" + p.id); subRebuild(); } }, "Forget"))) : h("div", { class: "empty", text: "None yet. Places appear after you stay somewhere a while." })));
 }
 
@@ -2739,7 +2770,7 @@ async function subHealth(b) {
   const r = await api("GET", "/v1/health/days?limit=7"); b.replaceChildren();
   const st = healthState();
   if (st) b.append(h("div", { class: "card" }, h("div", { class: "item", style: "border:0;padding:0" },
-    h("span", { class: "chip", style: st.on ? "background:var(--ok);color:#fff" : "" }, icon("heart", 18)),
+    h("span", { class: "chip" + (st.on ? " on" : "") }, icon("heart", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: !st.available ? "Health Connect is missing" : st.on ? "Health is on" : "Health is off" }),
       h("div", { class: "sub", text: !st.available ? "Install or update Health Connect, then come back." : st.on ? (st.last ? "Updated " + st.last : "Waiting for the first update.") : "Lets the assistant see steps, sleep and heart rate." })),
     st.available ? h("button", { class: "pill" + (st.on ? "" : " solid"), type: "button", onclick: () => NA.setHealth(!st.on) }, st.on ? "Turn off" : "Turn on") : null),
@@ -2772,7 +2803,7 @@ async function subComputers(b) {
   const r = await api("GET", "/v1/nodes"); b.replaceChildren();
   const list = r.items || [];
   b.append(h("div", { class: "sect", text: list.length + " computers \u00b7 " + list.filter(n => n.online).length + " online" }), h("div", { class: "card" }, list.length ? list.map(n => h("div", { class: "item" },
-    h("span", { class: "chip", style: n.online ? "background:var(--ok);color:#fff" : "" }, icon("folder", 18)),
+    h("span", { class: "chip" + (n.online ? " on" : "") }, icon("folder", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: n.name + (n.hostname ? " \u00b7 " + n.hostname : "") }),
       h("div", { class: "sub", text: (n.online ? "Online" : "Offline") + (n.os ? " \u00b7 " + n.os : "") + (n.read_only ? " \u00b7 read-only" : "") + (n.roots ? " \u00b7 " + n.roots.join(", ") : "") })),
     h("button", { class: "pill bad", type: "button", onclick: async () => { if (!confirm("Disconnect " + n.name + "? It stops working until you add it again.")) return; await api("DELETE", "/v1/tokens/" + n.id); subRebuild(); } }, "Remove"))) : h("div", { class: "empty", text: "No computers yet." })));
@@ -2786,7 +2817,7 @@ async function subComputers(b) {
       if (x.error) return alert(x.error.message);
       const cmd = "agent-node setup --server " + cfg.base + " --token " + x.token + " && agent-node install";
       shown.replaceChildren(h("p", { class: "sub", text: "Run this on the computer now. The token is shown once." }), h("div", { class: "secret", text: cmd }),
-        h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => navigator.clipboard?.writeText(cmd) }, "Copy"));
+        h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => copyText(cmd) }, "Copy"));
     } }, "Make the setup command"), shown));
 }
 
@@ -2801,18 +2832,18 @@ async function subDevices(b) {
       const x = await api("POST", "/v1/tokens", { scope: scope.value, label: label.value.trim() || "device" });
       if (x.error) return alert(x.error.message);
       shown.replaceChildren(h("p", { class: "sub", text: "Copy this token into the phone app now. It is shown once." }), h("div", { class: "secret", text: x.token }),
-        h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => navigator.clipboard?.writeText(x.token) }, "Copy"));
+        h("button", { class: "pill", type: "button", style: "margin-top:12px", onclick: () => copyText(x.token) }, "Copy"));
     } }, "Create token"), shown));
   const ago = iso => { if (!iso) return "never"; const sec = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); if (sec < 60) return "just now"; if (sec < 3600) return Math.round(sec / 60) + " min ago"; if (sec < 86400) return Math.round(sec / 3600) + " h ago"; return Math.round(sec / 86400) + " d ago"; };
   const kind = ua => /okhttp|Android|wv\)/i.test(ua) ? "Android app" : /iPhone|iPad/i.test(ua) ? "iPhone / iPad" : /Mac OS/i.test(ua) ? "Mac browser" : /Windows/i.test(ua) ? "Windows browser" : /Linux/i.test(ua) ? "Linux browser" : /curl/i.test(ua) ? "curl" : ua ? ua.slice(0, 40) : "unknown";
   const scopeName = { owner: "Owner", client: "Full app", device: "Recorder", trigger: "Trigger" };
   const list = (r.items || []).slice().sort((x, y) => (y.last_seen || "").localeCompare(x.last_seen || "") || (y.created || "").localeCompare(x.created || ""));
   const live = list.filter(t => !t.revoked && t.last_seen && Date.now() - new Date(t.last_seen).getTime() < 120000).length;
-  b.append(h("div", { class: "sect", text: list.filter(t => !t.revoked).length + " devices \u00b7 " + live + " online now" }));
+  b.append(h("div", { class: "sect", text: (() => { const n = list.filter(t => !t.revoked).length; return n + (n === 1 ? " device" : " devices") + " \u00b7 " + live + " online now"; })() }));
   const row = t => {
     const on = !t.revoked && t.last_seen && Date.now() - new Date(t.last_seen).getTime() < 120000;
-    return h("div", { class: "item", style: t.revoked ? "opacity:.55" : "" },
-      h("span", { class: "chip", style: on ? "background:var(--ok);color:#fff" : "" }, icon("phone", 18)),
+    return h("div", { class: "item" + (t.revoked ? " revoked" : "") },
+      h("span", { class: "chip" + (on ? " on" : "") }, icon("phone", 18)),
       h("span", { class: "grow" },
         h("div", { class: "t", text: (t.label || t.id) + " \u00b7 " + (scopeName[t.scope] || t.scope) }),
         h("div", { class: "sub", text: t.revoked ? "Revoked" : (on ? "Online \u00b7 " : "Last ping ") + ago(t.last_seen) }),
@@ -3013,9 +3044,12 @@ function md(text) {
   }
   return root;
 }
+// Copy with a clear answer, for secrets too: say it worked, or say it did not.
+const copyText = async t => { try { await navigator.clipboard.writeText(t); hap("success"); toast("Copied"); } catch (e) { hap("error"); toast("Could not copy. Select the text instead.", true); } };
 const toBottom = () => { const s = $("chatScroll"); s.scrollTop = s.scrollHeight; };
+const nearBottom = () => { const s = $("chatScroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 80; }; // a reader who scrolled up is not pulled back down
 const setChatState = () => document.body.classList.toggle("has-chat", $("log").children.length > 0);
-function line(cls, text) { $("log").append(h("div", { class: cls, text })); setChatState(); toBottom(); }
+function line(cls, text) { const st = nearBottom(); $("log").append(h("div", { class: cls, text })); setChatState(); if (st) toBottom(); }
 /* Tap a message: under it, when it was sent and (for replies) which model wrote it. */
 function sentText(iso, model) {
   const d = iso ? new Date(iso) : new Date();
@@ -3025,9 +3059,9 @@ function sentText(iso, model) {
 }
 function withMeta(bubble, wrap, iso, model) {
   const meta = h("div", { class: "meta", text: sentText(iso, model), hidden: true });
-  bubble.setAttribute("tabindex", "0");
-  bubble.setAttribute("aria-label", "Message. Tap to show when it was sent");
-  const flip = e => { if (e.target.closest("a,button")) return; meta.hidden = !meta.hidden; };
+  // The bubble keeps its own text as its name; the state says whether the time is showing.
+  bubble.setAttribute("tabindex", "0"); bubble.setAttribute("role", "button"); bubble.setAttribute("aria-expanded", "false");
+  const flip = e => { if (e.target.closest("a,button")) return; if (String(getSelection())) return; meta.hidden = !meta.hidden; wrap.classList.toggle("open", !meta.hidden); bubble.setAttribute("aria-expanded", String(!meta.hidden)); };
   bubble.onclick = flip;
   bubble.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(e); } };
   wrap.append(meta);
@@ -3035,18 +3069,26 @@ function withMeta(bubble, wrap, iso, model) {
 const userMsg = (t, iso) => {
   const b = h("div", { class: "me", text: t }), w = h("div", { class: "mewrap" }, b);
   withMeta(b, w, iso, null); $("log").append(w); setChatState(); toBottom();
+  return w;
 };
 function botMsg(text, iso, model) {
   const copy = h("button", { type: "button", "aria-label": "Copy reply", text: "Copy" });
-  copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch (e) { copy.textContent = "Failed"; } setTimeout(() => copy.textContent = "Copy", 1200); };
-  const b = h("div", { class: "bot" }, md(text)), w = h("div", { class: "msgwrap" }, b, h("div", { class: "acts" }, copy));
-  withMeta(b, w, iso, model); $("log").append(w); setChatState(); toBottom();
+  copy.setAttribute("aria-live", "polite");
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; hap("success"); } catch (e) { copy.textContent = "Could not copy"; hap("error"); } setTimeout(() => copy.textContent = "Copy", 1600); };
+  const b = h("div", { class: "bot" }, md(text)), w = h("div", { class: "msgwrap" }, b);
+  withMeta(b, w, iso, model); w.append(h("div", { class: "acts" }, copy)); // time first, then Copy
+  const st = nearBottom(); $("log").append(w); setChatState(); if (st) toBottom();
 }
 let typingEl = null;
-function typing(on) { typingEl?.remove(); typingEl = null; if (on) { typingEl = h("div", { class: "typing", "aria-label": "Thinking" }, h("i"), h("i"), h("i")); $("log").append(typingEl); toBottom(); } }
-function setRunning(v) { running = v; updateSend(); }
-function liveMsg(tb) { if (!tb.live) { tb.live = h("div", { class: "bot" }); $("log").append(tb.live); setChatState(); } tb.live.replaceChildren(md(tb.raw)); toBottom(); }
-const dropLive = tb => { if (tb?.live) { tb.live.remove(); tb.live = null; tb.raw = ""; } };
+function typing(on) { typingEl?.remove(); typingEl = null; if (on) { typingEl = h("div", { class: "typing", role: "status", "aria-label": "Thinking" }, h("i"), h("i"), h("i")); $("log").append(typingEl); toBottom(); } }
+function setRunning(v) { running = v; $("log").setAttribute("aria-busy", String(v)); updateSend(); } // a screen reader waits for the whole reply
+// One re-draw per frame while text streams; the view only follows if the reader is already at the bottom.
+function liveMsg(tb) {
+  if (!tb.live) { tb.live = h("div", { class: "bot", "aria-live": "off" }); $("log").append(tb.live); setChatState(); }
+  if (tb.raf) return;
+  tb.raf = requestAnimationFrame(() => { tb.raf = 0; if (!tb.live) return; const st = nearBottom(); tb.live.replaceChildren(md(tb.raw)); if (st) toBottom(); });
+}
+const dropLive = tb => { if (tb?.live) { if (tb.raf) cancelAnimationFrame(tb.raf); tb.raf = 0; tb.live.remove(); tb.live = null; tb.raw = ""; } };
 function turnBlock(id) {
   if (turns[id]) return turns[id];
   typing(false);
@@ -3138,14 +3180,14 @@ function handle(ev) {
     case "tool.done": if (tb) step(tb, "result", d.tool || "", d.result, d.trust === "outside" ? "bad" : "good"); break;
     case "action.logged": if (tb) step(tb, "action", d.summary || d.id, undefined, "good"); break;
     case "turn.waiting": if (tb) step(tb, "waiting", d.reason || "for approval", d, "bad"); break;
-    case "approval.requested": hap("click"); sfx("approval"); if (tb) step(tb, "approval", d.question || "asked you", undefined, "bad"); card(d); break;
+    case "approval.requested": hap("attention"); sfx("approval"); if (tb) step(tb, "approval", d.question || "asked you", undefined, "bad"); card(d); break;
     case "approval.resolved": case "approval.expired": if (tb) step(tb, "approval", ev.type.split(".")[1] + " " + (d.answer || "")); document.getElementById(d.id)?.remove(); break;
-    case "message.delta": if (tb) { typing(false); if (!tb.raw) hap("click"); else hapTalk(); tb.raw = (tb.raw || "") + d.text; liveMsg(tb); } break;
+    case "message.delta": if (tb) { typing(false); tb.raw = (tb.raw || "") + d.text; liveMsg(tb); } break; // streamed text never buzzes
     case "message.done": typing(false); dropLive(tb); if (replayDup.delete(d.text)) { if (tb) step(tb, "reply", "model answered"); break; } hap("success"); botMsg(d.text, null, d.model); if (tb) { step(tb, "reply", "model answered"); typing(!tb.final); } break;
     case "turn.done": if (tb) { endTurn(tb, "done", d.tokens); showActions(id, tb); } try { NA && NA.syncAlarms && NA.syncAlarms(); } catch (e) {} break;
     case "turn.cancelled": if (tb) endTurn(tb, "cancelled"); break;
     case "phone.action": try { NA && NA.phoneActions && NA.phoneActions(); } catch (e) {} break;
-    case "turn.error": hap("error"); sfx("error"); if (tb) { step(tb, "error", d.message, undefined, "bad"); endTurn(tb, "error"); } line("sys", "error: " + d.message); break;
+    case "turn.error": hap("error"); sfx("error"); if (tb) { step(tb, "error", d.message, undefined, "bad"); endTurn(tb, "error"); } line("sys err", "error: " + d.message); break;
     default: if (tb && !ev.type.startsWith("message.")) step(tb, ev.type, "", d);
   }
 }
@@ -3261,10 +3303,10 @@ $("hist").onclick = () => openSub("Chats", subHistory);
 {
   const btn = $("chatMenuBtn"), menu = $("chatMenu");
   const close = () => { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); };
-  btn.onclick = e => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) fillChatModel(); };
+  btn.onclick = e => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) { fillChatModel(); $("chatModel").focus(); } };
   menu.onclick = e => e.stopPropagation();
   document.addEventListener("click", close);
-  document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { close(); btn.focus(); } });
   $("chatModel").addEventListener("change", () => setTimeout(close, 150));
   $("sendLog").addEventListener("click", close);
   window.__closeChatMenu = close;
@@ -3284,7 +3326,7 @@ async function pollNotices() {
       // A real phone notification, not a chat line. An old app without the bridge falls back to the line.
       if (window.NativeApp && NativeApp.postNotice) { try { NativeApp.postNotice(JSON.stringify(n)); } catch (e) { line("sys", (n.title ? n.title + ": " : "") + n.text); } }
       else line("sys", (n.title ? n.title + ": " : "") + n.text);
-      if (!n.silent) hap(n.priority === "urgent" ? "heavy" : "success");
+      if (!n.silent && n.priority === "urgent") hap("attention"); // the phone's own channel buzzes for the rest
     }
     localStorage.setItem("noticeCursor", noticeCursor);
   } catch (e) { /* try again later */ }
@@ -3292,7 +3334,7 @@ async function pollNotices() {
 // "Send log": the server saves this whole chat (messages, tool calls and results, turns) for review.
 $("sendLog").onclick = async () => {
   if (!thread) return line("sys", "Open a chat first.");
-  const note = prompt("What went wrong? (optional)");
+  const note = await askText("Send log", { body: "What went wrong? (optional)", ok: "Send" });
   if (note === null) return;
   const r = await api("POST", "/v1/threads/" + thread + "/report", { note });
   if (r.error) return line("sys", "Could not send the log: " + r.error.message);
@@ -3301,26 +3343,33 @@ $("sendLog").onclick = async () => {
 setInterval(pollNotices, 30000); pollNotices(); setTimeout(fillChatModel, 0);
 
 /* ---------- sending, dictation ---------- */
+const pendingEls = {};
 async function send(text) {
   text = text.trim(); if (!text) return;
   if (!cfg.tok) return showConnect();
   if (!thread && !(await newThread())) return;
-  hap("heavy"); sfx("send"); userMsg(text); typing(true); setRunning(true);
+  hap("click"); sfx("send"); const wrap = userMsg(text); typing(true); setRunning(true);
   const id = crypto.randomUUID();
   let r;
   try { r = await api("POST", "/v1/threads/" + thread + "/messages", { text, client_msg_id: id }); }
-  catch (e) { typing(false); setRunning(false); setOutbox([...outbox(), { thread, text, id }]); setTitle(thread, text); return; }
-  if (r.error) { typing(false); setRunning(false); sfx("error"); line("sys", r.error.message); } else setTitle(thread, text);
+  catch (e) {
+    typing(false); setRunning(false); setOutbox([...outbox(), { thread, text, id }]); setTitle(thread, text);
+    // Not sent yet: the bubble says so, and goes back to normal when the outbox delivers it.
+    pendingEls[id] = wrap; wrap.querySelector(".me").classList.add("pending"); const m = wrap.querySelector(".meta"); m.textContent = "Not sent. Will retry when the server is back."; m.classList.add("warn"); m.hidden = false; return;
+  }
+  if (r.error) { typing(false); setRunning(false); sfx("error"); line("sys err", r.error.message); } else setTitle(thread, text);
 }
 $("f").onsubmit = e => { e.preventDefault(); if (holding || Date.now() - holdEndAt < 500 || (!running && micMode())) return; if (running) { thread && api("POST", "/v1/threads/" + thread + "/cancel"); return; } const t = $("msg").value; $("msg").value = ""; $("msg").style.height = "auto"; send(t); };
-$("msg").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("f").requestSubmit(); } };
-$("msg").oninput = () => { const m = $("msg"); m.style.height = "auto"; m.style.height = Math.min(m.scrollHeight, 140) + "px"; updateSend(); };
+// On a touch keyboard Enter makes a new line (there is no Shift); the arrow button sends. With a mouse and keyboard Enter sends.
+const fine = matchMedia("(pointer:fine)"); const setEnter = () => $("msg").setAttribute("enterkeyhint", fine.matches ? "send" : "enter"); setEnter(); fine.addEventListener("change", setEnter);
+$("msg").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && fine.matches) { e.preventDefault(); $("f").requestSubmit(); } };
+$("msg").oninput = () => { const m = $("msg"); m.style.height = "auto"; m.style.height = Math.min(m.scrollHeight, 160) + "px"; updateSend(); };
 for (const c of document.querySelectorAll(".start")) c.onclick = () => send(c.dataset.q);
 $("plus").append(icon("plus", 22)); $("plus").onclick = () => newThread();
 // Read a photo (camera or gallery): the phone reads the text itself; only the text is sent, marked as [photo text].
 if (NA && NA.readPhoto) { $("cam").hidden = false; $("cam").append(icon("camera", 22)); $("cam").onclick = () => NA.readPhoto(); }
 function putShared(marker, t) { const m = $("msg"); m.value = (m.value.trim() ? m.value.trim() + "\n\n" : "") + marker + "\n" + String(t || "").slice(0, 20000); m.oninput(); m.focus(); }
-window.__photoText = t => { if (!String(t || "").trim()) return line("sys", "No text found in that photo."); putShared("[photo text]", t); };
+window.__photoText = t => { if (!String(t || "").trim()) return line("sys err", "No text found in that photo."); putShared("[photo text]", t); };
 // Shared from another app (the share sheet): a new chat with it ready to send.
 // It opens as a card with one-tap asks; "Ask about it" puts it in the message box to type your own.
 const SHARE_ASKS = [
@@ -3356,7 +3405,7 @@ function updateSend() {
   b.classList.toggle("stop", stop); b.classList.toggle("live", micLive || holding);
   b.setAttribute("aria-label", mic ? "Hold to talk" : stop ? "Stop" : "Send");
 }
-window.__dictationState = on => { micLive = on; if (on) { dictBase = $("msg").value; hap("click"); } updateSend(); };
+window.__dictationState = on => { micLive = on; if (on) dictBase = $("msg").value; hap(on ? "click" : "tick"); $("f").classList.toggle("listening", on); $("msg").placeholder = on ? "Listening…" : "Ask me anything…"; updateSend(); };
 window.__dictation = t => { $("msg").value = (dictBase + " " + t).trim(); $("msg").oninput(); };
 $("send").addEventListener("click", e => {
   if (nativeMic || !micMode() || running) return;
@@ -3721,6 +3770,19 @@ async function tourStep(i) {
   root.append(card); const nb = card.querySelector(".pill.solid"); if (nb) nb.focus();
 }
 const startTour = () => tourStep(0);
+// A page dialog for one line of text, in the app's own look (the system prompt box would show a secret). null = cancelled.
+function askText(title, o = {}) {
+  return new Promise(res => {
+    const root = tourShell(true); root.setAttribute("aria-label", title);
+    const i = h("input", { type: o.secret ? "password" : "text", value: o.value || "", autocomplete: "off", autocapitalize: "sentences", spellcheck: "false", "aria-label": title });
+    const done = v => { tourEnd(); res(v); };
+    i.onkeydown = e => { if (e.key === "Enter") done(i.value); };
+    root.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopImmediatePropagation(); done(null); } }, true);
+    root.append(h("div", { class: "tcard", style: "top:max(16px,15%)" }, h("h3", { text: title }), o.body ? h("p", { text: o.body }) : null, h("label", { class: "field", style: "margin:0" }, i),
+      h("div", { class: "trow" }, tourBtn("Cancel", () => done(null)), tourBtn(o.ok || "OK", () => done(i.value), true))));
+    i.focus();
+  });
+}
 function askTour() {
   localStorage.setItem("tourAsked", "1");
   const root = tourShell(true), no = () => tourEnd(true);

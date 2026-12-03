@@ -86,6 +86,14 @@ pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
 /// Added to the prompt when a model answered with a native function call.
 const NATIVE_REMINDER: &str = "[note] Your last attempt used a native function call. Those always fail here. Do not use function calling. To use a tool, write the text <tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call> in your reply. Or answer in plain words.\n";
 
+const STALL_REMINDER: &str = "[note] Your last attempt wrote your working and made no tool call, so nothing happened. Do not describe what you will do. Write the <tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call> text now, or answer in plain words.\n";
+
+/// Tools were on offer and the model wrote its working ("The user wants ... I need to load ...") instead of a call or an answer.
+/// shortcut: four opening phrases, not a classifier; widen if more show up.
+fn stalled(plain: &str) -> bool {
+    !plain.contains("<answer>") && ["The user wants", "The user is asking", "The user asks", "Let me "].iter().any(|p| plain.trim_start().starts_with(p))
+}
+
 const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro. Answer directly. Do not narrate your steps or announce what you will do. Write <scratch>your working, or empty</scratch> then <answer>only the final reply, with no working</answer>. Only the answer is shown.";
 
 pub struct Kiro {
@@ -467,19 +475,20 @@ impl Adapter for Kiro {
         // Some models answer with a native function call, which Kiro refuses and which carries no arguments.
         // The reply then has no tool call: ask again, with a reminder, up to twice.
         for _ in 0..2 {
-            if live || !native || !tool_calls.is_empty() {
+            let stall = !native && stalled(&plain);
+            if live || !(native || stall) || !tool_calls.is_empty() {
                 break;
             }
-            eprintln!("kiro: native function call instead of <tool_call> text; asking again");
-            (text, native, thoughts) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
+            eprintln!("kiro: {} instead of <tool_call> text; asking again", if native { "native function call" } else { "working with no tool call" });
+            (text, native, thoughts) = self.run(req, if native { NATIVE_REMINDER } else { STALL_REMINDER }, &mut |_| true)?;
             (plain, tool_calls) = Kiro::parse_reply(&text);
         }
         let tagged = plain.contains("<answer>");
         let (shown, aside) = Kiro::split_answer(&plain, !tool_calls.is_empty());
         plain = shown;
         // Tools were on offer, the model made no call and wrote its working ("The user wants ... I need to load ...")
-        // untagged: that is thinking, not an answer. shortcut: three opening phrases, not a classifier; widen if more show up.
-        if !live && tool_calls.is_empty() && !tagged && ["The user wants", "The user is asking", "The user asks", "Let me "].iter().any(|p| plain.starts_with(p)) {
+        // untagged: that is thinking, not an answer. shortcut: see stalled().
+        if !live && tool_calls.is_empty() && !tagged && stalled(&plain) {
             thoughts = if thoughts.is_empty() { plain.clone() } else { format!("{thoughts}\n{plain}") };
             plain = "I could not finish that step. Please ask again.".to_string();
         }

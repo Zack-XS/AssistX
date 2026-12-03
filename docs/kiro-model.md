@@ -33,3 +33,7 @@ A missing binary, a login problem, a timeout and an empty reply each give a one-
 - Each call starts a process; expect seconds of delay (about 1.6s model time plus startup, measured once).
 - Kiro bills its own credits per call. Check Kiro's terms for this use before relying on it.
 - Chat text goes to Kiro's service. Background jobs also use it when this kind is set.
+
+## Choosing the Kiro model from the app
+
+Settings, Intelligence has an "Intelligence source" list. Pick **Kiro CLI** to show a default Kiro model and a model for each job (chat, memory sorting, scheduled jobs, plugin building, active plugins). The list comes from `kiro-cli chat --list-models --format json`; if that fails, type a model id. "auto" lets Kiro choose. A task model beats the default. See docs/architecture/models.md.

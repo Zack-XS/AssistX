@@ -553,7 +553,7 @@ pub fn build(cfg: config::Config) -> Result<(Arc<App>, Option<String>), String> 
     let db = db::Db::open(&cfg.data_dir.join("core.db")).map_err(|e| format!("database: {e}"))?;
     let model = make_model(&cfg)?;
     let token_path = cfg.data_dir.join("owner.token");
-    let routed = cfg.model.kind == "openai";
+    let routed = matches!(cfg.model.kind.as_str(), "openai" | "kiro");
     let app = App::new(cfg, db, model);
     app.routed.store(routed, Ordering::Relaxed);
     let made = auth::ensure_owner_token(&app.db, &token_path).map_err(|e| format!("owner token: {e}"))?;

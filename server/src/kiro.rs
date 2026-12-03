@@ -11,6 +11,78 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+fn env_get(k: &str) -> Option<String> {
+    std::env::var(k).ok().filter(|v| !v.trim().is_empty())
+}
+
+/// `AGENT_KIRO_BIN`, else `kiro-cli` from PATH.
+pub fn bin_path() -> String {
+    env_get("AGENT_KIRO_BIN").unwrap_or_else(|| "kiro-cli".into())
+}
+
+/// Is the Kiro command there to run (a path that is a file, or a name found on PATH)?
+pub fn installed() -> bool {
+    let b = bin_path();
+    if b.contains('/') {
+        return std::path::Path::new(&b).is_file();
+    }
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(&b).is_file()))
+}
+
+/// Only these variables reach the Kiro process, plus every `KIRO_*` one.
+fn clean_env(cmd: &mut Command) {
+    cmd.env_clear();
+    for (k, v) in std::env::vars() {
+        if matches!(k.as_str(), "PATH" | "HOME" | "USER" | "LANG" | "TMPDIR" | "XDG_CONFIG_HOME" | "XDG_DATA_HOME") || k.starts_with("KIRO_") {
+            cmd.env(k, v);
+        }
+    }
+}
+
+/// The models Kiro offers (`kiro-cli chat --list-models --format json`) as `{id, label, description}`.
+/// An error (not installed, not logged in, too slow, odd output) is plain words; the page then lets the owner type an id.
+pub fn list_models() -> Result<Vec<Value>, String> {
+    let bin = bin_path();
+    let mut cmd = Command::new(&bin);
+    cmd.args(["chat", "--list-models", "--format", "json"]);
+    clean_env(&mut cmd);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = cmd.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound {
+        format!("kiro-cli was not found ('{bin}'). Install it, or set AGENT_KIRO_BIN to its full path.")
+    } else {
+        format!("could not start kiro-cli ('{bin}'): {e}")
+    })?;
+    let mut out = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = std::io::Read::read_to_string(&mut out, &mut s);
+        let _ = tx.send(s);
+    });
+    let text = match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok(t) => t,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("kiro-cli did not list its models within 20 seconds.".into());
+        }
+    };
+    let _ = child.wait();
+    parse_models(&text)
+}
+
+/// Pull the model ids out of the `--list-models` JSON.
+pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
+    let v: Value = serde_json::from_str(text.trim()).map_err(|_| "kiro-cli gave a model list this server could not read. Is it logged in?".to_string())?;
+    let list: Vec<Value> = v["models"].as_array().into_iter().flatten()
+        .filter_map(|m| {
+            let id = m["model_id"].as_str().or(m["model_name"].as_str())?;
+            Some(json!({ "id": id, "label": m["model_name"].as_str().unwrap_or(id), "description": m["description"].as_str().unwrap_or("") }))
+        })
+        .collect();
+    if list.is_empty() { Err("kiro-cli listed no models. Is it logged in?".into()) } else { Ok(list) }
+}
+
 pub struct Kiro {
     bin: String,
     model: Option<String>,
@@ -27,9 +99,13 @@ impl Kiro {
     /// From env: `AGENT_KIRO_BIN` (default `kiro-cli`), `AGENT_KIRO_MODEL` (optional),
     /// `AGENT_KIRO_TIMEOUT_SECS` (default 180). Login is Kiro's own (`kiro-cli login`, or `KIRO_API_KEY` in the environment).
     pub fn from_env() -> Self {
-        let get = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        let secs = get("AGENT_KIRO_TIMEOUT_SECS").and_then(|v| v.parse().ok()).unwrap_or(180);
-        Kiro::new(&get("AGENT_KIRO_BIN").unwrap_or_else(|| "kiro-cli".into()), get("AGENT_KIRO_MODEL"), Duration::from_secs(secs))
+        Kiro::from_env_with(std::env::var("AGENT_KIRO_MODEL").ok().filter(|v| !v.trim().is_empty()))
+    }
+
+    /// Same settings as `from_env`, with the model chosen by the caller (the router passes the owner's pick).
+    pub fn from_env_with(model: Option<String>) -> Self {
+        let secs = env_get("AGENT_KIRO_TIMEOUT_SECS").and_then(|v| v.parse().ok()).unwrap_or(180);
+        Kiro::new(&bin_path(), model, Duration::from_secs(secs))
     }
 
     /// The one prompt sent on stdin: instructions, tool protocol, then the chat so far.
@@ -98,12 +174,8 @@ impl Kiro {
         if let Some(m) = &self.model {
             cmd.args(["--model", m]);
         }
-        cmd.current_dir(&self.scratch).env_clear();
-        for (k, v) in std::env::vars() {
-            if matches!(k.as_str(), "PATH" | "HOME" | "USER" | "LANG" | "TMPDIR" | "XDG_CONFIG_HOME" | "XDG_DATA_HOME") || k.starts_with("KIRO_") {
-                cmd.env(k, v);
-            }
-        }
+        cmd.current_dir(&self.scratch);
+        clean_env(&mut cmd);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // "Text file busy" (ETXTBSY) can happen when the binary was just written or updated: try again.
         let mut spawned = cmd.spawn();

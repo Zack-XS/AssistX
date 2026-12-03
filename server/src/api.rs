@@ -157,6 +157,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/places/{id}", get(get_place).patch(rename_place).delete(forget_place))
         .route("/v1/nodes", get(list_nodes).post(add_node))
         .route("/v1/models", get(get_models).patch(patch_models))
+        .route("/v1/models/kiro", get(get_kiro_models))
         .route("/v1/nodes/work/poll", post(node_poll))
         .route("/v1/nodes/work/{id}", post(node_answer))
         .route("/v1/phone/actions", get(phone_actions))
@@ -291,6 +292,16 @@ async fn get_models(State(app): State<AppState>) -> ApiResult {
 async fn patch_models(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
     need_owner(&c)?;
     crate::models::update(&app, &b).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// The models `kiro-cli` offers, for the Kiro pickers. Always 200: a failure comes back as `error` with an empty list, so the page falls back to typing an id.
+async fn get_kiro_models(Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    let r = tokio::task::spawn_blocking(crate::kiro::list_models).await.map_err(|e| ApiError::invalid(e.to_string()))?;
+    ok(match r {
+        Ok(models) => json!({ "models": models, "error": null }),
+        Err(e) => json!({ "models": [], "error": e }),
+    })
 }
 
 async fn get_config(State(app): State<AppState>) -> ApiResult {

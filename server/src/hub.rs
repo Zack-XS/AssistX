@@ -741,7 +741,7 @@ pub fn build_account(base: &Config, id: &str, key: &[u8; 32], model: Arc<dyn mod
     cfg.term_cwd = dir.join("work");
     cfg.plugins_dir = dir.join("plugins");
     let db = crate::db::Db::open_keyed(&dir.join("core.db"), &vault::to_hex(key)).map_err(|e| format!("account database: {e}"))?;
-    let routed = cfg.model.kind == "openai";
+    let routed = matches!(cfg.model.kind.as_str(), "openai" | "kiro");
     let app = App::new(cfg, db, model);
     app.routed.store(routed, std::sync::atomic::Ordering::Relaxed);
     app.hub_account.store(true, std::sync::atomic::Ordering::Relaxed);

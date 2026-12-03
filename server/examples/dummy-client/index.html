@@ -59,6 +59,7 @@ html[data-resolved=dark] .card{border:1px solid var(--line)}
 .item .grow{flex:1;min-width:0}
 .item .t{font-weight:500}
 .empty{color:var(--mute);padding:6px 0}
+.item.src{cursor:pointer;color:inherit;font:inherit}.item.src:disabled{opacity:.5;cursor:default}.item.src .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);flex:none}.item.src[aria-checked=true] .dot{border-color:var(--ink);background:radial-gradient(var(--ink) 0 5px,transparent 6px)}
 .pill{border-radius:999px;border:1px solid var(--line);background:var(--field);padding:8px 14px;font-size:14px}
 .pill.solid{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
 .pill.bad{color:var(--bad)}
@@ -1698,12 +1699,56 @@ async function subIntelligence(b) {
       if (p && p.warning && !confirm(p.label + "\n\n" + p.warning + "\n\nUse it anyway?")) { mode.value = mdl.mode; return; }
       save({ mode: mode.value });
     };
+    // Who answers: one top-level choice. Claude and Gemini are placeholders. Kiro CLI gets its own model pickers.
+    const srcs = mdl.sources || [];
+    if (srcs.length) {
+      const chosen = srcs.find(x => x.id === mdl.source);
+      const kiroBox = h("div", {});
+      b.append(h("div", { class: "card" },
+        h("div", { class: "t", text: "Intelligence source" }),
+        h("div", { class: "sub", text: "Pick what answers your chats, memory sorting and jobs." }),
+        h("div", { role: "radiogroup", "aria-label": "Intelligence source", style: "margin-top:8px" }, srcs.map(x => h("button", { class: "item src", type: "button", role: "radio", "aria-checked": String(mdl.source === x.id), disabled: !x.built,
+          onclick: () => { if (mdl.source !== x.id) save({ source: x.id }); } },
+          h("span", { class: "dot" }),
+          h("span", { class: "grow" }, h("div", { class: "t", text: x.label }), x.built && mdl.source === x.id ? h("div", { class: "sub", text: x.ready ? "Ready" : "Needs setup" }) : null)))),
+        !mdl.source ? h("div", { class: "sub", style: "margin-top:8px", text: "No source picked. The advanced model settings below decide." }) : null,
+        chosen ? h("div", { class: "sub", style: "margin-top:8px" + (chosen.ready ? "" : ";color:var(--bad)"), text: (chosen.ready ? "" : "\u26a0 ") + chosen.note }) : null),
+        mdl.source === "kiro" ? kiroBox : null);
+      if (mdl.source === "kiro" && mdl.kiro) {
+        const kk = mdl.kiro, saveK = body => save({ kiro: body });
+        kiroBox.append(h("div", { class: "card" }, skel()));
+        api("GET", "/v1/models/kiro").then(r => {
+          const list = r && r.models || [];
+          // A list from kiro-cli when we have one; if the call failed, a plain box to type a model id.
+          const pick = (cur, dflt, change) => {
+            if (!list.length) {
+              const i = h("input", { type: "text", "aria-label": "Kiro model id", placeholder: dflt ? "Use default" : "auto", value: cur || "", autocapitalize: "off", spellcheck: "false" });
+              i.onchange = () => change(i.value.trim()); return i;
+            }
+            const ids = list.map(m => m.id), extra = cur && !ids.includes(cur) ? [cur] : [];
+            const sel = h("select", { "aria-label": "Kiro model" }, dflt ? h("option", { value: "", text: "Use default", selected: !cur }) : null,
+              [...extra.map(id => ({ id, label: id })), ...list].map(m => h("option", { value: m.id, text: m.label || m.id, selected: cur === m.id })));
+            sel.onchange = () => change(sel.value); return sel;
+          };
+          const activePlugs = (plug.items || []).filter(p => p.status === "active" && !["plugin-maker", "memory-tools"].includes(p.id)).map(p => p.id);
+          const jobs = [...(kk.tasks || []).map(t => [t.id, t.label, t.model]), ...activePlugs.map(id => ["plugin:" + id, "Plugin: " + id, (kk.plugin_models || {})[id]])];
+          kiroBox.replaceChildren(h("div", { class: "card" },
+            h("div", { class: "t", text: "Kiro models" }),
+            r && r.error ? h("div", { class: "sub", style: "color:var(--bad)", text: "\u26a0 " + r.error + " Type a model id instead (for example auto)." }) : null,
+            h("label", { class: "field", style: "margin-top:8px" }, h("span", { text: "Default model" }), pick(kk.default, false, v => saveK({ default: v || "auto" }))),
+            h("div", { class: "sub", text: "Used for every job without its own model. \u201cauto\u201d lets Kiro choose." }),
+            h("div", { class: "sect", text: "Model for each job" }),
+            jobs.map(([id, label, cur]) => h("label", { class: "field" }, h("span", { text: label }), pick(cur, true, v => saveK({ tasks: { [id]: v || null } }))))));
+        }).catch(() => kiroBox.replaceChildren(h("div", { class: "card" }, h("div", { class: "sub", text: "Could not load the Kiro models." }))));
+      }
+    }
     const modeInfo = (mdl.modes || []).find(m => m.id === mdl.mode), cur = profs.find(p => p.id === mdl.mode);
     const cloud = h("select", { "aria-label": "Cloud model" }, profs.filter(p => !p.local).map(p => h("option", { value: p.id, text: p.label + (p.ready ? "" : " (needs a key)"), selected: mdl.cloud === p.id })));
     cloud.onchange = () => save({ cloud: cloud.value });
     const up = h("select", { "aria-label": "Use the cloud" }, [["ask", "Ask me first"], ["auto", "Yes, without asking"], ["never", "Never"]].map(([v, t]) => h("option", { value: v, text: t, selected: mdl.cloud_upgrade === v })));
     up.onchange = () => save({ cloud_upgrade: up.value });
     b.append(h("div", { class: "card" },
+      mdl.source ? h("div", { class: "sub", style: "margin-bottom:12px", text: "Advanced. The source above answers your chats and jobs. These settings apply when no source is picked." }) : null,
       h("label", { class: "field" }, h("span", { text: "Model" }), mode),
       modeInfo ? h("div", { class: "sub", text: modeInfo.label.split(":").slice(1).join(":").trim() }) : null,
       cur && cur.warning ? h("div", { class: "sub", style: "color:var(--bad)", text: "⚠ " + cur.warning }) : null,

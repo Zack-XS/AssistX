@@ -196,3 +196,10 @@ fn first_run_setup_screen_is_in_the_page() {
     assert!(s.contains("first-10-minutes.md") && s.contains("\"/v1/tokens\"") && s.contains("setupAsked"));
     assert!(!s.contains("localStorage.setItem(\"tok"), "the setup token is never stored");
 }
+
+#[test]
+fn intelligence_page_has_the_source_picker_and_kiro_models() {
+    let p = page();
+    assert!(p.contains("\"/v1/models/kiro\"") && p.contains("save({ source: x.id })") && p.contains("Use default"), "source picker and Kiro model pickers");
+    assert!(!p.contains("claude-opus") && !p.contains("claude-sonnet"), "Kiro model ids come from the CLI, not the page");
+}

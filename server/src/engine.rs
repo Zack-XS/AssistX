@@ -658,7 +658,7 @@ impl Turn {
             _ => crate::model::Purpose::Background,
         };
         let m = if self.app.is_routed() {
-            self.app.models.adapter(&self.app, &self.profile).map_err(|e| Stop::Error("model_unavailable", e))?
+            self.app.models.adapter_for(&self.app, &self.profile, &self.kiro_tasks()).map_err(|e| Stop::Error("model_unavailable", e))?
         } else {
             self.app.model.clone()
         };
@@ -1117,7 +1117,7 @@ impl Turn {
             return;
         }
         let m = if self.app.is_routed() {
-            match self.app.models.adapter(&self.app, &self.profile) {
+            match self.app.models.adapter_for(&self.app, &self.profile, &self.kiro_tasks()) {
                 Ok(m) => m,
                 Err(_) => return,
             }
@@ -1137,6 +1137,20 @@ impl Turn {
         if let Some(s) = crate::summary::save(&self.app.db, &self.thread, prev.as_ref(), &rows, reply.text.as_deref().unwrap_or_default()) {
             self.emit("chat.summarized", json!({ "upto_n": s.upto_n, "messages": s.folded }));
         }
+    }
+
+    /// The jobs this turn counts as, most specific first, so Kiro can use the model the owner set for it:
+    /// an active plugin, then dreaming, building, a background run, or normal chat.
+    fn kiro_tasks(&self) -> Vec<String> {
+        let mut t: Vec<String> = if matches!(self.mode, Mode::Normal) { self.pinned.iter().filter(|p| p.starts_with("plugin:")).cloned().collect() } else { vec![] };
+        t.sort();
+        t.push(match (&self.mode, self.unattended) {
+            (Mode::Dreaming { .. }, _) => "dreaming",
+            (Mode::Build { .. }, _) => "build",
+            (_, true) => "background",
+            _ => "chat",
+        }.into());
+        t
     }
 
     fn is_local(&self) -> bool {

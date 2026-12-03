@@ -50,7 +50,7 @@ fn plain_reply_streams_and_prompt_carries_context() {
     let args = std::fs::read_to_string(dir.join("args")).unwrap();
     assert!(args.contains("--no-interactive") && args.contains("--trust-tools=") && args.contains("stream-json") && args.contains("--model auto"), "{args}");
     let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
-    assert!(stdin.contains("You are the assistant.") && stdin.contains("[assistant]\nhello") && stdin.contains("what time?"));
+    assert!(stdin.contains("You are the assistant.") && stdin.contains("[assistant]\n<answer>hello</answer>") && stdin.contains("what time?"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -453,16 +453,18 @@ fn real_kiro_probe_narration() {
     let r = Request {
         system: "You are AssistX, a personal assistant.".into(),
         messages: vec![json!({"role":"user","content": std::env::var("KIRO_TEST_PROMPT").unwrap_or_else(|_| "What is 17 times 23, and is it bigger than 380?".into())})],
+        tools: if std::env::var("KIRO_TEST_TOOLS").is_ok() { vec![json!({"type":"function","function":{"name":"search_memory","description":"Search the owner's memory","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}})] } else { vec![] },
         ..Default::default()
     };
     let k = Kiro::new(&agent_core::kiro::bin_path(), Some(model), Duration::from_secs(150));
     let mut streamed = String::new();
     let reply = k.chat_stream(&r, &mut |t| { streamed.push_str(t); true }, &mut |_| {}).unwrap();
+    eprintln!("CALLS={} THINK={:?}", reply.tool_calls.len(), reply.thinking);
     let t = reply.text.unwrap_or_default();
     eprintln!("REPLY={t:?}");
     eprintln!("STREAMED_SAME={} THINK_LEN={}", streamed == t, reply.thinking.as_deref().map_or(0, str::len));
     let low = t.to_lowercase();
-    let narrates = ["let me", "i'll", "i will", "first,", "calculating", "step"].iter().any(|m| low.contains(m));
+    let narrates = ["let me", "i'll", "i will", "first,", "calculating", "step", "actually", "wait", "hmm", "okay,", "so,", "i need to", "let's"].iter().any(|m| low.contains(m));
     eprintln!("NARRATES={narrates} LEN={}", t.len());
 }
 
@@ -491,4 +493,95 @@ fn live_text_before_a_native_tool_event_is_never_streamed() {
     assert_eq!(got, "Anna lives in Oslo.");
     assert_eq!(r.text.as_deref(), Some("Anna lives in Oslo."));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+// ---- answer-only: the reply to the user is what sits inside <answer>...</answer> ----
+
+fn run_text(name: &str, text: &str, tools: bool) -> (agent_core::model::Reply, String) {
+    let (bin, dir) = fake(name, &finished(text));
+    let mut got = String::new();
+    let r = kiro(&bin, 20).chat_stream(&req(tools), &mut |t| { got.push_str(t); true }, &mut |_| {}).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+    (r, got)
+}
+
+#[test]
+fn only_the_answer_block_is_the_reply_the_rest_is_thinking() {
+    let (r, got) = run_text("ansblock", "Let me work this out: 3 x 17 = 51, plus 23 = 74. <answer>Yes, you have 74 fruits.</answer>", false);
+    assert_eq!(r.text.as_deref(), Some("Yes, you have 74 fruits."));
+    assert_eq!(got, "Yes, you have 74 fruits.");
+    assert_eq!(r.thinking.as_deref(), Some("Let me work this out: 3 x 17 = 51, plus 23 = 74."));
+}
+
+#[test]
+fn a_correction_before_the_last_answer_block_is_thinking() {
+    let (r, _) = run_text("anstwo", "<answer>Rent.</answer> Actually buying is cheaper. <answer>Buy it.</answer>", true);
+    assert_eq!(r.text.as_deref(), Some("Buy it."));
+    assert!(r.thinking.as_deref().unwrap().contains("Actually buying is cheaper."));
+}
+
+#[test]
+fn a_reply_without_answer_tags_is_shown_whole() {
+    let (r, got) = run_text("ansnone", "It is 4.", false);
+    assert_eq!(r.text.as_deref(), Some("It is 4."));
+    assert_eq!(got, "It is 4.");
+    assert_eq!(r.thinking, None);
+}
+
+#[test]
+fn an_answer_tag_that_never_closes_keeps_what_follows_it() {
+    let (r, _) = run_text("ansopen", "Working. <answer>It is 4.", false);
+    assert_eq!(r.text.as_deref(), Some("It is 4."));
+    assert_eq!(r.thinking.as_deref(), Some("Working."));
+}
+
+#[test]
+fn an_empty_answer_block_does_not_blank_the_reply() {
+    let (r, _) = run_text("ansempty", "It is 4. <answer></answer>", false);
+    assert_eq!(r.text.as_deref(), Some("It is 4. <answer></answer>"));
+}
+
+#[test]
+fn tool_calls_still_work_beside_answer_tags() {
+    let (r, _) = run_text("anstool", "Checking.<tool_call>{\"name\":\"clock\",\"args\":{}}</tool_call>", true);
+    assert_eq!(r.tool_calls.len(), 1);
+    assert_eq!(r.text.as_deref(), Some("Checking."));
+}
+
+#[test]
+fn prompt_asks_for_answer_tags_and_history_uses_them() {
+    let (bin, dir) = fake("anspromt", &finished("<answer>ok</answer>"));
+    kiro(&bin, 20).chat(&req(false)).unwrap();
+    let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+    assert!(stdin.contains("<answer>") && stdin.contains("</answer>"), "{stdin}");
+    assert!(stdin.contains("[assistant]\n<answer>hello</answer>"), "{stdin}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn scratch_blocks_are_thinking_without_their_tags() {
+    let (r, _) = run_text("scratch1", "<scratch>3 x 17 = 51, plus 23 = 74.</scratch><answer>Yes, 74.</answer>", false);
+    assert_eq!(r.text.as_deref(), Some("Yes, 74."));
+    assert_eq!(r.thinking.as_deref(), Some("3 x 17 = 51, plus 23 = 74."));
+}
+
+#[test]
+fn scratch_beside_a_tool_call_is_thinking_not_a_reply() {
+    let (r, _) = run_text("scratch2", "<scratch>I should look this up.</scratch><tool_call>{\"name\":\"clock\",\"args\":{}}</tool_call>", true);
+    assert_eq!(r.tool_calls.len(), 1);
+    assert_eq!(r.text, None);
+    assert_eq!(r.thinking.as_deref(), Some("I should look this up."));
+}
+
+#[test]
+fn scratch_with_no_answer_tag_keeps_the_rest_as_the_reply() {
+    let (r, _) = run_text("scratch3", "<scratch>quick sum.</scratch> It is 4.", false);
+    assert_eq!(r.text.as_deref(), Some("It is 4."));
+    assert_eq!(r.thinking.as_deref(), Some("quick sum."));
+}
+
+#[test]
+fn a_reply_that_is_only_scratch_is_not_lost() {
+    let (r, _) = run_text("scratch4", "<scratch>It is 4.</scratch>", false);
+    assert_eq!(r.text.as_deref(), Some("It is 4."));
 }

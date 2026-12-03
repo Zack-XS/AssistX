@@ -86,7 +86,7 @@ pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
 /// Added to the prompt when a model answered with a native function call.
 const NATIVE_REMINDER: &str = "[note] Your last attempt used a native function call. Those always fail here. Do not use function calling. To use a tool, write the text <tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call> in your reply. Or answer in plain words.\n";
 
-const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro. Answer directly. Do not narrate your steps or announce what you will do.";
+const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro. Answer directly. Do not narrate your steps or announce what you will do. Write <scratch>your working, or empty</scratch> then <answer>only the final reply, with no working</answer>. Only the answer is shown.";
 
 pub struct Kiro {
     bin: String,
@@ -116,7 +116,7 @@ impl Kiro {
     /// The one prompt sent on stdin: instructions, tool protocol, then the chat so far.
     pub fn render_prompt(req: &Request) -> String {
         let mut p = String::new();
-        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. Never call load_resource or any other native Kiro tool or function (they are switched off and do nothing); calling one is not a way to use an AssistX tool. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Answer directly. Do not narrate: no \"Let me\", no \"I'll\", no announcing what you are about to do, no step-by-step working unless the user asks for it. Give the result and what the user needs, nothing else. Follow the instructions below and answer the last message.\n\n");
+        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. Never call load_resource or any other native Kiro tool or function (they are switched off and do nothing); calling one is not a way to use an AssistX tool. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Answer directly. Do not narrate: no \"Let me\", no \"I'll\", no announcing what you are about to do, no step-by-step working unless the user asks for it. Give the result and what the user needs, nothing else. Write a reply in two parts. Part 1 is <scratch>your working and notes, as long as you need, or empty</scratch>. Part 2 is <answer>only what the user reads: the result, in plain words, with no working, no \"Let me\", no corrections</answer>. Only the answer is shown; the scratch is private. When you call tools, write only the <tool_call> blocks and no scratch or answer. Follow the instructions below and answer the last message.\n\n");
         p.push_str("=== INSTRUCTIONS ===\n");
         p.push_str(&req.system);
         if !req.tools.is_empty() {
@@ -133,7 +133,9 @@ impl Kiro {
             let content = m["content"].as_str().unwrap_or("");
             match m["role"].as_str().unwrap_or("user") {
                 "assistant" => {
-                    p.push_str(&format!("[assistant]\n{content}\n"));
+                    // Past answers carry the tags too, so the model keeps the habit.
+                    let shown = if m["tool_calls"].as_array().is_none_or(|a| a.is_empty()) && !content.trim().is_empty() { format!("<answer>{content}</answer>") } else { content.to_string() };
+                    p.push_str(&format!("[assistant]\n{shown}\n"));
                     for c in m["tool_calls"].as_array().into_iter().flatten() {
                         let a = c["function"]["arguments"].as_str().unwrap_or("{}");
                         calls.insert(c["id"].as_str().unwrap_or("").to_string(), format!("{} {}", c["function"]["name"].as_str().unwrap_or(""), serde_json::from_str::<Value>(a).unwrap_or(json!({}))));
@@ -182,6 +184,42 @@ impl Kiro {
         }
         plain.push_str(rest);
         (plain.trim().to_string(), calls)
+    }
+
+    /// The words between `<answer>` and `</answer>` are the reply; everything else is private (thinking):
+    /// `<scratch>` blocks and any words outside the tags. The last answer block wins, so a correction after
+    /// a first try replaces it. No answer tag, or an empty one: the text (scratch blocks removed) is the
+    /// reply, or the whole text if nothing else is left (with tool calls, scratch alone is just thinking). An unclosed answer tag keeps what follows it.
+    /// This reads tags the model was asked to write; it does not guess which sentences are narration.
+    pub fn split_answer(text: &str, has_calls: bool) -> (String, String) {
+        const OPEN: &str = "<answer>";
+        const CLOSE: &str = "</answer>";
+        let (mut rest, mut aside) = (text.to_string(), Vec::<String>::new());
+        while let Some(i) = rest.find("<scratch>") && let Some(j) = rest[i..].find("</scratch>") {
+            aside.push(rest[i + 9..i + j].trim().to_string());
+            rest.replace_range(i..i + j + 10, " ");
+        }
+        let (answer, outside) = match rest.rfind(OPEN) {
+            Some(i) => {
+                let after = &rest[i + OPEN.len()..];
+                let (ans, tail) = match after.find(CLOSE) {
+                    Some(j) => (&after[..j], &after[j + CLOSE.len()..]),
+                    None => (after, ""),
+                };
+                if ans.trim().is_empty() { (rest.trim().to_string(), String::new()) } else { (ans.trim().to_string(), format!("{} {}", &rest[..i], tail).replace(OPEN, "").replace(CLOSE, "")) }
+            }
+            None => (rest.trim().to_string(), String::new()),
+        };
+        if answer.is_empty() && has_calls {
+            aside.retain(|a| !a.is_empty());
+            return (String::new(), aside.join("\n"));
+        }
+        if answer.is_empty() {
+            return (text.replace("<scratch>", "").replace("</scratch>", "").trim().to_string(), String::new());
+        }
+        aside.push(outside.trim().to_string());
+        aside.retain(|a| !a.is_empty());
+        (answer, aside.join("\n"))
     }
 
     /// The JSON in a tool-call block. Models often wrap it in a code fence or leave raw newlines
@@ -406,6 +444,11 @@ impl Adapter for Kiro {
             eprintln!("kiro: native function call instead of <tool_call> text; asking again");
             (text, native, thoughts) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
             (plain, tool_calls) = Kiro::parse_reply(&text);
+        }
+        let (shown, aside) = Kiro::split_answer(&plain, !tool_calls.is_empty());
+        plain = shown;
+        if !aside.is_empty() {
+            thoughts = if thoughts.is_empty() { aside } else { format!("{thoughts}\n{aside}") };
         }
         if !plain.is_empty() {
             on_text(&plain);

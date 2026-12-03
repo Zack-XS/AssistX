@@ -38,7 +38,8 @@ fn android_assets_are_the_same_page() {
 fn page_has_one_inline_script_and_a_csp() {
     let p = page();
     assert_eq!(p.matches("<script>").count(), 1);
-    assert_eq!(p.matches("<script").count(), 1, "no outside scripts");
+    // One more inline script is allowed: the tiny theme-boot snippet that sets the saved theme before first paint.
+    assert_eq!(p.matches("<script").count() - p.matches("<script id=\"theme-boot\">").count(), 1, "no outside scripts");
     assert!(p.contains("http-equiv=\"Content-Security-Policy\""));
     assert!(p.contains("default-src 'none'"));
     assert!(p.contains("object-src 'none'") && p.contains("base-uri 'none'") && p.contains("form-action 'none'"));
@@ -99,8 +100,8 @@ fn page_bridge_calls_stay_inside_the_frozen_contract() {
         "hasDictation", "healthState", "holdEnd", "holdStart", "installUpdate", "locationState", "notifyApps",
         "notifyState", "openAlarmSettings", "openAssistantSettings", "openNotifySettings", "openOverlaySettings",
         "openUrl", "pageReady", "phoneActions", "postNotice", "readPhoto", "saveConfig", "saveDevice", "scanLan",
-        "setAutoUpdate", "setCapture", "setHealth", "setLocation", "setSfx", "setTheme", "setWake", "setupFix",
-        "setupState", "sfx", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
+        "setAutoUpdate", "setCapture", "setHaptics", "setHealth", "setLocation", "setSfx", "setTheme", "setWake", "setupFix",
+        "setupState", "sfx", "sfxEnabled", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
         "updateInfo", "voiceState",
     ].into_iter().map(String::from).collect();
     let extra: Vec<_> = all.difference(&allowed).collect();

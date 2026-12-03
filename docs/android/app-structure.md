@@ -49,11 +49,11 @@ The server's rules call it a reference client: the backend never depends on it.
 
 The page and the app talk through these names. Renaming one breaks the app silently. Change both sides in the same release. Safety for each call: [Safety rules](../security/safety-rules.md#android).
 
-**Page to app** (`NativeApp.*`, also `NA.*`): 47 methods in `MainActivity.Bridge`.
+**Page to app** (`NativeApp.*`, also `NA.*`): 48 methods in `MainActivity.Bridge`.
 
 `alarmStatus` `captureState` `checkUpdate` `clearConfig` `forgetDevice` `getConfig` `haptic` `hasDictation` `healthState` `holdEnd` `holdStart` `installUpdate`
 `locationState` `notifyApps` `notifyState` `openAlarmSettings` `openAssistantSettings` `openNotifySettings` `openOverlaySettings` `openUrl` `pageReady` `phoneActions` `postNotice` `readPhoto`
-`saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setHealth` `setLocation` `setSfx` `setTheme` `setWake` `setupFix` `setupState` `sfx`
+`saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setHaptics` `setHealth` `setLocation` `setSfx` `setTheme` `setWake` `setupFix` `setupState` `sfx`
 `sfxEnabled` `shareText` `syncAlarms` `syncHealth` `syncNotify` `takeOauth` `talk` `unlockNow` `updateInfo` `voiceState`
 
 The page must also work in a plain browser with no `NativeApp`. Check a method exists before calling it.

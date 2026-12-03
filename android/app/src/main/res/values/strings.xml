@@ -79,7 +79,11 @@
     <string name="pa_seconds">%1$d s</string>
     <string name="pa_alarm">Alarm at %1$s</string>
     <string name="pa_directions">Directions to %1$s</string>
+    <string name="alarm_back_hint">Tap Stop or Snooze</string>
+    <string name="notif_title">Show notifications</string>
+    <string name="notif_message">Alarms and reminders need notifications, so they can reach you.</string>
     <string name="notice_snoozing">Snoozing…</string>
+    <string name="voice_heard_thinking">%1$s. %2$s</string>
     <string name="voice_thinking">Thinking…</string>
     <string name="voice_open">Open app</string>
     <string name="voice_connect_first">Open the app once and connect it to your server first.</string>

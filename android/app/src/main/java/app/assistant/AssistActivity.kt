@@ -53,7 +53,7 @@ class AssistActivity : Activity() {
             field = v
             mic.text = getString(when (v) { MicState.TALK -> R.string.voice_talk; MicState.LISTENING -> R.string.voice_listening; MicState.THINKING -> R.string.voice_thinking })
             micPulse?.cancel(); micPulse = null
-            if (v == MicState.LISTENING) {
+            if (v == MicState.LISTENING && !animsOff()) {
                 micPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(mic,
                     android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.05f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.05f)).apply {
                     duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
@@ -90,8 +90,10 @@ class AssistActivity : Activity() {
             field = v
             settle()
             heard.text = v
-            heard.alpha = 0.55f
-            heard.animate().alpha(1f).setStartDelay(0).setDuration(220).start()
+            if (animsOff()) { heard.animate().cancel(); heard.alpha = 1f } else {
+                heard.alpha = 0.55f
+                heard.animate().alpha(1f).setStartDelay(0).setDuration(220).start()
+            }
         }
 
     /** A status or error: shown, and said once to TalkBack. Partial words never come through here, so they stay silent. */
@@ -102,7 +104,9 @@ class AssistActivity : Activity() {
     }
 
     /** The phone's "remove animations" setting: no glide, no word-by-word fade. */
-    private fun animsOff() = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    private var noAnim = false
+    private fun readAnimsOff() { noAnim = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    private fun animsOff() = noAnim
 
     /** The answer. "Thinking" breathes; a real answer appears word by word. It never moves. */
     private var answerText: String = ""
@@ -116,7 +120,7 @@ class AssistActivity : Activity() {
             if (thinking) {
                 Sfx.startLoop(this) // a soft loop while it works; it stops the moment words arrive
                 glow.idle = 0.38f // a slow, brighter glow while it works
-                pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
+                if (!animsOff()) pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
                     duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
                     interpolator = android.view.animation.AccelerateDecelerateInterpolator(); start()
                 }
@@ -181,6 +185,7 @@ class AssistActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        readAnimsOff()
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -195,7 +200,8 @@ class AssistActivity : Activity() {
         }
         heard = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES }
         answer = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
-        val scroll = ScrollView(this).apply { addView(answer) }
+        // What you said and the answer scroll together, so a long dictation at big text never squeezes the answer out.
+        val scroll = ScrollView(this).apply { addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); addView(answer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }) }
         mic = Button(this).apply {
             text = getString(R.string.voice_talk)
             isAllCaps = false
@@ -232,7 +238,6 @@ class AssistActivity : Activity() {
         for (b in rowButtons) { b.ellipsize = android.text.TextUtils.TruncateAt.END; b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
         // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        top.addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val middle = android.widget.FrameLayout(this)
         middle.addView(top, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
@@ -253,15 +258,18 @@ class AssistActivity : Activity() {
         rootView = root
         softPress(mic); softPress(open); softPress(close)
         // The pieces fade in one after another (they only fade; nothing slides).
-        listOf<android.view.View>(heard, scroll, row).forEachIndexed { i, v ->
+        listOf<android.view.View>(scroll, row).forEachIndexed { i, v ->
+            if (animsOff()) return@forEachIndexed
             v.alpha = 0f
             v.animate().alpha(1f).setStartDelay(160L + 120L * i).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         }
-        root.alpha = 0f
+        if (!animsOff()) root.alpha = 0f
         main.postDelayed({ if (!isFinishing) Sfx.play(this, "live_start") }, 160)
-        sheet.scaleX = 1.03f; sheet.scaleY = 1.03f
-        root.animate().alpha(1f).setDuration(320).start()
-        sheet.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+        if (!animsOff()) {
+            sheet.scaleX = 1.03f; sheet.scaleY = 1.03f
+            root.animate().alpha(1f).setDuration(320).start()
+            sheet.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+        }
         tts = TextToSpeech(this) {
             if (it == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
@@ -273,7 +281,7 @@ class AssistActivity : Activity() {
                 })
             }
         }
-        if (Alarms.token(this).isEmpty()) { status(getString(R.string.voice_connect_first)); setMicEnabled(false); return }
+        if (Alarms.token(this).isEmpty()) { heard.post { status(getString(R.string.voice_connect_first)) }; setMicEnabled(false); return }
         main.postDelayed({ listen() }, if (WakeService.active) WakeService.HANDOVER_MS else 0)
     }
 
@@ -306,6 +314,7 @@ class AssistActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
             return
         }
+        readAnimsOff()
         stopSpeaking()
         rec?.destroy()
         if (attempt < 0) attempt = Speech.good(this).coerceIn(0, Speech.count(this) - 1)
@@ -328,9 +337,8 @@ class AssistActivity : Activity() {
                 if (t.isNullOrBlank()) { status(getString(R.string.voice_not_caught)); if (cb != null) { awaiting = null; cb(null) }; micState = MicState.TALK; return }
                 micState = MicState.THINKING // stays so until the answer is in (ask) or the question's reply is taken
                 heardText = t
-                heard.announceForAccessibility(t)
                 Speech.remember(this@AssistActivity, attempt)
-                if (cb != null) { awaiting = null; micState = MicState.TALK; cb(t); return } // an answer to a question the assistant asked
+                if (cb != null) { awaiting = null; micState = MicState.TALK; heard.announceForAccessibility(t); cb(t); return } // an answer to a question the assistant asked
                 ask(t)
             }
             override fun onError(error: Int) {
@@ -368,8 +376,10 @@ class AssistActivity : Activity() {
     /** Send what was said to the "Voice" chat and wait for the answer. */
     private fun ask(text: String) {
         busy = true
+        spokenByTalkBack = false
         answerText = getString(R.string.voice_thinking)
-        answer.announceForAccessibility(getString(R.string.voice_thinking)) // once: TalkBack users are not left in silence while it works
+        // One announcement for the words and the wait, so the second never cuts the first.
+        heard.announceForAccessibility(getString(R.string.voice_heard_thinking, text, getString(R.string.voice_thinking)))
         setMicEnabled(false)
         micState = MicState.THINKING
         io.execute {
@@ -381,7 +391,7 @@ class AssistActivity : Activity() {
                 answerText = reply
                 speak(reply, listenAfter)
                 // The app's voice is silent when media volume is 0: then TalkBack reads the answer instead.
-                if (getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) answer.announceForAccessibility(reply)
+                if (getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) { spokenByTalkBack = true; answer.announceForAccessibility(reply) }
             }
         }
     }
@@ -414,8 +424,13 @@ class AssistActivity : Activity() {
         }
     }
 
+    /** Set when TalkBack was already given the answer, so a failed voice does not say it twice. */
+    private var spokenByTalkBack = false
+
     private fun phoneVoice(text: String, listenAfter: Boolean) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (listenAfter) LISTEN_AFTER else "answer")
+        val ok = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (listenAfter) LISTEN_AFTER else "answer") == TextToSpeech.SUCCESS
+        // Neither voice could speak: TalkBack reads the answer, once.
+        if (!ok && !spokenByTalkBack) answer.announceForAccessibility(text)
     }
 
     private fun play(wav: ByteArray, listenAfter: Boolean) {

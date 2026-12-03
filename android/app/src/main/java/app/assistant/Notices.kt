@@ -159,7 +159,7 @@ class NoticeAction : android.content.BroadcastReceiver() {
             val pr = goAsync()
             kotlin.concurrent.thread {
                 try {
-                    val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/feedback", org.json.JSONObject().put("rating", "not_useful").toString()).first
+                    val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/feedback", org.json.JSONObject().put("rating", "not_useful").toString(), 6000).first
                     if (code in 200..299) clear() else retry(R.string.notice_feedback_failed)
                 } finally { pr.finish() }
             }
@@ -167,11 +167,13 @@ class NoticeAction : android.content.BroadcastReceiver() {
         }
         if (intent.action != SNOOZE) return
         // Instant feedback: the notice says "Snoozing…" until the server answers.
-        nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_snoozing)).setCategory(Notification.CATEGORY_MESSAGE).setOnlyAlertOnce(true).setGroup("notices").build())
+        nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_snoozing)).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).build())
+            .setTimeoutAfter(30_000).setOnlyAlertOnce(true).setGroup("notices").build())
         val pr = goAsync()
         kotlin.concurrent.thread {
             try {
-                val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/snooze", org.json.JSONObject().put("minutes", RingService.SNOOZE_MIN).toString()).first
+                val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/snooze", org.json.JSONObject().put("minutes", RingService.SNOOZE_MIN).toString(), 6000).first
                 // Copy the new reminder into the phone's alarm clock now, so it comes on time.
                 if (code == 200) { clear(); Alarms.syncAsync(ctx.applicationContext) } else retry(R.string.notice_snooze_failed)
             } finally { pr.finish() }

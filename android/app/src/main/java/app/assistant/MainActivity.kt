@@ -461,7 +461,12 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < 33 || prefs.getBoolean("asked_notifications", false)) return
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         prefs.edit().putBoolean("asked_notifications", true).apply()
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_MIC)
+        dlg()
+            .setTitle(R.string.notif_title)
+            .setMessage(R.string.notif_message)
+            .setPositiveButton(R.string.dlg_continue) { _, _ -> requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_MIC) }
+            .setNegativeButton(R.string.dlg_not_now, null)
+            .show()
     }
 
     /** First launch: say why, then ask. The system asks again later if it is ever needed and was refused. */

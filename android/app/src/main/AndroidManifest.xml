@@ -163,7 +163,7 @@
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:taskAffinity="app.assistant.voice"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|fontScale|keyboardHidden|layoutDirection|locale"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|fontScale|keyboardHidden|layoutDirection|locale"
             android:theme="@style/Theme.Voice">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />

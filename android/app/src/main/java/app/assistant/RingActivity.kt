@@ -32,9 +32,10 @@ class RingActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         // Back does not hide the card: the alarm is still ringing. Use Snooze or Stop.
         // onBackPressed is not called at target SDK 36, so register the callback.
-        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { }
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { backHint() }
         bind()
-        announce()
+        // After the window is attached: before that, TalkBack drops the announcement.
+        window.decorView.post { if (!isFinishing) announce() }
     }
 
     /** Font size or rotation changed: rebuild the card so the text follows. */
@@ -113,6 +114,9 @@ class RingActivity : Activity() {
         RingService.listener = { runOnUiThread { if (RingService.current == null) finish() } }
     }
 
+    /** Back does nothing while it rings: say so, so it does not feel broken. */
+    private fun backHint() = android.widget.Toast.makeText(this, R.string.alarm_back_hint, android.widget.Toast.LENGTH_SHORT).show()
+
     /** TalkBack users hear that it is ringing: once per alarm, not on a font or night change. */
     private fun announce() {
         val t = RingService.current?.let { JSONObject(it).optString("text") }.orEmpty().ifBlank { getString(R.string.alarm) }
@@ -123,7 +127,7 @@ class RingActivity : Activity() {
     @Suppress("DEPRECATION", "GestureBackNavigation")
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Deprecated("Android 12 only")
-    override fun onBackPressed() {}
+    override fun onBackPressed() { backHint() }
 
     private fun send(action: String) {
         startService(Intent(this, RingService::class.java).setAction(action))

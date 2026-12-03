@@ -225,7 +225,7 @@ fn pick(all: &[Value], keys: &[String]) -> (Vec<Value>, Vec<String>) {
 }
 
 fn keys(a: &Value) -> Vec<String> {
-    let v = if a.get("items").is_some() { &a["items"] } else if a.get("item").is_some() { &a["item"] } else { &a["ids"] };
+    let v = if a.get("items").is_some() { &a["items"] } else if a.get("item").is_some() { &a["item"] } else if a.get("text").is_some() { &a["text"] } else { &a["ids"] };
     match v {
         Value::String(s) => vec![s.clone()],
         Value::Array(x) => x.iter().filter_map(|i| i.as_str().map(String::from).or_else(|| i["id"].as_str().or(i["text"].as_str()).map(String::from))).collect(),
@@ -504,6 +504,84 @@ pub fn index_line(app: &App) -> Option<String> {
 }
 
 /// `lists` plugin tools. `outside`: the turn read outside content, so new items are marked.
+
+// ---------------- one-step tools ----------------
+
+/// "milk, eggs; bread" -> ["milk", "eggs", "bread"]. A list of items passes through.
+fn split_items(v: &Value) -> Value {
+    match v {
+        Value::String(t) => json!(t.split(|c| c == ',' || c == ';' || c == '\n').map(|x| x.trim()).filter(|x| !x.is_empty()).collect::<Vec<_>>()),
+        other => other.clone(),
+    }
+}
+
+fn item_words(a: &Value) -> Value {
+    for k in ["items", "item", "text", "ids"] {
+        if a.get(k).is_some_and(|v| !v.is_null()) {
+            return split_items(&a[k]);
+        }
+    }
+    Value::Null
+}
+
+/// `add {text, list?}`: put items on a list. No list named: the only list, else "shopping".
+fn quick_add(app: &App, a: &Value, outside: bool) -> Result<Value, String> {
+    let raw = item_words(a);
+    if raw.is_null() || raw.as_array().is_some_and(|x| x.is_empty()) {
+        return Err("say what to add, e.g. {\"text\": \"milk, eggs\", \"list\": \"shopping\"}".into());
+    }
+    let named = a["list"].as_str().or(a["list_name"].as_str()).or(a["name"].as_str()).map(str::trim).filter(|k| !k.is_empty());
+    let all = active_lists(app);
+    let key = match (named, all.as_slice()) {
+        (Some(k), _) => k.to_string(),
+        (None, [only]) => only.name.clone(),
+        (None, _) => "shopping".to_string(),
+    };
+    add_items(app, &key, &raw, outside)
+}
+
+/// `done {text, list?}`: tick items off. No list named: look on every list; one list must hold them.
+fn quick_done(app: &App, a: &Value) -> Result<Value, String> {
+    let want = item_words(a);
+    let words: Vec<String> = match &want {
+        Value::Array(x) => x.iter().filter_map(|i| i.as_str().map(String::from)).collect(),
+        _ => vec![],
+    };
+    if words.is_empty() {
+        return Err("say which item is done, e.g. {\"text\": \"milk\"}".into());
+    }
+    if a["list"].as_str().is_some_and(|l| !l.trim().is_empty()) {
+        return tick(app, &json!({ "list": a["list"], "items": words }), true);
+    }
+    let mut holders = vec![];
+    for l in active_lists(app) {
+        let open: Vec<Value> = items(app, &l.id).into_iter().filter(|i| i["done"] != true).collect();
+        if !pick(&open, &words).0.is_empty() {
+            holders.push(l);
+        }
+    }
+    match holders.as_slice() {
+        [one] => tick(app, &json!({ "list": one.name, "items": words }), true),
+        [] => Err(format!("nothing open on any list matches {}. Use find_item to look.", words.join(", "))),
+        many => Err(format!("{} is on more than one list: {}. Call again with {{\"list\": \"<name>\"}}.", words.join(", "), many.iter().map(|l| l.name.clone()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// `find_item {text}`: which lists hold an item.
+fn find_item(app: &App, a: &Value) -> Result<Value, String> {
+    let q = a["text"].as_str().or(a["item"].as_str()).or(a["query"].as_str()).map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty())
+        .ok_or("say what to look for, e.g. {\"text\": \"milk\"}")?;
+    let mut found = vec![];
+    for l in active_lists(app) {
+        for i in items(app, &l.id) {
+            if i["text"].as_str().is_some_and(|t| t.to_lowercase().contains(&q)) {
+                found.push(json!({ "list": l.name, "text": i["text"], "done": i["done"], "quantity": i["quantity"], "due": i["due"] }));
+            }
+        }
+    }
+    Ok(json!({ "query": q, "found": found }))
+}
+
 pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, String> {
     match tool {
         "list_lists" => Ok(list_all(app)),
@@ -517,6 +595,9 @@ pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, St
             }
             Ok(v)
         }
+        "add" => quick_add(app, a, outside),
+        "done" => quick_done(app, a),
+        "find_item" => find_item(app, a),
         "add_items" => {
             let key = a["list"].as_str().or(a["name"].as_str()).unwrap_or_default();
             if key.trim().is_empty() {

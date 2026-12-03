@@ -55,6 +55,7 @@ pub mod google_health;
 pub mod hevy;
 pub mod home_assistant;
 pub mod email;
+pub mod proton;
 pub mod schema;
 pub mod status;
 pub mod testkit;

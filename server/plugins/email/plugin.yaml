@@ -1,13 +1,26 @@
 id: email
 version: 0.1.0
 requires_core: ">=0.1"
-summary: Your Gmail - recent and unread mail, search, read one mail, a short inbox summary, drafts and replies; sending always asks first.
-words: [email, emails, e-mail, gmail, inbox, unread mail, my mail]
+summary: Your email, Gmail or Proton Mail - recent and unread mail, search, read one mail, a short inbox summary, drafts and replies; sending always asks first.
+words: [email, emails, e-mail, gmail, proton, proton mail, inbox, unread mail, my mail]
 needs:
   network: [gmail.googleapis.com]
   secrets: []
   oauth: gmail                      # sign-in kept by the core; Settings, Integrations has the Connect button
 tools:
+  - name: unread
+    tags: [reads]
+    autonomy: auto                  # one step: unread {}
+  - name: mail_from
+    tags: [reads]
+    autonomy: auto                  # one step: mail_from {sender: "sam"}
+  - name: read_latest
+    tags: [reads]
+    autonomy: auto                  # one step: read_latest {from?, subject?}; no words: the newest mail
+  - name: quick_reply
+    tags: [writes]                  # a draft only; nothing is sent
+    autonomy: auto                  # one step: quick_reply {from?, subject?, body}
+    undo: delete_draft
   - name: inbox
     tags: [reads]
     autonomy: auto

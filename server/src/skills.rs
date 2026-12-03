@@ -286,9 +286,23 @@ fn verify(app: &App, s: &Skill) -> Result<Vec<(String, Vec<u8>)>, String> {
     }
 }
 
+/// The exact name of the enabled skill a model meant by `name` (any case, with or without `skill:`).
+pub fn resolve(app: &App, name: &str) -> Option<String> {
+    let n = name.trim().trim_start_matches("skill:").trim();
+    app.db.lock().query_row("SELECT name FROM skills WHERE lower(name) = lower(?1) AND status = 'enabled'", [n], |r| r.get(0)).optional().ok().flatten()
+}
+
+/// Names of the enabled skills, for an error that says what is installed.
+fn names(app: &App) -> Vec<String> {
+    query(app, &format!("SELECT {COLS} FROM skills WHERE status = 'enabled' ORDER BY name")).into_iter().map(|s| s.name).collect()
+}
+
 /// The wrapped body of an enabled skill, or why it is not available. Always `<outside>`.
 pub fn loaded_text(app: &App, name: &str) -> Result<String, String> {
-    let s = get_enabled_by_name(app, name).ok_or_else(|| format!("No installed skill '{name}'."))?;
+    let s = get_enabled_by_name(app, name).ok_or_else(|| {
+        let all = names(app);
+        format!("[core] RESULT: FAILED. No installed skill '{name}'. {}", if all.is_empty() { "No skills are installed.".into() } else { format!("Installed skills: {}. Load one as skill:<name>.", all.join(", ")) })
+    })?;
     let files = verify(app, &s)?;
     let md = files.iter().find(|(p, _)| p == "SKILL.md").map(|(_, d)| String::from_utf8_lossy(d).to_string()).unwrap_or_default();
     let body = skill_pack::parse_skill_md(&md).map(|p| p.body).unwrap_or_default();

@@ -12,6 +12,13 @@ package app.assistant
 object Safety {
     private val CHAT_ID = Regex("^[A-Za-z0-9_:.-]{1,80}$")
     private const val MAX_URL = 4096
+    private val INLINE_SCRIPT = Regex("<script(?![^>]*\\bsrc\\s*=)[^>]*>(.*?)</script>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+    /** CSP `script-src` hash sources for every inline script in [page] (head and body). Scripts with `src` are skipped, so they stay blocked. */
+    fun scriptHashes(page: String): List<String> = INLINE_SCRIPT.findAll(page).map {
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(it.groupValues[1].toByteArray())
+        "'sha256-" + java.util.Base64.getEncoder().encodeToString(d) + "'"
+    }.toList()
 
     /** A link that may open in the browser: http(s), a real host, and no user info. */
     fun webUrl(raw: String): String? {

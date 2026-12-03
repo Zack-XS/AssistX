@@ -28,7 +28,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
-import android.util.Base64
 import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -77,6 +76,7 @@ class MainActivity : Activity() {
     }
     private var lastJsError = ""
     private var rescueShown = false
+    private var rescueScheduled = false
     private var forceInstall = false
     @Volatile private var oauthLink = ""
     private var barPx = intArrayOf(0, 0, 0, 0)
@@ -106,6 +106,8 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         web = WebView(this)
+        // No white frame in dark mode before the first paint.
+        web.setBackgroundColor(getColor(if (appDark()) R.color.dark_page else R.color.light_page))
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         // Keep the page clear of the camera cutout, the keyboard, and the bars when they are showing.
@@ -122,7 +124,7 @@ class MainActivity : Activity() {
             pushInsets()
             WindowInsets.CONSUMED
         }
-        setBars(isNight())
+        setBars(appDark())
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -134,8 +136,12 @@ class MainActivity : Activity() {
             allowContentAccess = false
             setSupportZoom(false)
             setSupportMultipleWindows(false)
+            textZoom = (resources.configuration.fontScale * 100).toInt().coerceIn(85, 200) // the phone's text size reaches the page
         }
         web.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        web.isHapticFeedbackEnabled = false // no stray system buzz on a long press
+        // Back at target SDK 36 goes through a callback; onBackPressed is no longer called there.
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, android.window.OnBackInvokedCallback { back() })
         web.addJavascriptInterface(Bridge(), "NativeApp")
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -148,9 +154,13 @@ class MainActivity : Activity() {
                 return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to pageCsp), page.byteInputStream())
             }
 
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                pushInsets() // the page lays out with real bar sizes from its first frame
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 pushInsets()
-                web.postDelayed({ if (!pageOk) showRescue() }, 8000)
+                if (!rescueScheduled) { rescueScheduled = true; web.postDelayed({ if (!pageOk) showRescue() }, 8000) }
             }
 
             // The page never leaves its own address; links go to the phone's browser. Only normal web links,
@@ -180,23 +190,25 @@ class MainActivity : Activity() {
             }
 
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                AlertDialog.Builder(this@MainActivity).setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> result.confirm() }.setOnCancelListener { result.cancel() }.show()
+                dlg().setMessage(message)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
 
             override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
-                AlertDialog.Builder(this@MainActivity).setMessage(message)
-                    .setPositiveButton("OK") { _, _ -> result.confirm() }
-                    .setNegativeButton("Cancel") { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
+                dlg().setMessage(message)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
 
             override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult): Boolean {
-                val input = EditText(this@MainActivity).apply { setText(defaultValue.orEmpty()) }
-                AlertDialog.Builder(this@MainActivity).setMessage(message).setView(input)
-                    .setPositiveButton("OK") { _, _ -> result.confirm(input.text.toString()) }
-                    .setNegativeButton("Cancel") { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
+                val pad = (24 * resources.displayMetrics.density).toInt()
+                val input = EditText(this@MainActivity).apply { setText(defaultValue.orEmpty()); setSingleLine(); requestFocus() }
+                val box = FrameLayout(this@MainActivity).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
+                dlg().setMessage(message).setView(box)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }.setOnCancelListener { result.cancel() }.show()
                 return true
             }
         }
@@ -212,7 +224,7 @@ class MainActivity : Activity() {
             }
         }
         web.loadUrl("https://$HOST/index.html")
-        askForMicrophoneOnce()
+        Sfx.warm(this)
         web.postDelayed({ Updater.check(this, true) }, 4000)
         Alarms.ensurePeriodic(this)
         Alarms.syncAsync(this)
@@ -314,11 +326,11 @@ class MainActivity : Activity() {
 
     /** Read the text in a photo here on the phone; only the text goes to the page. */
     private fun readPhotoUri(uri: android.net.Uri, shared: Boolean, after: () -> Unit) {
-        android.widget.Toast.makeText(this, "Reading the photo...", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, getString(R.string.photo_reading), android.widget.Toast.LENGTH_SHORT).show()
         PhotoText.read(this, uri) { t ->
             after()
             when {
-                t == null -> js("alert('Could not read that photo.')")
+                t == null -> info(R.string.err_photo)
                 shared -> { pendingShare = "photo" to t.take(20000); if (pageOk) deliverShare() }
                 else -> js("window.__photoText&&__photoText(${JSONObject.quote(t.take(20000))})")
             }
@@ -327,8 +339,8 @@ class MainActivity : Activity() {
 
     /** The camera button: take a photo or pick one. */
     private fun choosePhoto() {
-        AlertDialog.Builder(this).setTitle("Read text from a photo")
-            .setItems(arrayOf("Take a photo", "Choose a photo")) { _, which ->
+        dlg().setTitle(R.string.photo_title)
+            .setItems(arrayOf(getString(R.string.photo_take), getString(R.string.photo_choose))) { _, which ->
                 try {
                     if (which == 0) {
                         val f = java.io.File(java.io.File(cacheDir, "photos").apply { mkdirs() }, "shot.jpg")
@@ -341,8 +353,8 @@ class MainActivity : Activity() {
                             else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
                         startActivityForResult(i, REQ_PHOTO)
                     }
-                } catch (e: Exception) { js("alert('No camera or photo app found.')") }
-            }.show()
+                } catch (e: Exception) { info(R.string.err_no_camera) }
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     override fun onResume() {
@@ -363,9 +375,16 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideBars()
+    /** The phone's text size, language or dark mode changed: the page follows without a reload. */
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        web.settings.textZoom = (c.fontScale * 100).toInt().coerceIn(85, 200)
+        setBars(appDark()) // keep the page's own theme, not the phone's
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) Sfx.release()
     }
 
     override fun onDestroy() {
@@ -377,32 +396,39 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    // ---------- look: full screen ----------
+    // ---------- look ----------
 
-    /** Hide the status and navigation bars. A swipe from the edge shows them for a moment. */
-    private fun hideBars() {
-        window.insetsController?.apply {
-            hide(WindowInsets.Type.systemBars())
-            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
+    /** A plain native message with an OK button, for things the page cannot do (instead of the page's alert()). */
+    private fun info(msg: Int) { if (!isFinishing) dlg().setTitle(R.string.app_name).setMessage(msg).setPositiveButton(android.R.string.ok, null).show() }
+
+    /** A dialog in the app's own light or dark, not the phone's. */
+    private fun dlg() = AlertDialog.Builder(this, if (appDark()) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+
+    /** The app's own theme (set by the page), else the phone's. */
+    private fun appDark(): Boolean = when (prefs.getInt("theme_dark", -1)) { 0 -> false; 1 -> true; else -> isNight() }
+
+    // The status and navigation bars stay visible (clock, battery, signal); the page draws under them.
 
     private fun isNight() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /** Window colour behind the page and dark or light system bar icons (for when the bars show). */
     private fun setBars(dark: Boolean) {
-        window.decorView.setBackgroundColor(if (dark) Color.BLACK else Color.parseColor("#FAFAFA"))
+        window.decorView.setBackgroundColor(getColor(if (dark) R.color.dark_page else R.color.light_page))
         val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
     }
 
     // ---------- back ----------
 
-    @Deprecated("Back is handled by the page: close a sub page, then go to Home, then leave.")
-    override fun onBackPressed() {
-        web.evaluateJavascript(
-            "(function(){try{if(!document.getElementById('subpage').hidden){closeSubSoft();return 'sub'}if(view!=='home'){show('home');return 'tab'}}catch(e){}return 'exit'})()"
-        ) { r -> if (r == null || r.contains("exit")) finish() }
+    @android.annotation.SuppressLint("GestureBackNavigation") // the callback in onCreate covers Android 13+
+    @Deprecated("Android 12 only: later versions use the callback registered in onCreate.")
+    override fun onBackPressed() = back()
+
+    /** Back is handled by the page (`window.__back()`: tour, chat menu, sign-in step, sub page, tab). The app leaves only on "exit". */
+    private fun back() {
+        web.evaluateJavascript("(function(){try{return typeof window.__back==='function'?String(window.__back()):'exit'}catch(e){return 'exit'}})()") { r ->
+            if (r == null || r.contains("exit")) finish()
+        }
     }
 
     private fun js(code: String) = web.evaluateJavascript(code, null)
@@ -411,18 +437,18 @@ class MainActivity : Activity() {
     private fun showRescue() {
         if (rescueShown || isFinishing) return
         rescueShown = true
-        val why = if (lastJsError.isEmpty()) "" else "\n\nError: $lastJsError"
-        AlertDialog.Builder(this)
-            .setTitle("The app did not start")
-            .setMessage("Something in this version is broken. Getting the newest version usually fixes it.$why")
-            .setPositiveButton("Update now") { _, _ ->
+        val why = if (lastJsError.isEmpty()) "" else getString(R.string.rescue_error, lastJsError)
+        dlg()
+            .setTitle(R.string.rescue_title)
+            .setMessage(getString(R.string.rescue_message, why))
+            .setPositiveButton(R.string.rescue_update) { _, _ ->
                 forceInstall = true; tried = 0L; rescueShown = false
-                android.widget.Toast.makeText(this, "Looking for an update\u2026", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, getString(R.string.rescue_looking), android.widget.Toast.LENGTH_SHORT).show()
                 if (Updater.state == Updater.State.READY) Updater.install(this) else Updater.check(this, false)
                 web.postDelayed({ if (!pageOk && Updater.state != Updater.State.DOWNLOADING && Updater.state != Updater.State.READY && Updater.state != Updater.State.INSTALLING) showRescue() }, 15000)
             }
-            .setNeutralButton("Reload") { _, _ -> rescueShown = false; lastJsError = ""; web.reload() }
-            .setNegativeButton("Close", null)
+            .setNeutralButton(R.string.dlg_reload) { _, _ -> rescueShown = false; lastJsError = ""; web.reload() }
+            .setNegativeButton(R.string.dlg_close, null)
             .show()
     }
 
@@ -430,19 +456,37 @@ class MainActivity : Activity() {
 
     private fun hasMic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    /** Alarms and reminders need to show. Ask once, also for installs that were asked about the mic long ago. */
+    private fun askForNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < 33 || prefs.getBoolean("asked_notifications", false)) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        dlg()
+            .setTitle(R.string.notif_title)
+            .setMessage(R.string.notif_message)
+            .setPositiveButton(R.string.dlg_continue) { _, _ -> requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_MIC) }
+            .setNegativeButton(R.string.dlg_not_now, null)
+            .show()
+    }
+
     /** First launch: say why, then ask. The system asks again later if it is ever needed and was refused. */
     private fun askForMicrophoneOnce() {
-        if (prefs.getBoolean("asked_mic", false)) return
+        if (prefs.getBoolean("asked_mic", false)) { askForNotificationsOnce(); return }
         prefs.edit().putBoolean("asked_mic", true).apply()
-        if (hasMic()) return
-        AlertDialog.Builder(this)
-            .setTitle("Microphone")
-            .setMessage("The assistant can listen to you, to type what you say and, if you turn it on, to note what matters from your day. Speech is turned into text on this phone; the server gets text only. You choose when it listens.")
-            .setPositiveButton("Continue") { _, _ ->
+        if (hasMic()) {
+            // The mic came first: alarms and reminders still need to be allowed to show.
+            askForNotificationsOnce()
+            return
+        }
+        prefs.edit().putBoolean("asked_notifications", true).apply() // the dialog below asks for both
+        dlg()
+            .setTitle(R.string.mic_title)
+            .setMessage(R.string.mic_message)
+            .setPositiveButton(R.string.dlg_continue) { _, _ ->
                 val wanted = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.RECORD_AUDIO)
                 requestPermissions(wanted, REQ_MIC)
             }
-            .setNegativeButton("Not now", null)
+            .setNegativeButton(R.string.dlg_not_now, null)
             .show()
     }
 
@@ -454,15 +498,15 @@ class MainActivity : Activity() {
                 startLocation()
                 // "Allow all the time" lets it come back by itself after the phone restarts.
                 if (!LocationService.background(this)) {
-                    AlertDialog.Builder(this)
-                        .setTitle("Keep it on after a restart")
-                        .setMessage("Location works now. To start again by itself after the phone restarts, choose \"Allow all the time\" on the next screen.")
-                        .setPositiveButton("Continue") { _, _ -> requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_BG) }
-                        .setNegativeButton("Not now", null)
+                    dlg()
+                        .setTitle(R.string.bg_title)
+                        .setMessage(R.string.bg_message)
+                        .setPositiveButton(R.string.dlg_continue) { _, _ -> requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_BG) }
+                        .setNegativeButton(R.string.dlg_not_now, null)
                         .show()
                 }
             } else {
-                js("alert('Location is off for this app. Allow it in the phone settings to use this.')")
+                info(R.string.err_location_off)
             }
             js("window.__locationChanged&&__locationChanged()")
             return
@@ -473,7 +517,7 @@ class MainActivity : Activity() {
         if (requestCode != REQ_MIC) return
         val granted = hasMic()
         if (granted && wantCapture) startCapture()
-        if (!granted && (wantDictation || wantCapture)) js("alert('The microphone is off. Allow it for this app in the phone settings to use this.')")
+        if (!granted && (wantDictation || wantCapture)) info(R.string.err_mic_off)
         wantDictation = false
         wantCapture = false
         js("window.__captureChanged&&__captureChanged()")
@@ -488,7 +532,7 @@ class MainActivity : Activity() {
     /** Finger down on the mic: listen until the finger lifts, even through pauses in speech. */
     private fun holdStart() {
         if (dictation != null) return
-        if (CaptureService.active) { js("alert('Turn off listening on this phone first.')"); return }
+        if (CaptureService.active) { info(R.string.err_stop_listening); return }
         if (!hasMic()) { wantDictation = true; requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC); return }
         held = true
         heard = ""
@@ -536,7 +580,7 @@ class MainActivity : Activity() {
             val started = error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && try {
                 startActivityForResult(Speech.windowIntent(this), REQ_SPEECH); true
             } catch (e: Exception) { false }
-            if (!started) android.widget.Toast.makeText(this, "Cannot turn speech into text: " + Speech.why(error) + " (code $error).", android.widget.Toast.LENGTH_LONG).show()
+            if (!started) android.widget.Toast.makeText(this, getString(R.string.err_speech, Speech.why(error), error), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -556,7 +600,7 @@ class MainActivity : Activity() {
                 if (dictation !== r) return
                 if (!dictReady || Speech.tryNext(error)) { main.post { nextRecognizer(r, error) }; return }
                 if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || ++dictErrors > 30) {
-                    android.widget.Toast.makeText(this@MainActivity, "Cannot listen: " + Speech.why(error) + ".", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(this@MainActivity, getString(R.string.err_listen, Speech.why(error)), android.widget.Toast.LENGTH_LONG).show()
                     stopDictation(); return
                 }
                 if (held) restart(r) else stopDictation()
@@ -594,11 +638,11 @@ class MainActivity : Activity() {
             return
         }
         if (!prefs.getBoolean("capture_consent", false)) {
-            AlertDialog.Builder(this)
-                .setTitle("Listen on this phone")
-                .setMessage("While this is on, the phone listens, turns speech into text, and sends the text to your server, which notes what matters and asks you before anything is kept.\n\nThe laws about recording people differ from place to place, and many need everyone's consent. Turn it on only where you are allowed to. A notification shows the whole time, and you can stop it any moment.")
-                .setPositiveButton("I understand, turn on") { _, _ -> prefs.edit().putBoolean("capture_consent", true).apply(); setCapture(true) }
-                .setNegativeButton("Cancel") { _, _ -> js("window.__captureChanged&&__captureChanged()") }
+            dlg()
+                .setTitle(R.string.cap_title)
+                .setMessage(R.string.cap_message)
+                .setPositiveButton(R.string.cap_ok) { _, _ -> prefs.edit().putBoolean("capture_consent", true).apply(); setCapture(true) }
+                .setNegativeButton(R.string.dlg_cancel) { _, _ -> js("window.__captureChanged&&__captureChanged()") }
                 .setOnCancelListener { js("window.__captureChanged&&__captureChanged()") }
                 .show()
             return
@@ -626,11 +670,11 @@ class MainActivity : Activity() {
             return
         }
         if (!prefs.getBoolean("location_consent", false)) {
-            AlertDialog.Builder(this)
-                .setTitle("Remember where you go")
-                .setMessage("While this is on, the phone notes where it is about every 5 minutes and sends it to your own server. The assistant learns the places you stay at or visit often, and you can name them.\n\nIt uses Wi-Fi and cell towers more than GPS, and sends in batches, to be easy on the battery. A small notification shows while it is on. Turn it off any time.")
-                .setPositiveButton("Turn on") { _, _ -> prefs.edit().putBoolean("location_consent", true).apply(); setLocation(true) }
-                .setNegativeButton("Cancel") { _, _ -> js("window.__locationChanged&&__locationChanged()") }
+            dlg()
+                .setTitle(R.string.loc_title)
+                .setMessage(R.string.loc_message)
+                .setPositiveButton(R.string.dlg_turn_on) { _, _ -> prefs.edit().putBoolean("location_consent", true).apply(); setLocation(true) }
+                .setNegativeButton(R.string.dlg_cancel) { _, _ -> js("window.__locationChanged&&__locationChanged()") }
                 .setOnCancelListener { js("window.__locationChanged&&__locationChanged()") }
                 .show()
             return
@@ -673,16 +717,17 @@ class MainActivity : Activity() {
             return
         }
         if (!prefs.getBoolean("wake_consent", false)) {
-            AlertDialog.Builder(this)
-                .setTitle("Listen for \u201cAssistX\u201d")
-                .setMessage("While this is on, the phone keeps its speech recognizer running and only checks for the word \u201cAssistX\u201d. What it hears is turned into text on the phone and thrown away; nothing is kept or sent until you say the word.\n\nThis uses more battery than the rest of the app. A notification shows while it is on.")
-                .setPositiveButton("Turn on") { _, _ -> prefs.edit().putBoolean("wake_consent", true).apply(); setWake(true) }
-                .setNegativeButton("Cancel") { _, _ -> js("window.__voiceChanged&&__voiceChanged()") }
+            dlg()
+                .setTitle(R.string.wake_title)
+                .setMessage(R.string.wake_message)
+                .setPositiveButton(R.string.dlg_turn_on) { _, _ -> prefs.edit().putBoolean("wake_consent", true).apply(); setWake(true) }
+                .setNegativeButton(R.string.dlg_cancel) { _, _ -> js("window.__voiceChanged&&__voiceChanged()") }
+                .setOnCancelListener { js("window.__voiceChanged&&__voiceChanged()") }
                 .show()
             return
         }
         if (!hasMic()) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC); return }
-        if (CaptureService.active) { js("alert('Turn off listening on this phone first. It already uses the microphone.')"); return }
+        if (CaptureService.active) { info(R.string.err_stop_listening_mic); return }
         prefs.edit().putBoolean(WakeService.KEY_ON, true).apply()
         startForegroundService(Intent(this, WakeService::class.java))
     }
@@ -693,15 +738,15 @@ class MainActivity : Activity() {
     private fun setHealth(on: Boolean) {
         if (!on) { HealthSync.off(this); return }
         if (!HealthSync.available(this)) {
-            js("alert('Health Connect is not available on this phone. Install or update it from the Play Store.')")
+            info(R.string.err_health_missing)
             return
         }
         if (!prefs.getBoolean("health_consent", false)) {
-            AlertDialog.Builder(this)
-                .setTitle("Share your body numbers")
-                .setMessage("The app reads your steps, sleep, heart rate, weight and workouts from Health Connect, adds them up per day, and sends the daily totals to your own server. Raw readings stay on the phone. It sends when you open the app. You choose what to allow on the next screen, and you can turn this off any time.")
-                .setPositiveButton("Continue") { _, _ -> prefs.edit().putBoolean("health_consent", true).apply(); setHealth(true) }
-                .setNegativeButton("Cancel") { _, _ -> js("window.__healthChanged&&__healthChanged()") }
+            dlg()
+                .setTitle(R.string.health_title)
+                .setMessage(R.string.health_message)
+                .setPositiveButton(R.string.dlg_continue) { _, _ -> prefs.edit().putBoolean("health_consent", true).apply(); setHealth(true) }
+                .setNegativeButton(R.string.dlg_cancel) { _, _ -> js("window.__healthChanged&&__healthChanged()") }
                 .setOnCancelListener { js("window.__healthChanged&&__healthChanged()") }
                 .show()
             return
@@ -718,7 +763,7 @@ class MainActivity : Activity() {
                             .putExtra("androidx.health.connect.client.EXTRA_REQUEST_PERMISSIONS", missing)
                             .setPackage("com.google.android.apps.healthdata")
                         @Suppress("DEPRECATION") startActivityForResult(i, REQ_HEALTH)
-                    } catch (e: Exception) { js("alert('Could not open Health Connect.')") }
+                    } catch (e: Exception) { info(R.string.err_health_open) }
                 }
             }
         }.start()
@@ -733,7 +778,7 @@ class MainActivity : Activity() {
                     prefs.edit().putBoolean(HealthSync.KEY_ON, true).apply()
                     HealthSync.syncSoon(this, true)
                 } else {
-                    js("alert('Nothing was allowed. You can allow it in Health Connect, under App permissions.')")
+                    info(R.string.err_health_none)
                 }
                 js("window.__healthChanged&&__healthChanged()")
             }
@@ -745,14 +790,31 @@ class MainActivity : Activity() {
     /**
      * One small feel for each kind of moment. On phones with a good motor these are crisp "primitives" (short,
      * tuned taps); on others the same moment falls back to a plain predefined effect.
-     * tick: any tap · select: a tab or a choice · toggle: a switch · click: a main button · heavy: long press
-     * success: done · warn: needs a look · error: it failed.
+     * Names follow docs/design/haptics.md: tick: any tap or tab · click: a main button or switch · confirm: done
+     * reject: it failed (two knocks) · heavy: long press · attention: needs a look. The old names (select, toggle,
+     * success, error, warn) still work. Nothing buzzes when the Vibration switch or the phone's touch feedback is off,
+     * or faster than 10 a second.
      */
+    private var lastHaptic = 0L
+    private var primitives: HashSet<Int>? = null
+
     private fun haptic(kind: String) {
+        if (!prefs.getBoolean("haptics", true)) return
+        if (!(getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true)) return // screen off
+        if (getSystemService(android.media.AudioManager::class.java)?.mode.let { it == android.media.AudioManager.MODE_IN_CALL || it == android.media.AudioManager.MODE_IN_COMMUNICATION }) return // on a call
+        if (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
+        // Do Not Disturb (priority only, alarms only or total silence): no UI buzz. Alarms buzz on their own path.
+        if (getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter.let { it != null && it >= android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY }) return
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        // A weak tick right after another buzz is dropped; confirm, reject, heavy and attention always play.
+        val weak = kind == "tick" || kind == "click" || kind == "select" || kind == "toggle"
+        if (weak && nowMs - lastHaptic < 100) return
         val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
         if (!v.hasVibrator()) return
+        lastHaptic = nowMs
+        val prims = primitives ?: HashSet<Int>().also { s -> for (p in 1..8) if (v.areAllPrimitivesSupported(p)) s.add(p); primitives = s } // asked once, not on every buzz
         fun comp(vararg parts: Triple<Int, Float, Int>): VibrationEffect? {
-            if (!v.areAllPrimitivesSupported(*parts.map { it.first }.toIntArray())) return null
+            if (!parts.all { it.first in prims }) return null
             val c = VibrationEffect.startComposition()
             for ((prim, scale, delay) in parts) c.addPrimitive(prim, scale, delay)
             return c.compose()
@@ -760,17 +822,19 @@ class MainActivity : Activity() {
         val C = VibrationEffect.Composition.PRIMITIVE_CLICK
         val T = VibrationEffect.Composition.PRIMITIVE_TICK
         val L = VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+        val rise = VibrationEffect.Composition.PRIMITIVE_QUICK_RISE
+        fun pre(e: Int) = VibrationEffect.createPredefined(e)
         val fx = when (kind) {
-            "select" -> comp(Triple(L, 0.9f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-            "toggle" -> comp(Triple(C, 0.6f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            "click" -> comp(Triple(C, 0.8f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            "heavy" -> comp(Triple(C, 1f, 0), Triple(T, 0.5f, 40)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-            "success" -> comp(Triple(T, 0.6f, 0), Triple(C, 0.9f, 70)) ?: VibrationEffect.createWaveform(longArrayOf(0, 14, 70, 14), -1)
-            "warn" -> comp(Triple(C, 0.7f, 0), Triple(C, 0.7f, 110)) ?: VibrationEffect.createWaveform(longArrayOf(0, 20, 110, 20), -1)
-            "error" -> comp(Triple(C, 1f, 0), Triple(C, 0.8f, 80), Triple(C, 0.6f, 80)) ?: VibrationEffect.createWaveform(longArrayOf(0, 30, 60, 30, 60, 30), -1)
-            else -> comp(Triple(T, 0.45f, 0)) ?: VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+            "click", "toggle" -> comp(Triple(C, 0.7f, 0)) ?: pre(VibrationEffect.EFFECT_CLICK)
+            "confirm", "success" -> comp(Triple(T, 0.6f, 0), Triple(C, 0.9f, 70)) ?: pre(VibrationEffect.EFFECT_DOUBLE_CLICK)
+            "reject", "error" -> comp(Triple(C, 0.9f, 0), Triple(C, 0.7f, 90)) ?: pre(VibrationEffect.EFFECT_DOUBLE_CLICK)
+            "heavy" -> comp(Triple(C, 1f, 0), Triple(T, 0.5f, 40)) ?: pre(VibrationEffect.EFFECT_HEAVY_CLICK)
+            "attention", "warn" -> comp(Triple(rise, 0.6f, 0), Triple(C, 0.9f, 40)) ?: pre(VibrationEffect.EFFECT_HEAVY_CLICK)
+            else -> comp(Triple(if (kind == "select") L else T, 0.6f, 0)) ?: pre(VibrationEffect.EFFECT_TICK) // tick, select
         }
-        v.vibrate(fx)
+        // With a usage, the phone's touch-feedback setting and Do Not Disturb are respected.
+        if (Build.VERSION.SDK_INT >= 33) v.vibrate(fx, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+        else v.vibrate(fx, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
     }
 
     // ---------- debug ----------
@@ -790,21 +854,20 @@ class MainActivity : Activity() {
     private val page: String by lazy { assets.open("index.html").bufferedReader().use { it.readText() } }
 
     /**
-     * Only the page's own script may run, named by its SHA-256 (security review #23). The page can read the token
+     * Only the page's own inline scripts (the theme boot script in the head and the main one) may run, each named by its SHA-256 (security review #23). The page can read the token
      * through [Bridge.getConfig], so a slipped-in script must never run. Nothing else loads: no outside script,
      * style, image, frame or form. The user's own server address stays allowed for API calls.
      */
     private val pageCsp: String by lazy {
-        val script = page.substringAfter("<script>", "").substringBefore("</script>")
-        val hash = Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(script.toByteArray()), Base64.NO_WRAP)
-        "default-src 'none'; script-src 'sha256-$hash'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        val hashes = Safety.scriptHashes(page).joinToString(" ")
+        "default-src 'none'; script-src $hashes; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     }
 
     /** What the page may ask the app to do. Only the page from HOST can reach it (see shouldOverrideUrlLoading). */
     inner class Bridge {
         /** The page calls this once it has started, so the app knows this version works. */
         @JavascriptInterface
-        fun pageReady() { pageOk = true; runOnUiThread { openPendingThread(); openPendingView(); deliverShare() } }
+        fun pageReady() { pageOk = true; runOnUiThread { openPendingThread(); openPendingView(); deliverShare(); askForMicrophoneOnce() } }
 
         @JavascriptInterface
         fun getConfig(): String = JSONObject()
@@ -854,8 +917,13 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun setTheme(dark: Boolean) {
+            prefs.edit().putInt("theme_dark", if (dark) 1 else 0).apply()
             runOnUiThread { setBars(dark) }
         }
+
+        /** The Vibration switch in Settings, mirrored here so a stale page cannot bypass it. */
+        @JavascriptInterface
+        fun setHaptics(on: Boolean) { prefs.edit().putBoolean("haptics", on).apply() }
 
         @JavascriptInterface
         fun haptic(kind: String) {
@@ -1072,7 +1140,7 @@ class MainActivity : Activity() {
         private const val REQ_BG = 24
         private const val REQ_HEALTH = 25
         private const val REQ_SETUP = 26
-        private const val REQ_SPEECH = 26
+        private const val REQ_SPEECH = 29
         private const val REQ_CAMERA = 27
         private const val REQ_PHOTO = 28
         const val EXTRA_THREAD = "thread_id"

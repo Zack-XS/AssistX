@@ -13,6 +13,6 @@ Shots: `before/` and `after/` (phone 390x844, narrow 320x640, desktop 1280x800; 
 | reduced motion: no animation over 50ms | pass |
 | touch targets >= 40px on home | pass |
 | docs-site cargo test (43 tests, incl. market RAW_BASE assertion) on server | pass (`docs-site-tests-after.log`) |
-| private-data-check on changed/new files | no findings in new sources. Findings only in the tool's own test fixtures and an old `you@proton.me` placeholder at index.html:1536 (unchanged) |
+| private-data-check on changed/new files | no findings in new sources. Findings only in the tool's own test fixtures and an old `you@example.com` placeholder at index.html:1536 (unchanged) |
 
 Not checked: a real phone, real WebView backdrop-filter, Android build (bridge calls unchanged; page test confirms), docs-site visual pages (CSS change is small: market cards). Docs screenshots were taken with the mock API, not a mock-model server as docs-site/README describes.

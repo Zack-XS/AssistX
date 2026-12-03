@@ -2,4 +2,13 @@
 <resources>
     <color name="page">#FAFAFA</color>
     <color name="icon_bg">#0A0A0A</color>
+    <!-- Design tokens for the native screens (light). The alarm and voice cards use the night set always. -->
+    <color name="ax_ink">#0A0A0A</color>
+    <!-- Always-dark cards (alarm, voice): the dark tokens in every mode. -->
+    <color name="dark_ink">#EDEDED</color>
+    <color name="dark_raised">#1A1A1A</color>
+    <color name="dark_mute">#8F8F8F</color>
+    <color name="dark_on_ink">#0A0A0A</color>
+    <color name="light_page">#FAFAFA</color>
+    <color name="dark_page">#000000</color>
 </resources>

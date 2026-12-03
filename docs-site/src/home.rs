@@ -38,6 +38,10 @@ pub fn page(gh: &Data, screens: &[String], icons: &std::collections::HashMap<Str
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="AssistX: a personal assistant that runs on your own server.">
 <title>AssistX</title>
+<meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%23888'/%3E%3C/svg%3E">
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="assets/tokens.css">
 <link rel="stylesheet" href="assets/main.css">
 {boot}
@@ -45,7 +49,7 @@ pub fn page(gh: &Data, screens: &[String], icons: &std::collections::HashMap<Str
 <body class="hm">
 <a class="skip" href="#top">Skip to content</a>
 {nav}
-<main id="top">
+<main id="top" tabindex="-1">
 "##,
         boot = crate::template::THEME_BOOT,
         nav = crate::template::site_nav("", "home", &icon(icons, "sun"), &icon(icons, "moon"), None),

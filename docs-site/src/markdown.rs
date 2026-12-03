@@ -20,7 +20,14 @@ pub fn render_html(body: &str, base: &str) -> String {
     let mapped = parser.map(|ev| rewrite_event(ev, base));
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, mapped);
-    add_heading_ids(&html)
+    wrap_scrollers(&add_heading_ids(&html))
+}
+
+/// Tables and code blocks that scroll sideways must be reachable by keyboard (WCAG 2.1.1).
+fn wrap_scrollers(html: &str) -> String {
+    html.replace("<table>", "<div class=\"tablewrap\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>")
+        .replace("</table>", "</table></div>")
+        .replace("<pre>", "<pre role=\"region\" aria-label=\"Code\" tabindex=\"0\">")
 }
 
 /// Rewrite a single event's link/image destination if it is an in-docs `.md`
@@ -163,6 +170,10 @@ fn add_heading_ids(html: &str) -> String {
                             let id = slugify(&strip_tags(inner));
                             out.push_str(&format!("<h{level} id=\"{id}\">"));
                             out.push_str(inner);
+                            // A visible link to the section, shown on hover or focus.
+                            if level == 2 || level == 3 {
+                                out.push_str(&format!("<a class=\"anchor\" href=\"#{id}\" aria-label=\"Link to this section\">#</a>"));
+                            }
                             out.push_str(&close);
                             s = &s[open_end + rel + close.len()..];
                         }

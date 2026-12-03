@@ -59,7 +59,12 @@ object Updater {
         .toString()
 
     /** Ask the server. `auto` checks do not download over a metered (mobile data) connection. */
+    /** App context for the words shown to the user. */
+    @Volatile private var res: Context? = null
+    private fun str(id: Int, vararg a: Any) = res?.getString(id, *a) ?: ""
+
     fun check(ctx: Context, auto: Boolean) {
+        res = ctx.applicationContext
         if (state == State.CHECKING || state == State.DOWNLOADING || state == State.INSTALLING) return
         val app = ctx.applicationContext
         val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
@@ -71,8 +76,8 @@ object Updater {
         io.execute {
             try {
                 val (code, body) = get("$base/v1/app/version", token)
-                if (code == 404) { set(State.UP_TO_DATE, "No update has been published."); return@execute }
-                if (code != 200) { set(State.ERROR, "The server answered $code."); return@execute }
+                if (code == 404) { set(State.UP_TO_DATE, str(R.string.upd_none)); return@execute }
+                if (code != 200) { set(State.ERROR, str(R.string.upd_server, code)); return@execute }
                 val v = JSONObject(body)
                 latestCode = v.optLong("versionCode")
                 latestName = v.optString("versionName")
@@ -80,10 +85,10 @@ object Updater {
                 history = (v.optJSONArray("history") ?: org.json.JSONArray()).toString()
                 sha = v.optString("sha256")
                 if (latestCode <= installedCode(app)) { set(State.UP_TO_DATE); return@execute }
-                if (auto && metered(app)) { set(State.AVAILABLE, "Waiting for Wi-Fi. Tap Check for updates to download now."); return@execute }
+                if (auto && metered(app)) { set(State.AVAILABLE, str(R.string.upd_wifi)); return@execute }
                 download(app, base, token, v.optLong("size"))
             } catch (e: Exception) {
-                set(State.ERROR, "Could not reach the server.")
+                set(State.ERROR, str(R.string.upd_unreachable))
             }
         }
     }
@@ -95,18 +100,23 @@ object Updater {
         c.setRequestProperty("Authorization", "Bearer $token")
         c.connectTimeout = 8000
         c.readTimeout = 30000
-        if (c.responseCode != 200) { set(State.ERROR, "The download failed (${c.responseCode})."); return }
+        if (c.responseCode != 200) { set(State.ERROR, str(R.string.upd_download_failed, c.responseCode)); return }
         val md = MessageDigest.getInstance("SHA-256")
         c.inputStream.use { i -> file.outputStream().use { o ->
             val buf = ByteArray(64 * 1024)
-            while (true) { val n = i.read(buf); if (n < 0) break; md.update(buf, 0, n); o.write(buf, 0, n) }
+            var done = 0L; var pct = -1
+            while (true) {
+                val n = i.read(buf); if (n < 0) break; md.update(buf, 0, n); o.write(buf, 0, n)
+                done += n
+                if (size > 0 && (done * 100 / size).toInt() != pct) { pct = (done * 100 / size).toInt().coerceAtMost(100); set(State.DOWNLOADING, str(R.string.upd_progress, pct)) }
+            }
         } }
         c.disconnect()
         val got = md.digest().joinToString("") { "%02x".format(it) }
-        if (got != sha || (size > 0 && file.length() != size)) { file.delete(); set(State.ERROR, "The download did not match its checksum."); return }
+        if (got != sha || (size > 0 && file.length() != size)) { file.delete(); set(State.ERROR, str(R.string.upd_checksum)); return }
         // It must be this app, at the version the server said.
         val info = app.packageManager.getPackageArchiveInfo(file.path, 0)
-        if (info == null || info.packageName != app.packageName || info.longVersionCode != latestCode) { file.delete(); set(State.ERROR, "The file is not this app."); return }
+        if (info == null || info.packageName != app.packageName || info.longVersionCode != latestCode) { file.delete(); set(State.ERROR, str(R.string.upd_not_app)); return }
         set(State.READY)
     }
 
@@ -115,12 +125,12 @@ object Updater {
         if (state != State.READY) return
         val app = ctx.applicationContext
         if (!app.packageManager.canRequestPackageInstalls()) {
-            set(State.READY, "Allow installing from this app, then tap Install again.")
+            set(State.READY, str(R.string.upd_allow))
             app.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         val file = apkFile(app)
-        if (!file.exists()) { set(State.ERROR, "The downloaded file is gone. Check again."); return }
+        if (!file.exists()) { set(State.ERROR, str(R.string.upd_gone)); return }
         set(State.INSTALLING)
         io.execute {
             try {
@@ -136,12 +146,12 @@ object Updater {
                     s.commit(back.intentSender)
                 }
             } catch (e: Exception) {
-                set(State.ERROR, "The install did not start: ${e.message}")
+                set(State.ERROR, str(R.string.upd_install_failed))
             }
         }
     }
 
-    fun failed(msg: String?) = set(State.ERROR, msg ?: "The install did not finish.")
+    fun failed(msg: String?) = set(State.ERROR, str(R.string.upd_unfinished))
 
     private fun metered(ctx: Context): Boolean {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)

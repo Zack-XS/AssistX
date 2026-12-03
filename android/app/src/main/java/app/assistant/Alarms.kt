@@ -35,17 +35,17 @@ object Alarms {
     fun token(ctx: Context): String = Vault.open(ctx.getSharedPreferences("app", Context.MODE_PRIVATE).getString("tok", null))
 
     /** One request. Returns the status code and body (-1 when the server cannot be reached). */
-    fun http(ctx: Context, method: String, path: String, body: String? = null): Pair<Int, String> {
-        val r = httpOnce(ctx, method, path, body)
+    fun http(ctx: Context, method: String, path: String, body: String? = null, readMs: Int = 15000): Pair<Int, String> {
+        val r = httpOnce(ctx, method, path, body, readMs)
         // 423: the server restarted and forgot the account's key. This phone is remembered, so it unlocks and tries again.
-        return if (r.first == 423 && Unlock.ensure(ctx)) httpOnce(ctx, method, path, body) else r
+        return if (r.first == 423 && Unlock.ensure(ctx)) httpOnce(ctx, method, path, body, readMs) else r
     }
 
-    private fun httpOnce(ctx: Context, method: String, path: String, body: String? = null): Pair<Int, String> = try {
+    private fun httpOnce(ctx: Context, method: String, path: String, body: String? = null, readMs: Int = 15000): Pair<Int, String> = try {
         val c = URL(base(ctx) + path).openConnection() as HttpURLConnection
         c.requestMethod = method
-        c.connectTimeout = 8000
-        c.readTimeout = 15000
+        c.connectTimeout = minOf(8000, readMs)
+        c.readTimeout = readMs
         c.setRequestProperty("Authorization", "Bearer " + token(ctx))
         if (body != null) {
             c.doOutput = true
@@ -175,14 +175,18 @@ object Alarms {
     /** A quiet reminder: one notification, no ringing. */
     fun notify(ctx: Context, id: String, text: String, kind: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.deleteNotificationChannel("reminders") // the old one, with the phone's plain sound
-        nm.createNotificationChannel(NotificationChannel(CH_REMIND, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+        val prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("old_reminders_gone", false)) { nm.deleteNotificationChannel("reminders"); prefs.edit().putBoolean("old_reminders_gone", true).apply() } // the old one, with the phone's plain sound
+        nm.createNotificationChannel(NotificationChannel(CH_REMIND, ctx.getString(R.string.ch_reminders), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = ctx.getString(R.string.ch_reminders_desc)
             setSound(Notices.friendly(ctx), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
         })
         val open = PendingIntent.getActivity(ctx, 3, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val title = ctx.getString(if (kind == "event") R.string.note_coming_up else R.string.note_reminder)
         val n = Notification.Builder(ctx, CH_REMIND)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle(if (kind == "event") "Coming up" else "Reminder")
+            .setSmallIcon(R.drawable.ic_stat_assistx)
+            .setContentTitle(title)
+            .setPublicVersion(Notification.Builder(ctx, CH_REMIND).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(title).build())
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setCategory(Notification.CATEGORY_REMINDER)
@@ -199,14 +203,14 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             Alarms.ACTION_FIRE -> {
                 val id = intent.getStringExtra("id") ?: return
-                val text = intent.getStringExtra("text") ?: "Alarm"
+                val text = intent.getStringExtra("text") ?: ctx.getString(R.string.alarm)
                 val kind = intent.getStringExtra("kind") ?: "alarm"
                 // Too late to ring (the phone was off): just say it was missed.
                 val late = System.currentTimeMillis() - intent.getLongExtra("at", 0) > 30 * 60_000
                 if (intent.getBooleanExtra("ring", false) && !late) {
                     ctx.startForegroundService(Intent(ctx, RingService::class.java).putExtras(intent))
                 } else {
-                    Alarms.notify(ctx, id, if (late && kind == "alarm") "Missed alarm: $text" else text, kind)
+                    Alarms.notify(ctx, id, if (late && kind == "alarm") ctx.getString(R.string.alarm_missed, text) else text, kind)
                 }
             }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> { Alarms.ensurePeriodic(ctx); LocationService.resume(ctx) }

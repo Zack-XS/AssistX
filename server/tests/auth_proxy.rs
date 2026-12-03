@@ -77,14 +77,14 @@ async fn wrong_token_limit_follows_the_proxy_setting() {
     unsafe { std::env::set_var("AGENT_TRUST_PROXY", "1") };
     let t = start("proxy-on");
     for _ in 0..10 {
-        assert_eq!(hit(&t, "127.0.0.1", Some("9.9.9.9")).await.0, 401);
+        assert_eq!(hit(&t, "127.0.0.1", Some("203.0.113.9")).await.0, 401);
     }
-    assert_eq!(hit(&t, "127.0.0.1", Some("9.9.9.9")).await.0, 429);
-    assert_eq!(hit(&t, "127.0.0.1", Some("1.2.3.4")).await.0, 401);
+    assert_eq!(hit(&t, "127.0.0.1", Some("203.0.113.9")).await.0, 429);
+    assert_eq!(hit(&t, "127.0.0.1", Some("203.0.113.4")).await.0, 401);
     // A non-loopback peer cannot pick its own bucket with a forged header.
     for i in 0..10 {
         assert_eq!(hit(&t, "10.0.0.5", Some(&format!("7.7.7.{i}"))).await.0, 401);
     }
-    assert_eq!(hit(&t, "10.0.0.5", Some("6.6.6.6")).await.0, 429);
+    assert_eq!(hit(&t, "10.0.0.5", Some("203.0.113.6")).await.0, 429);
     unsafe { std::env::remove_var("AGENT_TRUST_PROXY") };
 }

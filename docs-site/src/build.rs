@@ -135,7 +135,11 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
     }
 
     let icons = assets::load_icons();
-    let menu_svg = icons.get("menu").cloned().unwrap_or_default();
+    let menu_svg = format!(
+        r#"<span class="i-menu">{}</span><span class="i-x">{}</span>"#,
+        icons.get("menu").cloned().unwrap_or_default(),
+        icons.get("x").cloned().unwrap_or_default()
+    );
     let sun_svg = icons.get("sun").cloned().unwrap_or_default();
     let moon_svg = icons.get("moon").cloned().unwrap_or_default();
 

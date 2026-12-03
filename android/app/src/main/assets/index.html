@@ -1534,7 +1534,7 @@ async function emailBlock() {
   const seg = h("div", { class: "row", style: "gap:12px;margin:16px 0", role: "group", "aria-label": "Email account" },
     [["gmail", "Gmail"], ["proton", "Proton Mail"]].map(([k, name]) => h("button", { class: "pill" + (st.provider === k ? " solid" : ""), type: "button", "aria-pressed": String(st.provider === k), onclick: () => pick(k) }, name)));
   if (st.provider !== "proton") return [h("div", { class: "sect", style: "margin:16px 0 8px", text: "Email account" }), seg, ...oauthBlock("gmail", await api("GET", "/v1/oauth/gmail"))];
-  const user = h("input", { type: "email", placeholder: "you@proton.me", value: px.user || "", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge user name" });
+  const user = h("input", { type: "email", placeholder: "you@example.com", value: px.user || "", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge user name" });
   const pass = h("input", { type: "password", placeholder: px.connected ? "Paste a new password to replace it" : "Bridge password", autocomplete: "off", "aria-label": "Bridge password" });
   const host = h("input", { type: "text", value: px.host || "127.0.0.1", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge address" });
   const imap = h("input", { type: "number", value: px.imap_port || 1143, min: 1, max: 65535, "aria-label": "IMAP port" });

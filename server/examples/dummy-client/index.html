@@ -1200,16 +1200,19 @@ for (const b of document.querySelectorAll("#tabs button")) {
   };
 }
 const ORDER = ["home", "plan", "chat", "settings"];
+let showSeq = 0;
 function show(v) {
   closeSub(); const dir = ORDER.indexOf(v) - ORDER.indexOf(view);
   $("app").style.setProperty("--dx", (dir >= 0 ? 36 : -36) + "px"); view = v;
   for (const s of document.querySelectorAll(".view")) s.classList.toggle("on", s.id === "v-" + v);
   for (const b of document.querySelectorAll("#tabs button")) { if (b.dataset.view === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }
   const nv = $("v-" + v), body = nv.querySelector(".scroll");
-  nv.classList.remove("fresh"); if (body) body.classList.remove("quiet", "enter");
+  const my = ++showSeq; // only the newest switch may start an entrance; older waits and timers end here
+  for (const o of document.querySelectorAll(".view")) if (o !== nv) { o.classList.remove("pending", "fresh"); clearTimeout(o._t); }
+  clearTimeout(nv._t); nv.classList.remove("fresh"); if (body) body.classList.remove("quiet", "enter");
   nv.classList.add("pending"); // hidden for a moment, so old content never shows and then blinks away
   const r = v === "home" ? renderHome() : v === "plan" ? renderPlan() : (v === "settings" ? renderSettings() : null);
-  const go = () => { if (view !== v || !nv.classList.contains("pending")) return; nv.classList.remove("pending"); void nv.offsetWidth; nv.classList.add("fresh");
+  const go = () => { if (my !== showSeq || view !== v || !nv.classList.contains("pending")) return; nv.classList.remove("pending"); void nv.offsetWidth; nv.classList.add("fresh");
     clearTimeout(nv._t); nv._t = setTimeout(() => nv.classList.remove("fresh"), 700); };
   Promise.race([Promise.resolve(r).catch(() => {}), new Promise(z => setTimeout(z, 300))]).then(go);
 }
@@ -3490,8 +3493,11 @@ async function fillChatModel() {
   const sel = $("chatModel"); if (!sel || !cfg.tok) return;
   let m, t = null;
   try { [m, t] = await Promise.all([api("GET", "/v1/models"), thread ? api("GET", "/v1/threads/" + thread) : null]); } catch (e) { sel.hidden = true; return; }
-  if (!m || !m.profiles) { sel.hidden = true; return; }
-  sel.hidden = false;
+  // A fixed model (a profile such as Claude) leaves nothing to change here. Auto modes and connections (Kiro) keep the picker.
+  const fixed = !!m && !!m.profiles && !String(m.mode).startsWith("auto") && !["kiro"].includes(m.mode);
+  const lab = document.querySelector('label[for="chatModel"]');
+  if (!m || !m.profiles || fixed) { sel.hidden = true; if (lab) lab.hidden = true; return; }
+  sel.hidden = false; if (lab) lab.hidden = false;
   const name = id => { const x = (m.modes || []).find(o => o.id === id) || m.profiles.find(p => p.id === id); return x ? x.label.split(":")[0].split(",")[0] : id; };
   const cur = thread ? ((t && t.model) || "") : chatPick;
   sel.replaceChildren(

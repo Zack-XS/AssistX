@@ -23,6 +23,7 @@ pub mod mind;
 pub mod model;
 pub mod oauth;
 pub mod openai_compat;
+pub mod kiro;
 pub mod plugins;
 pub mod power;
 pub mod prompt;
@@ -506,7 +507,8 @@ pub fn make_model(cfg: &config::Config) -> Result<Arc<dyn model::Adapter>, Strin
             if path.is_empty() { Arc::new(model::Mock::new(&[])) } else { Arc::new(model::Mock::from_file(&path)?) }
         }
         "openai" => Arc::new(openai_compat::OpenAiCompat::new(&cfg.model.base_url, &cfg.model.name, cfg.model.api_key.clone())),
-        other => return Err(format!("unknown AGENT_MODEL_KIND '{other}' (use openai or mock)")),
+        "kiro" => Arc::new(kiro::Kiro::from_env()),
+        other => return Err(format!("unknown AGENT_MODEL_KIND '{other}' (use openai, kiro or mock)")),
     })
 }
 
@@ -516,7 +518,7 @@ pub fn build(cfg: config::Config) -> Result<(Arc<App>, Option<String>), String> 
     let db = db::Db::open(&cfg.data_dir.join("core.db")).map_err(|e| format!("database: {e}"))?;
     let model = make_model(&cfg)?;
     let token_path = cfg.data_dir.join("owner.token");
-    let routed = cfg.model.kind == "openai";
+    let routed = matches!(cfg.model.kind.as_str(), "openai" | "kiro");
     let app = App::new(cfg, db, model);
     app.routed.store(routed, Ordering::Relaxed);
     let made = auth::ensure_owner_token(&app.db, &token_path).map_err(|e| format!("owner token: {e}"))?;
@@ -524,4 +526,41 @@ pub fn build(cfg: config::Config) -> Result<(Arc<App>, Option<String>), String> 
     scheduler::ensure_reports(&app);
     mind::ensure(&app);
     Ok((app, made.map(|_| token_path.display().to_string())))
+}
+
+#[cfg(test)]
+mod model_kind_tests {
+    use super::*;
+
+    // Regression: AGENT_MODEL_KIND=kiro must be accepted (the owner's chosen backend), not
+    // rejected as unknown. A deploy that lacked the kiro adapter made `make_model` fail with
+    // "unknown AGENT_MODEL_KIND 'kiro'", so every turn errored. See reviews/agent-model-kind-fix.md.
+    #[test]
+    fn kiro_kind_is_accepted() {
+        let mut cfg = config::Config::from_env();
+        cfg.model.kind = "kiro".into();
+        assert!(make_model(&cfg).is_ok(), "kiro must build a model adapter");
+    }
+
+    #[test]
+    fn known_kinds_build() {
+        for kind in ["mock", "openai", "kiro"] {
+            let mut cfg = config::Config::from_env();
+            cfg.model.kind = kind.into();
+            assert!(make_model(&cfg).is_ok(), "{kind} must build a model adapter");
+        }
+    }
+
+    // An unknown kind still errors, and the message now names kiro as a valid option.
+    #[test]
+    fn unknown_kind_errors_and_lists_kiro() {
+        let mut cfg = config::Config::from_env();
+        cfg.model.kind = "banana".into();
+        let err = match make_model(&cfg) {
+            Ok(_) => panic!("banana is not a model kind"),
+            Err(e) => e,
+        };
+        assert!(err.contains("banana"), "error names the bad kind: {err}");
+        assert!(err.contains("kiro"), "error lists kiro as valid: {err}");
+    }
 }

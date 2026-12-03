@@ -275,3 +275,37 @@ fn fenced_or_multiline_tool_call_still_runs() {
     let (t, c) = Kiro::parse_reply("<tool_call>not json</tool_call>");
     assert!(c.is_empty() && t == "not json");
 }
+
+#[test]
+fn prompt_and_agent_forbid_load_resource_and_native_tools() {
+    let (bin, dir) = fake("ban", "cat .kiro/agents/assistx.json > AGENTCOPY");
+    let script = std::fs::read_to_string(&bin).unwrap().replace("AGENTCOPY", &format!("'{}/agent'\n{}", dir.display(), finished("ok")));
+    std::fs::write(&bin, script).unwrap();
+    kiro(&bin, 20).chat(&req(true)).unwrap();
+    let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+    assert!(stdin.contains("Never call load_resource or any other native Kiro tool"), "{stdin}");
+    let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("agent")).unwrap()).unwrap();
+    assert!(agent["prompt"].as_str().unwrap().contains("Never call load_resource or any other native Kiro tool"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn native_tool_events_stay_out_of_the_reply_and_log_names_only() {
+    let call = json!({"type":"sessionUpdate","data":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","name":"load_resource","title":"SECRET-TITLE","kind":"other","rawInput":{"id":"SECRET-ARG"}}}});
+    let upd = json!({"type":"sessionUpdate","data":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"failed","content":[{"type":"content","content":{"type":"text","text":"SECRET-OUT"}}]}}});
+    let reply = "<tool_call>{\"name\":\"clock\",\"args\":{\"tz\":\"UTC\"}}</tool_call>";
+    let (bin, dir) = fake("native", &format!("echo '{call}'\necho '{upd}'\n{}", finished(reply)));
+    let r = kiro(&bin, 20).chat(&req(true)).unwrap();
+    assert!(r.text.as_deref().unwrap_or("").is_empty(), "{:?}", r.text);
+    assert_eq!(r.tool_calls.len(), 1);
+    assert_eq!(r.tool_calls[0].name, "clock");
+    let note = Kiro::native_tool_note(&call["data"]["update"]);
+    assert!(note.contains("tool_call") && note.contains("load_resource"), "{note}");
+    let note2 = Kiro::native_tool_note(&upd["data"]["update"]);
+    for n in [&note, &note2] {
+        assert!(!n.contains("SECRET"), "{n}");
+    }
+    let odd = Kiro::native_tool_note(&json!({"sessionUpdate":"tool_call","name":"read my note: milk"}));
+    assert!(odd.contains("(unknown)") && !odd.contains("milk"), "{odd}");
+    let _ = std::fs::remove_dir_all(dir);
+}

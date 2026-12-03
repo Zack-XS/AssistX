@@ -83,7 +83,7 @@ pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
     if list.is_empty() { Err("kiro-cli listed no models. Is it logged in?".into()) } else { Ok(list) }
 }
 
-const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro.";
+const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro.";
 
 pub struct Kiro {
     bin: String,
@@ -113,7 +113,7 @@ impl Kiro {
     /// The one prompt sent on stdin: instructions, tool protocol, then the chat so far.
     pub fn render_prompt(req: &Request) -> String {
         let mut p = String::new();
-        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Follow the instructions below and answer the last message.\n\n");
+        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. Never call load_resource or any other native Kiro tool or function (they are switched off and do nothing); calling one is not a way to use an AssistX tool. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Follow the instructions below and answer the last message.\n\n");
         p.push_str("=== INSTRUCTIONS ===\n");
         p.push_str(&req.system);
         if !req.tools.is_empty() {
@@ -295,6 +295,10 @@ impl Kiro {
                                 }
                             }
                         }
+                        Some("sessionUpdate") if matches!(v["data"]["update"]["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) => {
+                            // Kiro tried one of its own tools. It never reaches the reply; log names only, never args or text.
+                            eprintln!("{}", Kiro::native_tool_note(&v["data"]["update"]));
+                        }
                         Some("runFinished") => fin = v["data"]["finalText"].as_str().map(String::from),
                         Some("runError") => run_error = Some(v["data"]["message"].as_str().or(v["data"]["error"].as_str()).map(String::from).unwrap_or_else(|| v["data"].to_string())),
                         _ => {}
@@ -324,6 +328,18 @@ impl Kiro {
                 Err(Kiro::explain(&format!("kiro-cli gave no reply{code}. {}", err.trim())))
             }
         }
+    }
+
+    /// Log line for a native Kiro tool event: the event and tool name only, never arguments,
+    /// titles or user text. A name that is not a short plain identifier is not logged.
+    pub fn native_tool_note(update: &Value) -> String {
+        let event = update["sessionUpdate"].as_str().unwrap_or("?");
+        let plain = |s: &&str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || "_-./@".contains(c));
+        let name = [&update["name"], &update["toolName"], &update["_meta"]["kiro"]["toolName"], &update["_meta"]["kiro"]["name"], &update["kind"]]
+            .iter()
+            .find_map(|v| v.as_str().filter(plain))
+            .unwrap_or("unknown");
+        format!("kiro: native tool event {event} ({name}) ignored; AssistX tools must be <tool_call> text")
     }
 
     /// Plain words for a failure; login problems get the fix.

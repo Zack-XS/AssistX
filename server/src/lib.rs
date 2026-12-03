@@ -35,6 +35,7 @@ pub mod health;
 pub mod detect;
 pub mod phone;
 pub mod hub;
+pub mod kiro;
 pub mod hub_admin;
 pub mod totp;
 pub mod hub_http;
@@ -541,7 +542,8 @@ pub fn make_model(cfg: &config::Config) -> Result<Arc<dyn model::Adapter>, Strin
             if path.is_empty() { Arc::new(model::Mock::new(&[])) } else { Arc::new(model::Mock::from_file(&path)?) }
         }
         "openai" => Arc::new(openai_compat::OpenAiCompat::new(&cfg.model.base_url, &cfg.model.name, cfg.model.api_key.clone())),
-        other => return Err(format!("unknown AGENT_MODEL_KIND '{other}' (use openai or mock)")),
+        "kiro" => Arc::new(kiro::Kiro::from_env()),
+        other => return Err(format!("unknown AGENT_MODEL_KIND '{other}' (use openai, kiro or mock)")),
     })
 }
 

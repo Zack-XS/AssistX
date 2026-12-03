@@ -59,7 +59,7 @@ pub struct Config {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ModelConfig {
-    /// `openai` (any OpenAI-compatible server) or `mock` (tests and demos).
+    /// `openai` (any OpenAI-compatible server), `kiro` (kiro-cli headless) or `mock` (tests and demos).
     pub kind: String,
     pub base_url: String,
     pub name: String,

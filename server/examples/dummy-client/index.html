@@ -3310,8 +3310,11 @@ async function fillChatModel() {
   const sel = $("chatModel"); if (!sel || !cfg.tok) return;
   let m, t = null;
   try { [m, t] = await Promise.all([api("GET", "/v1/models"), thread ? api("GET", "/v1/threads/" + thread) : null]); } catch (e) { sel.hidden = true; return; }
-  if (!m || !m.profiles) { sel.hidden = true; return; }
-  sel.hidden = false;
+  // A fixed model (a profile such as Claude) leaves nothing to change here. Auto modes and connections (Kiro) keep the picker.
+  const fixed = !!m && !!m.profiles && !String(m.mode).startsWith("auto") && !["kiro"].includes(m.mode);
+  const lab = document.querySelector('label[for="chatModel"]');
+  if (!m || !m.profiles || fixed) { sel.hidden = true; if (lab) lab.hidden = true; return; }
+  sel.hidden = false; if (lab) lab.hidden = false;
   const name = id => { const x = (m.modes || []).find(o => o.id === id) || m.profiles.find(p => p.id === id); return x ? x.label.split(":")[0].split(",")[0] : id; };
   const cur = thread ? ((t && t.model) || "") : chatPick;
   sel.replaceChildren(

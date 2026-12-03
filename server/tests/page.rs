@@ -174,3 +174,12 @@ fn dark_colours_match_in_the_theme_block_and_the_no_script_copy() {
         "the high-contrast dark sets drifted"
     );
 }
+
+#[test]
+fn chat_model_picker_is_hidden_for_a_fixed_model() {
+    let p = page();
+    let f = &p[p.find("async function fillChatModel()").expect("fillChatModel")..];
+    let f = &f[..f.find("async function newThread()").unwrap()];
+    assert!(f.contains(r#"!String(m.mode).startsWith("auto")"#) && f.contains(r#"["kiro"].includes(m.mode)"#), "fixed = not auto, not a connection");
+    assert!(f.contains("|| fixed) { sel.hidden = true;"), "a fixed model hides the picker");
+}

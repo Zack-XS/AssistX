@@ -129,7 +129,7 @@ object Notices {
         try {
             nm.notify("notice", id, b.build())
             // One summary keeps several notices together in the shade.
-            nm.notify("notice-group", 0, Notification.Builder(ctx, ch).setSmallIcon(R.drawable.ic_stat_assistx).setGroup("notices").setGroupSummary(true).setAutoCancel(true).setContentIntent(pi).build())
+            nm.notify("notice-group", 0, Notification.Builder(ctx, CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setGroup("notices").setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(pi).build())
         } catch (e: SecurityException) { /* notifications are off for this app */ }
     }
 }
@@ -143,8 +143,8 @@ class NoticeAction : android.content.BroadcastReceiver() {
         val n = intent.getLongExtra(EXTRA_N, 0)
         /** Not sent: the notice says so and a tap runs the same action again. */
         fun retry(msg: Int) {
-            val p = PendingIntent.getBroadcast(ctx, nid * 4 + 7, Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(msg)).setContentIntent(p).setAutoCancel(true).build())
+            val p = PendingIntent.getBroadcast(ctx, (nid and 0xFFFF) * 4 + 7, Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(msg)).setGroup("notices").setContentIntent(p).setAutoCancel(true).build())
         }
         if (intent.action == NOT_USEFUL) {
             val pr = goAsync()

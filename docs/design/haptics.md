@@ -23,14 +23,14 @@ The one rule: **a buzz confirms something the user did or must know now. Nothing
 
 These are the only UI buzzes. Use the name in code and in reviews.
 
-| Token | Feels like | Use for | Android (first choice) | Fallback |
+| Token | Feels like | Use for | Android (what ships) | Fallback |
 |---|---|---|---|---|
-| `haptic-tick` | the lightest tap | sliders and pickers stepping, a list snapping, a segment changing | `HapticFeedbackConstants.SEGMENT_TICK` (API 34) or `CLOCK_TICK` | `PRIMITIVE_TICK`, then `EFFECT_TICK` |
-| `haptic-click` | a firm tap | a toggle, a chip, a tab, a button that does something small, mic on | `TOGGLE_ON` / `TOGGLE_OFF` (API 34), else `CONTEXT_CLICK` | `PRIMITIVE_CLICK`, then `EFFECT_CLICK` |
-| `haptic-confirm` | a tap with a little lift | something saved, sent or done: answer finished, item added, event saved | `CONFIRM` | `EFFECT_DOUBLE_CLICK` |
-| `haptic-reject` | two short knocks | something failed or was refused: error, can't do that | `REJECT` | 2 × `PRIMITIVE_CLICK`, 60 ms apart |
-| `haptic-heavy` | a deep thud | long press, drag start, a destructive step (delete) armed | `LONG_PRESS` or `DRAG_START` (API 34) | `EFFECT_HEAVY_CLICK` |
-| `haptic-attention` | a soft rise | the assistant needs you now: an approval card appears | `PRIMITIVE_QUICK_RISE` + `PRIMITIVE_CLICK` | `EFFECT_CLICK` |
+| `haptic-tick` | the lightest tap | sliders and pickers stepping, a list snapping, a segment changing | `PRIMITIVE_TICK` (`PRIMITIVE_LOW_TICK` for the old `select`) | `EFFECT_TICK` |
+| `haptic-click` | a firm tap | a toggle, a chip, a tab, a button that does something small, mic on | `PRIMITIVE_CLICK` at 0.7 | `EFFECT_CLICK` |
+| `haptic-confirm` | a tap with a little lift | something saved, sent or done: answer finished, item added, event saved | `PRIMITIVE_TICK` + `PRIMITIVE_CLICK`, 70 ms apart | `EFFECT_DOUBLE_CLICK` |
+| `haptic-reject` | two short knocks | something failed or was refused: error, can't do that | 2 × `PRIMITIVE_CLICK`, 90 ms apart | `EFFECT_DOUBLE_CLICK` |
+| `haptic-heavy` | a deep thud | long press, drag start, a destructive step (delete) armed | `PRIMITIVE_CLICK` at full strength + `PRIMITIVE_TICK` | `EFFECT_HEAVY_CLICK` |
+| `haptic-attention` | a soft rise | the assistant needs you now: an approval card appears | `PRIMITIVE_QUICK_RISE` + `PRIMITIVE_CLICK` | `EFFECT_HEAVY_CLICK` |
 
 Not UI buzzes, and handled by their own system:
 
@@ -75,13 +75,13 @@ Anything else                                  → no buzz
 
 ### Android (Kotlin)
 
-**1. Prefer the view's own feedback.** It needs no permission, follows the user's system setting, and the phone maker tunes it for its motor.
+**1. The shipped app plays compositions** (step 3), so the six tokens feel the same on every phone. It reads the system touch-feedback setting itself and skips the buzz when the screen is off or a call is on. A view's own feedback is fine for native widgets that have no token:
 
 ```kotlin
 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
 ```
 
-**2. For the web page, go through the bridge.** The page calls `NativeApp.haptic(kind)` with a token name. Kotlin maps it to a constant and runs it on the WebView:
+**2. For the web page, go through the bridge.** The page calls `NativeApp.haptic(kind)` with a token name. Kotlin maps it to a composition (step 3). This sketch shows the idea with view constants; the real code is `MainActivity.haptic`:
 
 ```kotlin
 @JavascriptInterface
@@ -98,7 +98,7 @@ fun haptic(kind: String) = runOnUiThread {
 }
 ```
 
-**3. Only when no constant fits, use a composition.** Check the motor can play it first; old or cheap motors can't.
+**3. Compositions.** Check the motor can play them first; old or cheap motors can't, and then the fallback in the table plays. A weak buzz (`tick`, `click`) right after another buzz (under 100 ms) is dropped.
 
 ```kotlin
 val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
@@ -171,6 +171,8 @@ hap("confirm");   // tick | click | confirm | reject | heavy | attention
 ## Gaps
 
 Where the app differs today (checked 2026-11-25). `index.html` is the app page, `android/app/src/main/assets/index.html` (same file as `server/examples/dummy-client/index.html`). Kotlin files are in `android/app/src/main/java/app/assistant/`.
+
+> Status: gaps 1 to 7 are fixed in the app; the list is kept as history. Gap 8 stays: the bridge also accepts `select`, `toggle`, `success`, `error` and `warn`.
 
 1. **Alarm can crash on Android 12.** `RingService.kt:82-84` calls `vibrate(effect, VibrationAttributes)`, which is API 33. The app's `minSdk` is 31, and there is no version check. Guard it as in step 4.
 2. **Buzzing while the answer streams.** `index.html:1816` calls `hapTalk()` on every `message.delta`, about 7 buzzes a second for the whole answer. Remove it; keep one `confirm` when the answer is done.

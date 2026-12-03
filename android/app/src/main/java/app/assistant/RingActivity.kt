@@ -63,7 +63,7 @@ class RingActivity : Activity() {
             val shape = GradientDrawable().apply {
                 cornerRadius = 40 * dp
                 setColor(if (solid) ink else getColor(R.color.dark_raised))
-                if (!solid) setStroke((1 * dp).toInt().coerceAtLeast(1), getColor(R.color.dark_line))
+                if (!solid) setStroke((2 * dp).toInt().coerceAtLeast(2), getColor(R.color.dark_mute))
             }
             // A ripple on top keeps a visible pressed state.
             background = RippleDrawable(ColorStateList.valueOf(0x33808080), shape, null)

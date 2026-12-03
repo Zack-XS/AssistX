@@ -112,6 +112,7 @@ class AssistActivity : Activity() {
                 Sfx.stopLoop()
                 answer.alpha = 1f
                 answer.translationY = 0f
+                if (v.isNotBlank()) answer.announceForAccessibility(v) // said once; the word-by-word reveal is silent
                 glow.idle = 0.22f
                 reveal(v)
             }
@@ -158,6 +159,8 @@ class AssistActivity : Activity() {
             .setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
         android.transition.TransitionManager.beginDelayedTransition(top, tr)
     }
+    /** A disabled Talk button looks disabled (faded, no ripple) and TalkBack says so. */
+    private fun setMicEnabled(on: Boolean) { mic.isEnabled = on; mic.alpha = if (on) 1f else 0.45f }
     private var busy = false
     private var retries = 0
     private var attempt = -1
@@ -177,40 +180,41 @@ class AssistActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding((44 * dp).toInt(), (80 * dp).toInt(), (44 * dp).toInt(), (40 * dp).toInt())
         }
-        heard = TextView(this).apply { textSize = 28f; gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
-        answer = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0); accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        heard = TextView(this).apply { textSize = 28f; gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES }
+        answer = TextView(this).apply { textSize = 18f; gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
         val scroll = ScrollView(this).apply { addView(answer) }
         mic = Button(this).apply {
             text = getString(R.string.voice_talk)
             isAllCaps = false
-            textSize = 18f
             minHeight = (48 * dp).toInt()
-            setTextColor(Color.WHITE)
-            background = ripple(0x40FFFFFF, 0x80FFFFFF.toInt(), dp)
+            setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(0x66FFFFFF, Color.WHITE)))
+            background = ripple(0x40FFFFFF, 0xCCFFFFFF.toInt(), dp)
             setOnClickListener { if (!busy) listen() }
         }
         val open = Button(this).apply {
             text = getString(R.string.voice_open)
             isAllCaps = false
             minHeight = (48 * dp).toInt()
-            background = ripple(Color.TRANSPARENT, 0x40FFFFFF, dp)
+            background = ripple(Color.TRANSPARENT, 0x80FFFFFF.toInt(), dp)
             setTextColor(fg)
             setOnClickListener { startActivity(Intent(this@AssistActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, (16 * dp).toInt(), 0, 0) }
         // Talk, Open app and Close, in a row at the bottom. Talk starts the microphone again.
         row.gravity = Gravity.CENTER
-        row.addView(mic)
-        row.addView(open)
+        val cell = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = (4 * dp).toInt(); marginEnd = (4 * dp).toInt() } }
+        row.addView(mic, cell())
+        row.addView(open, cell())
         val close = Button(this).apply {
             text = getString(R.string.voice_close)
             isAllCaps = false
             minHeight = (48 * dp).toInt()
-            background = ripple(Color.TRANSPARENT, 0x40FFFFFF, dp)
+            background = ripple(Color.TRANSPARENT, 0x80FFFFFF.toInt(), dp)
             setTextColor(fg)
             setOnClickListener { finish() }
         }
-        row.addView(close)
+        row.addView(close, cell())
+        for (b in listOf(mic, open, close)) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP); b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
         // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         top.addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -254,7 +258,7 @@ class AssistActivity : Activity() {
                 })
             }
         }
-        if (Alarms.token(this).isEmpty()) { heardText = getString(R.string.voice_connect_first); mic.isEnabled = false; return }
+        if (Alarms.token(this).isEmpty()) { heardText = getString(R.string.voice_connect_first); setMicEnabled(false); return }
         main.postDelayed({ listen() }, if (WakeService.active) WakeService.HANDOVER_MS else 0)
     }
 
@@ -336,12 +340,12 @@ class AssistActivity : Activity() {
     private fun ask(text: String) {
         busy = true
         answerText = getString(R.string.voice_thinking)
-        mic.isEnabled = false
+        setMicEnabled(false)
         io.execute {
             val (reply, listenAfter) = try { send(text) } catch (e: Exception) { getString(R.string.voice_went_wrong) to false }
             main.post {
                 busy = false
-                mic.isEnabled = true
+                setMicEnabled(true)
                 micState = MicState.TALK
                 answerText = reply
                 speak(reply, listenAfter)

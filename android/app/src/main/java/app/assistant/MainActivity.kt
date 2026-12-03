@@ -781,6 +781,8 @@ class MainActivity : Activity() {
 
     private fun haptic(kind: String) {
         if (!prefs.getBoolean("haptics", true)) return
+        if (!(getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true)) return // screen off
+        if (getSystemService(android.media.AudioManager::class.java)?.mode.let { it == android.media.AudioManager.MODE_IN_CALL || it == android.media.AudioManager.MODE_IN_COMMUNICATION }) return // on a call
         if (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
         val nowMs = android.os.SystemClock.uptimeMillis()
         // A weak tick right after another buzz is dropped; confirm, reject, heavy and attention always play.

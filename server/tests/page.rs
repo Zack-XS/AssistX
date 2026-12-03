@@ -38,7 +38,8 @@ fn android_assets_are_the_same_page() {
 fn page_has_one_inline_script_and_a_csp() {
     let p = page();
     assert_eq!(p.matches("<script>").count(), 1);
-    assert_eq!(p.matches("<script").count(), 1, "no outside scripts");
+    assert_eq!(p.matches("<script").count(), 2, "only the theme boot and the main block");
+    assert!(p.contains("<script id=\"theme-boot\">"));
     assert!(p.contains("http-equiv=\"Content-Security-Policy\""));
     assert!(p.contains("default-src 'none'"));
     assert!(p.contains("object-src 'none'") && p.contains("base-uri 'none'") && p.contains("form-action 'none'"));
@@ -99,8 +100,8 @@ fn page_bridge_calls_stay_inside_the_frozen_contract() {
         "hasDictation", "healthState", "holdEnd", "holdStart", "installUpdate", "locationState", "notifyApps",
         "notifyState", "openAlarmSettings", "openAssistantSettings", "openNotifySettings", "openOverlaySettings",
         "openUrl", "pageReady", "phoneActions", "postNotice", "readPhoto", "saveConfig", "saveDevice", "scanLan",
-        "setAutoUpdate", "setCapture", "setHealth", "setLocation", "setSfx", "setTheme", "setWake", "setupFix",
-        "setupState", "sfx", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
+        "setAutoUpdate", "setCapture", "setDevMode", "setHaptics", "setHealth", "setLocation", "setSfx", "setSpeech", "setTheme", "setWake", "setupFix",
+        "setupState", "sfx", "sfxEnabled", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
         "updateInfo", "voiceState",
     ].into_iter().map(String::from).collect();
     let extra: Vec<_> = all.difference(&allowed).collect();
@@ -176,10 +177,12 @@ fn dark_colours_match_in_the_theme_block_and_the_no_script_copy() {
 }
 
 #[test]
-fn chat_model_picker_is_hidden_for_a_fixed_model() {
+fn chat_page_is_clean_and_chats_lives_in_settings() {
     let p = page();
-    let f = &p[p.find("async function fillChatModel()").expect("fillChatModel")..];
-    let f = &f[..f.find("async function newThread()").unwrap()];
-    assert!(f.contains(r#"!String(m.mode).startsWith("auto")"#) && f.contains(r#"["kiro"].includes(m.mode)"#), "fixed = not auto, not a connection");
-    assert!(f.contains("|| fixed) { sel.hidden = true;"), "a fixed model hides the picker");
+    assert!(!p.contains("id=\"chatMenuBtn\""), "chat options button removed");
+    assert!(!p.contains("id=\"hist\""), "chat history button removed");
+    assert!(!p.contains("class=\"starts\""), "suggestion buttons removed");
+    assert!(!p.contains("id=\"plus\""), "attach button removed");
+    assert!(p.contains("[\"chat\", \"Chats\", \"Your conversations\", subHistory]"), "chats moved to Settings");
+    assert!(p.contains("function sendLog()"), "send log kept in Developer settings");
 }

@@ -34,6 +34,9 @@ class VoiceGlow(ctx: Context) : View(ctx) {
     private var corner = 44f
     /** Another app took the audio focus: the glow is held quiet (dim, no flare) until the next press to talk. */
     @Volatile var ducked = false
+    /** True until the voice card's one-second see-through is over: the glow stays dark. */
+    @Volatile var paused = false
+        set(v) { field = v; if (!v) postInvalidateOnAnimation() }
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO } // decoration: TalkBack skips it
 
@@ -84,7 +87,7 @@ class VoiceGlow(ctx: Context) : View(ctx) {
         val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
         last = now
         t += dt
-        appear = if (calm) 1f else (appear + dt / 0.6f).coerceAtMost(1f)
+        appear = if (paused) 0f else if (calm) 1f else (appear + dt / 0.6f).coerceAtMost(1f)
         val ease = appear * appear * (3f - 2f * appear) // smooth fade-in
         burst = (burst - dt / 1.5f).coerceAtLeast(0f)
         val eb = burst * burst

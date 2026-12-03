@@ -880,30 +880,16 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
       <div class="scroll" id="planBody"></div>
     </section>
     <section id="v-chat" class="view" aria-label="Assistant">
-      <div class="top"><h1>Assistant</h1><span class="row topact"><button class="iconbtn" id="chatMenuBtn" type="button" aria-label="Chat options" aria-controls="chatMenu" aria-expanded="false"></button><button class="iconbtn" id="hist" type="button" aria-label="Chat history"></button></span></div>
-      <div id="chatMenu" hidden>
-        <label class="menulabel" for="chatModel">Model for this chat</label>
-        <select id="chatModel" aria-label="Model for this chat"></select>
-        <div class="menusep"></div>
-        <button class="menuitem" id="newChat" type="button">New chat</button>
-        <button class="menuitem" id="sendLog" type="button" aria-label="Send this chat's log to the server for review">Send log</button>
-      </div>
+      <div class="top"><h1>Assistant</h1></div>
       <div id="chatScroll">
-        <div id="hello"><h2>How can I help?</h2><p>Ask, or tell me something to remember.</p>
-          <div class="starts">
-            <button class="start" type="button" data-q="What do you know about me?">What do you know about me?</button>
-            <button class="start" type="button" data-q="What did we talk about recently?">What did we talk about recently?</button>
-            <button class="start" type="button" data-q="Remind me in 10 minutes to stretch.">Remind me in 10 minutes to stretch.</button>
-          </div>
-        </div>
+        <div id="hello"><h2>How can I help?</h2><p>Ask, or tell me something to remember.</p></div>
         <div id="log" role="log" aria-live="polite"></div>
       </div>
       <div id="cards"></div>
       <div id="net" role="status" hidden></div>
       <div id="composer">
         <div id="attachChip" class="attach" role="group" aria-label="Attachment" hidden></div>
-        <form id="f"><button class="round" id="plus" type="button" aria-label="Attach text from a photo" title="Attach text from a photo" hidden></button>
-          <textarea id="msg" rows="1" placeholder="Ask me anything…" aria-label="Message" title="Ctrl+Enter sends" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter"></textarea>
+        <form id="f"><textarea id="msg" rows="1" placeholder="Ask me anything…" aria-label="Message" title="Ctrl+Enter sends" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter"></textarea>
           <button class="round" id="send" type="submit" aria-label="Send" title="Send"></button></form>
         <div id="micStatus" class="sronly" role="status" aria-live="polite"></div>
       </div>
@@ -1279,11 +1265,10 @@ function closeSubSoft() {
   sp.classList.add("out"); setTimeout(() => { sp.classList.remove("out"); closeSub(); }, 210);
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("subpage").hidden && !tourEl) closeSubSoft(); });
-// Hardware Back, in the order a person expects: tour, chat menu, sign-in step, sub page, tab, then leave. Returns what it did.
+// Hardware Back, in the order a person expects: tour, sign-in step, sub page, tab, then leave. Returns what it did.
 window.__back = () => {
   try {
     if (tourEl) { tourEnd(true); return "tour"; }
-    const m = $("chatMenu"); if (!m.hidden) { window.__closeChatMenu && window.__closeChatMenu(); return "menu"; }
     const c = $("connect");
     if (!c.hidden) {
       const t = (c.querySelector("h1") || {}).textContent || "";
@@ -1412,10 +1397,13 @@ $("bell").onclick = () => openSub("Notifications", subInsights);
 /* ---------- SETTINGS ---------- */
 const goPlan = what => Object.assign(() => window.__open(what), { go: true });
 // Settings, in groups. Each group is one card; rows are split by thin lines.
-const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations"]],
+const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Chats", "Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations"]],
   ["Phone", ["Location", "Health", "Computers", "Privacy"]], ["", ["Noticing", "Developer"]]];
 // Developer settings stay hidden until turned on (tap Version 7 times in General, like Android).
 const devOn = () => localStorage.getItem("devMode") === "1";
+// The Android assistant shortcut reads this so it can show the model and thought process.
+const syncDevMode = () => { try { NA && NA.setDevMode && NA.setDevMode(devOn()); } catch (e) { /* not in the app */ } };
+syncDevMode();
 // Old shortcuts to Plan and the technical pages live elsewhere now; they stay searchable here.
 const HIDDEN = new Set(["Setup steps", "Alarms", "Calendar", "Lists", "Status", "Devices"]);
 const SECTIONS = [
@@ -1426,6 +1414,7 @@ const SECTIONS = [
   ["puzzle", "Integrations", "Plugins and what they may do", subIntegrations],
   ["shield", "Privacy", "Phone capture and your data", subPrivacy],
   ["brain", "Intelligence", "Model and memory processing", subIntelligence],
+  ["chat", "Chats", "Your conversations", subHistory],
   ["folder", "Memory", "Folders, facts and how sure it is", subMemory],
   ["share", "Mind map", "How people, places and groups connect", subMind],
   ["repeat", "Automation", "Reminders and recent actions", subAutomation],
@@ -1460,6 +1449,7 @@ const TAGS = {
   Integrations: "plugins tools apps connect sign in login oauth tokens keys api autonomy auto ask never google spotify email gmail proton bridge calendar music",
   Privacy: "listen capture microphone keep text quiet places delete heard data",
   Intelligence: "model ai llm brain each job recent runs speed thinking cloud local",
+  Chats: "conversations history past messages",
   Memory: "facts folders remember forget notes confidence",
   "Mind map": "people places groups friends family relationships graph",
   Automation: "automations reminders jobs schedule recent actions tasks routines morning brief daily report time to leave leave-now alerts commute traffic",
@@ -1600,7 +1590,7 @@ function appUpdates(b) {
   const installed = u.installed || {}, latest = u.latest || {};
   const ver = h("button", { class: "kv tapkv", type: "button", onclick: () => {
     if (devOn()) return toast("Developer settings are already on.");
-    if (++taps >= 7) { localStorage.setItem("devMode", "1"); hap("success"); toast("Developer settings are on."); renderSettings(); }
+    if (++taps >= 7) { localStorage.setItem("devMode", "1"); syncDevMode(); hap("success"); toast("Developer settings are on."); renderSettings(); }
     else if (taps >= 4) { hap("tick"); toast((7 - taps) + " more taps"); } } }, h("span", { text: "Version" }), h("span", { text: installed.name || "" }));
   b.append(h("div", { class: "sect", text: "Updates" }), h("div", { class: "card" },
     toggle("Update automatically", null, u.auto, v => NA.setAutoUpdate(v)),
@@ -1653,11 +1643,12 @@ function subDeveloper(b) {
     h("div", { class: "kv" }, h("span", { text: "Change log" }), h("button", { class: "pill", type: "button", onclick: async () => { const u = upd(), code = (u && u.installed && u.installed.code) || 0; const items = await newsSince(0, code || 1e9); if (items.length) { closeSubSoft(); showNews(items.slice(0, 5)); } else toast("No change log yet."); } }, "Show"))));
   b.append(h("div", { class: "sect", text: "Chat" }), h("div", { class: "card" },
     toggle("Show the steps", null, opt("showProcess", true), v => { setOpt("showProcess", v); applyOpts(); }),
-    toggle("Open steps by default", null, opt("expand", false), v => setOpt("expand", v))));
+    toggle("Open steps by default", null, opt("expand", false), v => setOpt("expand", v)),
+    h("div", { class: "kv" }, h("span", { text: "Send this chat's log" }), h("button", { class: "pill", type: "button", onclick: sendLog }, "Send log"))));
   b.append(h("div", { class: "sect", text: "Tools" }), h("div", { class: "group" },
     h("button", { class: "setrow", type: "button", onclick: ev => openSub("Status", subStatus, ev.currentTarget) }, h("span", { class: "setic" }, icon("bolt", 20)), h("span", { class: "grow" }, h("b", { text: "Status" })), icon("chev", 18)),
     h("button", { class: "setrow", type: "button", onclick: ev => openSub("Devices and tokens", subDevices, ev.currentTarget) }, h("span", { class: "setic" }, icon("phone", 20)), h("span", { class: "grow" }, h("b", { text: "Devices and tokens" })), icon("chev", 18))));
-  b.append(h("div", { class: "card", style: "margin-top:var(--space-4)" }, toggle("Developer settings", null, true, v => { if (!v) { localStorage.removeItem("devMode"); closeSubSoft(); toast("Developer settings are off."); renderSettings(); } })));
+  b.append(h("div", { class: "card", style: "margin-top:var(--space-4)" }, toggle("Developer settings", null, true, v => { if (!v) { localStorage.removeItem("devMode"); syncDevMode(); closeSubSoft(); toast("Developer settings are off."); renderSettings(); } })));
 }
 function subVoice(b) {
   // Phone assistant: hold the home/power button, or say "AssistX".
@@ -1673,6 +1664,9 @@ function subVoice(b) {
       vs.wake && !vs.overlay ? h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: "Open right away" }),
         h("div", { class: "sub", text: "Opens AssistX at once, not as a notification." })),
         h("button", { class: "pill solid", type: "button", onclick: () => NA.openOverlaySettings() }, "Allow")) : null,
+      h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: "Assistant speech" }),
+        h("div", { class: "sub", text: vs.speech ? "Answers are spoken on the voice screen." : "Answers are shown but not spoken." })),
+        h("button", { class: "pill" + (vs.speech ? "" : " solid"), type: "button", onclick: () => { try { NA.setSpeech(!vs.speech); } catch (e) {} subRebuild(); } }, vs.speech ? "Turn off" : "Turn on")),
       h("button", { class: "pill solid", type: "button", style: "margin-top:var(--space-3)", onclick: () => NA.talk() }, "Try it now")));
   }
   b.append(h("div", { class: "card" },
@@ -1874,7 +1868,7 @@ async function subIntelligence(b) {
   const [c, mdl, plug] = await Promise.all([api("GET", "/v1/config"), api("GET", "/v1/models"), api("GET", "/v1/plugins")]); b.replaceChildren();
   if (mdl && mdl.profiles) {
     const profs = mdl.profiles;
-    const save = async body => { const x = await api("PATCH", "/v1/models", body); if (x.error) toast(x.error.message, true); else hap("success"); fillChatModel(); subRebuild(); };
+    const save = async body => { const x = await api("PATCH", "/v1/models", body); if (x.error) toast(x.error.message, true); else hap("success"); subRebuild(); };
     const opt = p => h("option", { value: p.id, text: p.label + (p.ready ? "" : " (needs a key)") + (p.warning ? " ⚠" : ""), selected: mdl.mode === p.id });
     const mode = h("select", { "aria-label": "Model" }, (mdl.modes || []).map(m => h("option", { value: m.id, text: m.label.split(":")[0], selected: mdl.mode === m.id })), profs.map(opt));
     mode.onchange = async () => {
@@ -3296,7 +3290,6 @@ async function openThread(id, quiet) {
   $("log").textContent = ""; $("cards").textContent = ""; for (const k in turns) delete turns[k]; typing(false); setRunning(false); setChatState(); lastDay = null;
   $("log").classList.add("nogo"); // an old chat opens at rest: no bubble rises
   if (!quiet) show("chat");
-  fillChatModel();
   await history(id).catch(() => { $("log").append(h("div", { class: "sys err", role: "alert" }, h("span", { text: "Could not load this chat." }), h("button", { class: "pill", type: "button", text: "Try again", onclick: ev => { ev.currentTarget.parentNode.remove(); openThread(id, true); $("msg").focus(); } }))); setChatState(); });
   requestAnimationFrame(() => requestAnimationFrame(() => $("log").classList.remove("nogo")));
   if (my === stream) listen(my);
@@ -3307,33 +3300,8 @@ async function restoreThread() {
   const t = await api("GET", "/v1/threads/" + id);
   if (t && t.id && !t.archived) openThread(id, true); else localStorage.removeItem("thread");
 }
-// Model per chat: "" = the default from Settings. Before a chat exists, the pick waits for it.
-let chatPick = "";
-async function fillChatModel() {
-  const sel = $("chatModel"); if (!sel || !cfg.tok) return;
-  let m, t = null;
-  try { [m, t] = await Promise.all([api("GET", "/v1/models"), thread ? api("GET", "/v1/threads/" + thread) : null]); } catch (e) { sel.hidden = true; return; }
-  // A fixed model (a profile such as Claude) leaves nothing to change here. Auto modes and connections (Kiro) keep the picker.
-  const fixed = !!m && !!m.profiles && !String(m.mode).startsWith("auto") && !["kiro"].includes(m.mode);
-  const lab = document.querySelector('label[for="chatModel"]');
-  if (!m || !m.profiles || fixed) { sel.hidden = true; if (lab) lab.hidden = true; return; }
-  sel.hidden = false; if (lab) lab.hidden = false;
-  const name = id => { const x = (m.modes || []).find(o => o.id === id) || m.profiles.find(p => p.id === id); return x ? x.label.split(":")[0].split(",")[0] : id; };
-  const cur = thread ? ((t && t.model) || "") : chatPick;
-  sel.replaceChildren(
-    h("option", { value: "", text: "Default (" + name(m.mode) + ")", selected: !cur }),
-    ...(m.modes || []).map(o => h("option", { value: o.id, text: name(o.id), selected: cur === o.id })),
-    ...m.profiles.map(p => h("option", { value: p.id, text: name(p.id) + (p.local ? "" : " (cloud)") + (p.ready ? "" : " (needs a key)"), selected: cur === p.id })));
-  sel.onchange = async () => {
-    const p = m.profiles.find(x => x.id === sel.value);
-    if (p && p.warning && !await askConfirm(p.label + "\n\n" + p.warning + "\n\nUse it anyway?", { ok: "Use it" })) { sel.value = cur; return; }
-    if (!thread) { chatPick = sel.value; return; }
-    const x = await api("PATCH", "/v1/threads/" + thread, { model: sel.value || null });
-    if (x.error) { toast(x.error.message, true); sel.value = cur; } else hap("success");
-  };
-}
 async function newThread() {
-  const t = await api("POST", "/v1/threads", { title: "chat", model: chatPick || null }); chatPick = "";
+  const t = await api("POST", "/v1/threads", { title: "chat" });
   if (!t.id) { line("sys", JSON.stringify(t)); return null; }
   await openThread(t.id); return t.id;
 }
@@ -3345,20 +3313,6 @@ async function subHistory(b) {
     h("button", { class: "grow", type: "button", style: "background:none;border:0;text-align:left;padding:0", onclick: () => { closeSub(); openThread(t.id); } }, h("div", { class: "t", text: titles[t.id] || (t.title && t.title !== "chat" ? t.title : "Chat") }), h("div", { class: "sub", text: (t.created || "").replace("T", " ").slice(0, 16) })),
     h("button", { class: "pill bad", type: "button", "aria-label": "Delete chat", onclick: async () => { if (!await askConfirm("Delete this chat from the list?")) return; await api("DELETE", "/v1/threads/" + t.id); if (t.id === thread) { thread = null; stream++; localStorage.removeItem("thread"); $("log").textContent = ""; setChatState(); } subRebuild(); } }, "Delete"))) : h("div", { class: "empty", text: "No chats yet." })));
 }
-$("hist").onclick = () => openSub("Chats", subHistory);
-// The three dots: the model for this chat and Send log, in a small dropdown.
-{
-  const btn = $("chatMenuBtn"), menu = $("chatMenu");
-  const close = () => { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); };
-  btn.onclick = e => { e.stopPropagation(); const open = menu.hidden; menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); if (open) { fillChatModel(); $("chatModel").focus(); } };
-  menu.onclick = e => e.stopPropagation();
-  document.addEventListener("click", close);
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && !menu.hidden) { close(); btn.focus(); } });
-  $("chatModel").addEventListener("change", () => setTimeout(close, 150));
-  $("sendLog").addEventListener("click", close);
-  window.__closeChatMenu = close;
-}
-
 /* ---------- notices: what the assistant tells you unasked ---------- */
 let noticeCursor = localStorage.getItem("noticeCursor") || "";
 async function pollNotices() {
@@ -3379,15 +3333,15 @@ async function pollNotices() {
   } catch (e) { /* try again later */ }
 }
 // "Send log": the server saves this whole chat (messages, tool calls and results, turns) for review.
-$("sendLog").onclick = async () => {
-  if (!thread) return line("sys", "Open a chat first.");
+async function sendLog() {
+  if (!thread) return toast("Open a chat first.", true);
   const note = await askText("Send log", { body: "What went wrong? (optional)", ok: "Send" });
   if (note === null) return;
   const r = await api("POST", "/v1/threads/" + thread + "/report", { note });
-  if (r.error) return line("sys", "Could not send the log: " + r.error.message);
-  hap("success"); line("sys", "Log sent (" + r.id + "). Ask your coding assistant to review it.");
-};
-setInterval(pollNotices, 30000); pollNotices(); setTimeout(fillChatModel, 0);
+  if (r.error) return toast("Could not send the log: " + r.error.message, true);
+  hap("success"); toast("Log sent (" + r.id + "). Ask your coding assistant to review it.");
+}
+setInterval(pollNotices, 30000); pollNotices();
 
 /* ---------- sending, dictation ---------- */
 const pendingEls = {};
@@ -3425,9 +3379,7 @@ $("f").onsubmit = e => { e.preventDefault(); if (holding || Date.now() - holdEnd
 const fine = matchMedia("(pointer:fine)"); const setEnter = () => $("msg").setAttribute("enterkeyhint", fine.matches ? "send" : "enter"); setEnter(); fine.addEventListener("change", setEnter);
 $("msg").onkeydown = e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && ((fine.matches && !e.shiftKey) || e.ctrlKey || e.metaKey)) { e.preventDefault(); $("f").requestSubmit(); } };
 $("msg").oninput = () => { const m = $("msg"); m.style.height = "auto"; m.style.height = Math.min(m.scrollHeight, 160) + "px"; updateSend(); };
-for (const c of document.querySelectorAll(".start")) c.onclick = () => send(c.dataset.q);
-// New chat lives in the menu and in Chats. "+" attaches text read from a photo (the phone reads it; only the text is sent, marked [photo text]).
-$("newChat").onclick = () => { $("chatMenu").hidden = true; $("chatMenuBtn").setAttribute("aria-expanded", "false"); newThread(); };
+// New chat lives in Chats (Settings > Chats). Photos come in through the share sheet.
 let attach = null;
 function setAttach(a) {
   attach = a; const c = $("attachChip"); c.hidden = !a;
@@ -3436,7 +3388,7 @@ function setAttach(a) {
   if (a) micSay((a.marker === "[photo text]" ? "Photo text" : "Shared text") + " attached, " + a.text.length.toLocaleString() + " characters");
   updateSend();
 }
-if (NA && NA.readPhoto) { $("plus").hidden = false; $("plus").append(icon("plus", 22)); $("plus").onclick = () => NA.readPhoto(); }
+// Photos come in through the share sheet (window.__shared); the chat page has no buttons but Send.
 function putShared(marker, t) { setAttach({ marker, text: String(t || "").slice(0, 20000) }); $("msg").focus(); }
 window.__photoText = t => { if (!String(t || "").trim()) return line("sys err", "No text found in that photo."); putShared("[photo text]", t); };
 // Shared from another app (the share sheet): a new chat with it ready to send.
@@ -3460,7 +3412,7 @@ function shareCard(marker, t) {
   $("cards").prepend(c); follow();
 }
 window.__shared = async (kind, t) => { if (!cfg.tok) return showConnect(); if (!(await newThread())) return; shareCard(kind === "photo" ? "[photo text]" : "[shared text]", t); };
-$("chatMenuBtn").append(icon("more", 24)); $("hist").append(icon("clock", 24)); $("srch").append(icon("search", 24));
+$("srch").append(icon("search", 24));
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
 const nativeMic = !!(NA && NA.hasDictation && NA.hasDictation());
 let dictBase = "";
@@ -3793,7 +3745,7 @@ window.__lost = st => showConnect(st === 423 ? "The server restarted, so your ac
 const rowOf = name => () => [...document.querySelectorAll("#setBody .setrow")].find(x => x.textContent.includes(name));
 const TOUR = [
   { view: "home", at: "#tabs", t: "Getting around", d: "Four tabs sit along the bottom: Today, Plan, Assistant and Settings. Tap one to switch. Today shows what matters now." },
-  { view: "chat", at: "#composer", t: "Talk to the assistant", d: "Type here or tap the mic. Ask a question, or say something to remember, like \u201cRemind me at 5 to call Mia\u201d. The clock icon at the top opens your past chats." },
+  { view: "chat", at: "#composer", t: "Talk to the assistant", d: "Type here or tap the mic. Ask a question, or say something to remember, like \u201cRemind me at 5 to call Mia\u201d. Settings > Chats opens your past chats." },
   { view: "settings", at: rowOf("Memory"), t: "Look at memories", d: "Open Settings, then Memory. You see the facts the assistant keeps about you. You can read, fix or delete any of them." },
   { view: "settings", at: "#srch", t: "Change settings", d: "Settings are grouped by topic. Not sure where something is? Tap the search icon and type a word." },
   { view: "plan", at: "#planSeg", t: "Set plans", d: "Plan holds your Calendar, Alarms and Lists. Tap the plus at the top to add an event or alarm. You can also just ask the assistant." },

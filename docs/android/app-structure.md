@@ -49,24 +49,24 @@ The server's rules call it a reference client: the backend never depends on it.
 
 The page and the app talk through these names. Renaming one breaks the app silently. Change both sides in the same release. Safety for each call: [Safety rules](../security/safety-rules.md#android).
 
-**Page to app** (`NativeApp.*`, also `NA.*`): 47 methods in `MainActivity.Bridge`.
+**Page to app** (`NativeApp.*`, also `NA.*`): 50 methods in `MainActivity.Bridge`.
 
 `alarmStatus` `captureState` `checkUpdate` `clearConfig` `forgetDevice` `getConfig` `haptic` `hasDictation` `healthState` `holdEnd` `holdStart` `installUpdate`
 `locationState` `notifyApps` `notifyState` `openAlarmSettings` `openAssistantSettings` `openNotifySettings` `openOverlaySettings` `openUrl` `pageReady` `phoneActions` `postNotice` `readPhoto`
-`saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setHealth` `setLocation` `setSfx` `setTheme` `setWake` `setupFix` `setupState` `sfx`
+`saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setDevMode` `setHaptics` `setHealth` `setLocation` `setSfx` `setSpeech` `setTheme` `setWake` `setupFix` `setupState` `sfx`
 `sfxEnabled` `shareText` `syncAlarms` `syncHealth` `syncNotify` `takeOauth` `talk` `unlockNow` `updateInfo` `voiceState`
 
 The page must also work in a plain browser with no `NativeApp`. Check a method exists before calling it.
 
 **`pageReady`:** the page calls it as soon as its script starts, before any API call. If it does not come within 8 s, the app shows the rescue dialog. Nothing that can throw runs before it.
 
-**App to page** (`window.__*`, called by `MainActivity`): `__open` `__ready` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Page-only, free to change: `__acct` `__closeChatMenu` `__lost`.
+**App to page** (`window.__*`, called by `MainActivity`): `__open` `__ready` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Page-only, free to change: `__acct` `__lost`.
 
 **Open names** (`window.__open(name)`, allowed list `OPEN_VIEWS` in `MainActivity`, shortcuts in `res/xml/shortcuts.xml`): `calendar` `alarms` `new-event` `new-alarm` `new-chat`. `lists` works in the page only; add it to `OPEN_VIEWS` before a shortcut uses it.
 
 **Memory and updates** (`localStorage`). Renaming one resets a choice or loses data: `lang` `lastUser` `noticeCursor` `oauth.provider` `opt.*` `outbox` `planTab` `setupSkipped` `startView` `theme` `thread` `titles` `weakUntil` `tourAsked` `tourDone` `seenCode`. Chat titles are also saved on the server so they match on every device; the local copy keeps the list fast. `planTab` gains `task`; `cal`, `alarm`, `list` stay valid.
 
-**One file.** The page is one HTML file with one `<script>` block. The release script copies that one file and checks the block parses. Splitting it breaks both.
+**One file.** The page is one HTML file with one main `<script>` block and a tiny theme boot script in the head. The release script copies that one file and checks the main block parses. Splitting it breaks both.
 
 **Tests.** `server/tests/page.rs` checks the page and the Android copy stay identical, the script has no dynamic code or unsafe links, the token stays out of `localStorage`, and every bridge call is in the frozen list. `android/app/src/test/` has the Kotlin tests for `Safety`. The page test runs with `cargo test -j1 --test page` on the server; the Android tests run with `./gradlew testDebugUnitTest` in an Android build checkout.
 

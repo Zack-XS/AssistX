@@ -3096,6 +3096,21 @@ fn a_restart_ends_turns_that_were_still_going_so_nothing_waits_forever() {
 }
 
 #[test]
+fn turn_events_list_what_happened_in_one_turn() {
+    let s = start("turn-events", json!([{ "text": "Hello." }]));
+    let th = s.thread();
+    let t = s.send(&th, "hi");
+    s.wait_turn(&t, &["done"]);
+    let (code, v) = s.call("GET", &format!("/v1/turns/{t}/events"), None);
+    assert_eq!(code, 200, "{v}");
+    let items = v["items"].as_array().unwrap();
+    assert!(items.iter().any(|e| e["type"] == "turn.started"), "{v}");
+    assert!(items.iter().any(|e| e["type"] == "message.done" && e["data"]["text"] == "Hello."), "{v}");
+    assert!(items.iter().all(|e| e["turn_id"] == t.as_str()), "{v}");
+    assert_eq!(s.call("GET", "/v1/turns/nope/events", None).0, 404);
+}
+
+#[test]
 fn status_says_what_is_down_in_plain_words_and_only_to_the_owner() {
     let (url, _rx) = fake_voice();
     let s = start_with("status", json!([]), |c| c.tts_url = url.clone());

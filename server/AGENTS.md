@@ -104,7 +104,7 @@ tests/golden.rs          golden conversations, injection and auth tests
 
 ## Routes
 
-Threads, turns, events: `POST,GET /v1/threads` · `GET,PATCH,DELETE /v1/threads/{id}` (`{model}`: this chat's own model, docs/12) · `GET,POST /v1/threads/{id}/messages` · `POST /v1/threads/{id}/cancel` · `GET /v1/threads/{id}/events` · `GET /v1/events` · `GET /v1/turns/{id}`
+Threads, turns, events: `POST,GET /v1/threads` · `GET,PATCH,DELETE /v1/threads/{id}` (`{model}`: this chat's own model, docs/12) · `GET,POST /v1/threads/{id}/messages` · `POST /v1/threads/{id}/cancel` · `GET /v1/threads/{id}/events` · `GET /v1/events` · `GET /v1/turns/{id}` · `GET /v1/turns/{id}/events`
 Approvals, actions: `GET /v1/approvals` · `GET,POST /v1/approvals/{id}` · `GET /v1/actions` · `GET /v1/actions/{id}` · `POST /v1/actions/{id}/undo`
 Memory: `GET,POST /v1/memory` (GET takes `q, folder, person, kind, source, status, since, until, min_confidence, sort, limit, offset`; answers `items`, `labels`, `total`, `next_offset`) · `GET /v1/memory/overview` · `GET,PATCH,DELETE /v1/memory/{id}` · `GET /v1/memory/{id}/history` · `POST /v1/memory/{id}/forget` · `GET /v1/memory/core` · `GET /v1/memory/index`
 Dreaming: `POST /v1/dreaming/run` · `GET /v1/dreaming/runs` · `GET /v1/dreaming/runs/{id}`

@@ -140,4 +140,32 @@
     <string name="err_health_open">Could not open Health Connect.</string>
     <string name="err_health_none">Nothing was allowed. You can allow it in Health Connect, under App permissions.</string>
     <string name="voice_listening">Listening…</string>
+    <!-- Voice card (redesigned). -->
+    <string name="voice_assistant_title">Assistant</string>
+    <string name="voice_tap_to_talk">Tap to talk</string>
+    <string name="voice_turn_listening">Your turn · listening</string>
+    <string name="voice_turn_thinking">Assistant\'s turn · thinking</string>
+    <string name="voice_turn_speaking">Assistant\'s turn · speaking</string>
+    <string name="voice_listening_short">Listening…</string>
+    <string name="voice_thinking_short">Thinking…</string>
+    <string name="voice_type">Type</string>
+    <string name="voice_type_hint">Type a message</string>
+    <string name="voice_new_chat">New chat</string>
+    <string name="voice_new_chat_done">New chat started</string>
+    <string name="voice_open_app">Open app</string>
+    <string name="voice_sound_on">Sound on</string>
+    <string name="voice_sound_off">Sound off</string>
+    <string name="voice_thought_process">Thought process</string>
+    <string name="voice_dev_model">Model: %1$s</string>
+    <string name="voice_dev_thinking_model">%1$s · thinking…</string>
+    <string name="voice_dev_stats">%1$s · %2$d tokens · %3$s</string>
+    <string name="voice_dev_none">No thought process recorded for this reply.</string>
+    <string name="voice_dev_needs_server">Thought process needs a newer server.</string>
+    <string name="voice_dev_thinking">Thinking</string>
+    <string name="voice_dev_steps">Steps</string>
+    <string name="voice_close_desc">Close</string>
+    <string name="voice_keyboard_desc">Type instead</string>
+    <string name="voice_send_desc">Send</string>
+    <string name="voice_sound_desc">Sound</string>
+    <string name="voice_hide_keyboard">Hide keyboard</string>
 </resources>

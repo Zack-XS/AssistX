@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,9 +15,10 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -27,7 +29,11 @@ import java.util.concurrent.Executors
 /**
  * The voice card. It opens when you hold the home or power button (with AssistX as the phone's
  * assistant), when you say "AssistX" (WakeService), or from the app. It listens at once, sends
- * what you said to your server, shows the answer and reads it out. Tap the mic to talk again.
+ * what you said to your server, shows the answer and reads it out.
+ *
+ * There is no panel and no buttons: only the edge glow and the words. In Developer settings a line
+ * says whose turn it is. The window starts see-through; after half a second the veil, the glow and
+ * the words come in. Tap the screen to talk, tap again to stop. Back closes it.
  */
 class AssistActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -38,52 +44,50 @@ class AssistActivity : Activity() {
     private var tts: TextToSpeech? = null
     private lateinit var heard: TextView
     private lateinit var answer: TextView
-    private lateinit var mic: Button
+    private lateinit var turnLabel: TextView
     private lateinit var glow: VoiceGlow
-    private lateinit var top: LinearLayout
-    private lateinit var rootView: android.view.View
+    private lateinit var veil: View
+    private lateinit var column: LinearLayout
+    private lateinit var rootView: View
     private var pulse: android.animation.ObjectAnimator? = null
-    private var micPulse: android.animation.ObjectAnimator? = null
+    private var revealAnim: android.animation.ValueAnimator? = null
+    private var revealed = false
+    private var closing = false
 
     private enum class MicState { TALK, LISTENING, THINKING }
 
-    /** The button's state. While it is listening the button breathes gently. */
+    private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
+    private var devMode = false
+    private var speechOn = true
+
+    /** True while the assistant's voice is playing, so the turn line can say so. */
+    private var speaking = false
+        set(v) { field = v; updateTurn() }
+
+    /** Whose turn it is. While it is listening the glow breathes with your voice. */
     private var micState: MicState = MicState.TALK
-        set(v) {
-            field = v
-            mic.text = getString(when (v) { MicState.TALK -> R.string.voice_talk; MicState.LISTENING -> R.string.voice_listening; MicState.THINKING -> R.string.voice_thinking })
-            micPulse?.cancel(); micPulse = null
-            if (v == MicState.LISTENING && !animsOff()) {
-                micPulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(mic,
-                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.05f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.05f)).apply {
-                    duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
-                    interpolator = android.view.animation.AccelerateDecelerateInterpolator(); start()
-                }
-            } else { mic.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }
-        }
+        set(v) { field = v; updateTurn() }
 
-    /** A pill with a ripple and a thin outline, so the button reads as a button and shows when it is pressed. */
-    private fun ripple(fill: Int, line: Int, dp: Float): android.graphics.drawable.Drawable {
-        val shape = GradientDrawable().apply { cornerRadius = 40 * dp; setColor(fill); setStroke((1 * dp).toInt().coerceAtLeast(1), line) }
-        return android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), shape, null)
+    private fun updateTurn() {
+        if (!::turnLabel.isInitialized) return
+        if (!revealed) { turnLabel.text = ""; turnLabel.visibility = View.GONE; return }
+        val showTurns = devMode
+        turnLabel.text = when {
+            speaking -> if (showTurns) getString(R.string.voice_turn_speaking) else ""
+            busy || micState == MicState.THINKING -> if (showTurns) getString(R.string.voice_turn_thinking) else ""
+            micState == MicState.LISTENING -> if (showTurns) getString(R.string.voice_turn_listening) else ""
+            else -> getString(R.string.voice_tap_to_talk)
+        }
+        turnLabel.visibility = if (turnLabel.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    /** A soft press: the button shrinks a little under the finger and springs back. No movement across the screen. */
-    @android.annotation.SuppressLint("ClickableViewAccessibility") // the listener only animates and returns false, so clicks and TalkBack still work
-    private fun softPress(v: android.view.View) {
-        v.setOnTouchListener { view, e ->
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start()
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-            }
-            false
-        }
-    }
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
     /** Someone is waiting for the next thing the user says (a question the assistant asked). */
     private var awaiting: ((String?) -> Unit)? = null
 
-    /** What you said, in the middle. A change fades in and the box grows or shrinks smoothly. */
+    /** What you said. A change fades in and the box grows or shrinks smoothly. */
     private var heardText: String = ""
         set(v) {
             if (v == field) return
@@ -91,7 +95,7 @@ class AssistActivity : Activity() {
             settle()
             heard.text = v
             if (animsOff()) { heard.animate().cancel(); heard.alpha = 1f } else {
-                heard.alpha = 0.55f
+                heard.alpha = 0.5f
                 heard.animate().alpha(1f).setStartDelay(0).setDuration(220).start()
             }
         }
@@ -134,8 +138,6 @@ class AssistActivity : Activity() {
             }
         }
 
-    private var revealAnim: android.animation.ValueAnimator? = null
-
     /** A word whose colour (and so its fade) can change after the text is laid out. */
     private class WordFade(var color: Int) : android.text.style.CharacterStyle() {
         override fun updateDrawState(tp: android.text.TextPaint) { tp.color = color }
@@ -174,14 +176,13 @@ class AssistActivity : Activity() {
 
     /** Let the layout change (a longer line, an answer arriving) glide instead of jump. */
     private fun settle() {
-        if (animsOff()) return
+        if (animsOff() || !::column.isInitialized) return
         val tr = android.transition.TransitionSet().setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
             .addTransition(android.transition.ChangeBounds()).addTransition(android.transition.Fade())
             .setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
-        android.transition.TransitionManager.beginDelayedTransition(top, tr)
+        android.transition.TransitionManager.beginDelayedTransition(column, tr)
     }
-    /** A disabled Talk button looks disabled (faded, no ripple) and TalkBack says so. */
-    private fun setMicEnabled(on: Boolean) { mic.isEnabled = on; mic.alpha = if (on) 1f else 0.45f }
+
     private var busy = false
     private var retries = 0
     private var attempt = -1
@@ -191,130 +192,171 @@ class AssistActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         readAnimsOff()
+        devMode = prefs.getBoolean(MainActivity.KEY_DEV_MODE, false)
+        speechOn = prefs.getBoolean(MainActivity.KEY_VOICE_SPEECH, true)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        // No system slide: the window is see-through for half a second, then our own animation runs.
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+        }
         WakeService.pauseFor(this, true) // the wake word listener lets go of the microphone
-        val dp = resources.displayMetrics.density
-        // See-through: the screen behind shows through a soft dark veil, so text is white on every phone.
-        val fg = Color.WHITE
-        val sheet = LinearLayout(this).apply {
+
+        heard = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0xCCFFFFFF.toInt())
+            textSize = 20f
+            setLineSpacing(0f, 1.12f)
+            setShadowLayer(8f, 0f, 2f, 0x99000000.toInt())
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        answer = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0xF2FFFFFF.toInt())
+            textSize = 22f
+            setLineSpacing(0f, 1.18f)
+            setShadowLayer(8f, 0f, 2f, 0x99000000.toInt())
+            setPadding(0, dp(14), 0, 0)
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(answer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            })
+        }
+        turnLabel = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(0x99FFFFFF.toInt())
+            textSize = 13f
+            letterSpacing = 0.06f
+            setShadowLayer(6f, 0f, 1f, 0x99000000.toInt())
+            setPadding(0, dp(18), 0, 0)
+        }
+        column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding((44 * dp).toInt(), (80 * dp).toInt(), (44 * dp).toInt(), (40 * dp).toInt())
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(turnLabel)
         }
-        heard = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(fg); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); text = getString(R.string.voice_listening); importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES }
-        answer = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(0xE6FFFFFF.toInt()); setShadowLayer(8f, 0f, 2f, 0x99000000.toInt()); setPadding(0, (18 * dp).toInt(), 0, 0) }
-        // What you said and the answer scroll together, so a long dictation at big text never squeezes the answer out.
-        val scroll = ScrollView(this).apply { addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); addView(answer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }) }
-        mic = Button(this).apply {
-            text = getString(R.string.voice_talk)
-            isAllCaps = false
-            minHeight = (48 * dp).toInt()
-            setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(0x66FFFFFF, Color.WHITE)))
-            background = ripple(0x40FFFFFF, 0xCCFFFFFF.toInt(), dp)
-            setOnClickListener { if (!busy && micState == MicState.TALK) listen() }
+        column.alpha = 0f
+        glow = VoiceGlow(this)
+        glow.paused = true
+        Sfx.onFocusLost = { main.post { glow.ducked = true } } // another app has the audio: dim the glow
+        veil = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x80000000.toInt(), 0xCC000000.toInt()))
+            alpha = 0f
         }
-        val open = Button(this).apply {
-            text = getString(R.string.voice_open)
-            isAllCaps = false
-            minHeight = (48 * dp).toInt()
-            background = ripple(Color.TRANSPARENT, 0x80FFFFFF.toInt(), dp)
-            setTextColor(fg)
-            setOnClickListener { startActivity(Intent(this@AssistActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish() }
-        }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, (16 * dp).toInt(), 0, 0) }
-        // Talk, Open app and Close, in a row at the bottom. Talk starts the microphone again.
-        row.gravity = Gravity.CENTER
-        val cell = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = (4 * dp).toInt(); marginEnd = (4 * dp).toInt() } }
-        row.addView(mic, cell())
-        row.addView(open, cell())
-        val close = Button(this).apply {
-            text = getString(R.string.voice_close)
-            isAllCaps = false
-            minHeight = (48 * dp).toInt()
-            background = ripple(Color.TRANSPARENT, 0x80FFFFFF.toInt(), dp)
-            setTextColor(fg)
-            setOnClickListener { finish() }
-        }
-        row.addView(close, cell())
-        rowButtons = listOf(mic, open, close)
-        applySizes()
-        for (b in rowButtons) { b.ellipsize = android.text.TextUtils.TruncateAt.END; b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
-        // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
-        top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        top.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val middle = android.widget.FrameLayout(this)
-        middle.addView(top, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        sheet.addView(middle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        sheet.addView(row)
+        val content = FrameLayout(this)
+        content.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        content.setPadding(dp(30), dp(30), dp(30), dp(30))
         // Keep clear of the bars, the camera cutout and rounded corners (landscape and 3-button navigation too).
-        sheet.setOnApplyWindowInsetsListener { v, i ->
+        content.setOnApplyWindowInsetsListener { v, i ->
             val b = i.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
-            v.setPadding(b.left + (44 * dp).toInt(), b.top + (48 * dp).toInt(), b.right + (44 * dp).toInt(), b.bottom + (24 * dp).toInt())
+            v.setPadding(b.left + dp(30), b.top + dp(30), b.right + dp(30), b.bottom + dp(30))
             i
         }
-        glow = VoiceGlow(this)
-        Sfx.onFocusLost = { main.post { glow.ducked = true } } // another app has the audio: dim the glow
-        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(0x99000000.toInt()) }
-        root.addView(glow, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(sheet, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val root = FrameLayout(this)
+        root.addView(veil, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(glow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.setOnClickListener { onScreenTap() }
         setContentView(root)
-        // Open smoothly: the veil and the words fade in and settle; the glow fades in on its own.
         rootView = root
-        softPress(mic); softPress(open); softPress(close)
-        // The pieces fade in one after another (they only fade; nothing slides).
-        listOf<android.view.View>(scroll, row).forEachIndexed { i, v ->
-            if (animsOff()) return@forEachIndexed
-            v.alpha = 0f
-            v.animate().alpha(1f).setStartDelay(160L + 120L * i).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-        }
-        if (!animsOff()) root.alpha = 0f
-        if (!animsOff()) {
-            sheet.scaleX = 1.03f; sheet.scaleY = 1.03f
-            root.animate().alpha(1f).setDuration(320).start()
-            sheet.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
-        }
+        updateTurn()
+
         tts = TextToSpeech(this) {
             if (it == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
                 // After a spoken question, the microphone opens by itself so the user can just answer.
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(id: String?) {}
-                    @Deprecated("Deprecated in Java") override fun onError(id: String?) { if (id == LISTEN_AFTER) main.post { awaiting?.let { awaiting = null; it(null) } } }
-                    override fun onDone(id: String?) { if (id == LISTEN_AFTER) main.post { if (!isFinishing) listen() } }
+                    override fun onStart(id: String?) { if (id != LISTEN_AFTER) speaking = true }
+                    @Deprecated("Deprecated in Java") override fun onError(id: String?) {
+                        speaking = false
+                        if (id == LISTEN_AFTER) main.post { awaiting?.let { awaiting = null; it(null) } }
+                    }
+                    override fun onDone(id: String?) {
+                        speaking = false
+                        if (id == LISTEN_AFTER) main.post { if (!isFinishing) listen() }
+                    }
                 })
             }
         }
-        if (Alarms.token(this).isEmpty()) { heard.post { status(getString(R.string.voice_connect_first)) }; setMicEnabled(false); return }
-        main.postDelayed({ listen() }, if (WakeService.active) WakeService.HANDOVER_MS else 0)
+        val connected = Alarms.token(this).isNotEmpty()
+        if (!connected) heard.post { status(getString(R.string.voice_connect_first)) }
+        // See-through for half a second, then the animation. Listening starts with it, so the user knows to speak.
+        val handover = if (WakeService.active) WakeService.HANDOVER_MS else 0L
+        if (animsOff()) {
+            revealNow()
+            if (connected) main.postDelayed({ listen() }, handover)
+        } else {
+            main.postDelayed({ revealNow(); if (connected) main.postDelayed({ listen() }, handover) }, 500)
+        }
     }
 
-    private var rowButtons: List<Button> = emptyList()
+    /** The half-second see-through is over: fade the veil and the words, and light the glow. */
+    private fun revealNow() {
+        if (revealed || isFinishing) return
+        revealed = true
+        glow.paused = false
+        if (animsOff()) {
+            veil.alpha = 1f; column.alpha = 1f
+            updateTurn()
+            return
+        }
+        column.alpha = 0f
+        veil.animate().alpha(1f).setDuration(380).start()
+        column.animate().alpha(1f).setDuration(480).setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+        updateTurn()
+    }
 
-    /** Text sizes in sp. Run again when the font size changes (the manifest handles that change itself). */
-    private fun applySizes() {
-        heard.textSize = 28f
-        answer.textSize = 18f
-        for (b in rowButtons) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
+    /** Tap to talk, tap to stop. Tapping while the assistant speaks interrupts it and listens. */
+    private fun onScreenTap() {
+        if (!revealed || busy) return
+        if (Alarms.token(this).isEmpty()) { status(getString(R.string.voice_connect_first)); return }
+        when (micState) {
+            MicState.TALK -> listen()
+            MicState.LISTENING -> {
+                try { rec?.cancel() } catch (e: Exception) {}
+                glow.listening = false
+                micState = MicState.TALK
+            }
+            MicState.THINKING -> {}
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        applySizes()
+        heard.textSize = 20f
+        answer.textSize = 22f
     }
 
     override fun finish() {
-        if (!isFinishing) Sfx.play(this, "live_end")
-        super.finish()
+        if (isFinishing) { super.finish(); return }
+        if (closing) return
+        Sfx.play(this, "live_end")
+        if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        else @Suppress("DEPRECATION") { overridePendingTransition(0, 0) }
+        if (!revealed || animsOff()) { super.finish(); return }
+        closing = true
+        veil.animate().alpha(0f).setDuration(110).start()
+        column.animate().alpha(0f).setDuration(110).start()
+        glow.animate().alpha(0f).setDuration(110).start()
+        main.postDelayed({ super.finish() }, 120)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!busy && micState == MicState.TALK && Alarms.token(this).isNotEmpty()) listen() // pressed again or said the wake word again: listen again
+        if (!busy && micState == MicState.TALK && Alarms.token(this).isNotEmpty() && revealed) listen() // pressed again or said the wake word again: listen again
     }
 
     private fun listen() {
+        if (Alarms.token(this).isEmpty()) { status(getString(R.string.voice_connect_first)); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 31)
             return
@@ -386,16 +428,15 @@ class AssistActivity : Activity() {
     private fun ask(text: String) {
         busy = true
         spokenByTalkBack = false
+        heardText = text
         answerText = getString(R.string.voice_thinking)
         // One announcement for the words and the wait, so the second never cuts the first.
         heard.announceForAccessibility(getString(R.string.voice_heard_thinking, text, getString(R.string.voice_thinking)))
-        setMicEnabled(false)
         micState = MicState.THINKING
         io.execute {
             val (reply, listenAfter) = try { send(text) } catch (e: Exception) { getString(R.string.voice_went_wrong) to false }
             main.post {
                 busy = false
-                setMicEnabled(true)
                 micState = MicState.TALK
                 answerText = reply
                 speak(reply, listenAfter)
@@ -418,6 +459,7 @@ class AssistActivity : Activity() {
     private fun speak(text: String, listenAfter: Boolean) {
         Sfx.stopLoop() // the thinking loop never overlaps the spoken answer
         stopSpeaking()
+        if (!speechOn) { if (listenAfter && !isFinishing) listen(); return }
         val clean = text.replace(Regex("[*_#`>]"), "").take(1500)
         if (!serverVoice) { phoneVoice(clean, listenAfter); return }
         net.execute {
@@ -437,9 +479,10 @@ class AssistActivity : Activity() {
     private var spokenByTalkBack = false
 
     private fun phoneVoice(text: String, listenAfter: Boolean) {
+        speaking = true
         val ok = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, if (listenAfter) LISTEN_AFTER else "answer") == TextToSpeech.SUCCESS
         // Neither voice could speak: TalkBack reads the answer, once.
-        if (!ok && !spokenByTalkBack) answer.announceForAccessibility(text)
+        if (!ok) { speaking = false; if (!spokenByTalkBack) answer.announceForAccessibility(text) }
     }
 
     private fun play(wav: ByteArray, listenAfter: Boolean) {
@@ -451,11 +494,12 @@ class AssistActivity : Activity() {
                 .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
             mp.setDataSource(f.path)
             mp.setOnCompletionListener {
+                speaking = false
                 glow.level = 0f
                 stopSpeaking()
                 if (listenAfter && !isFinishing) listen()
             }
-            mp.setOnErrorListener { _, _, _ -> stopSpeaking(); if (listenAfter && !isFinishing) listen(); true }
+            mp.setOnErrorListener { _, _, _ -> speaking = false; stopSpeaking(); if (listenAfter && !isFinishing) listen(); true }
             mp.prepare()
             player = mp
             // The glow follows the assistant's voice while it talks.
@@ -474,14 +518,17 @@ class AssistActivity : Activity() {
                 v.enabled = true
                 visualizer = v
             } catch (e: Exception) { /* no visualizer on this phone: the glow just breathes */ }
+            speaking = true
             mp.start()
         } catch (e: Exception) {
+            speaking = false
             stopSpeaking()
             if (listenAfter && !isFinishing) listen()
         }
     }
 
     private fun stopSpeaking() {
+        speaking = false
         try { visualizer?.enabled = false; visualizer?.release() } catch (e: Exception) {}
         visualizer = null
         try { player?.release() } catch (e: Exception) {}
@@ -581,7 +628,7 @@ class AssistActivity : Activity() {
         val q = a.optString("question")
         for (round in 0 until 2) {
             val got = java.util.concurrent.SynchronousQueue<String>()
-            val none = "\u0000"
+            val none = "__no_answer__"
             main.post {
                 answerText = q
                 heardText = if (isQuestion) getString(R.string.voice_listening) else getString(R.string.voice_say_yes_no)
@@ -617,7 +664,6 @@ class AssistActivity : Activity() {
         Sfx.onFocusLost = null
         Sfx.stopLoop()
         pulse?.cancel()
-        micPulse?.cancel()
         revealAnim?.cancel()
         stopSpeaking()
         rec?.destroy()

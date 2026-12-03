@@ -925,6 +925,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setHaptics(on: Boolean) { prefs.edit().putBoolean("haptics", on).apply() }
 
+        /** Developer settings in the page, mirrored so the assistant shortcut can show its working. */
+        @JavascriptInterface
+        fun setDevMode(on: Boolean) { prefs.edit().putBoolean(KEY_DEV_MODE, on).apply() }
+
         @JavascriptInterface
         fun haptic(kind: String) {
             runOnUiThread { this@MainActivity.haptic(kind) }
@@ -1060,7 +1064,8 @@ class MainActivity : Activity() {
             val rm = getSystemService(android.app.role.RoleManager::class.java)
             val isAssistant = try { rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) } catch (e: Exception) { false }
             return JSONObject().put("assistant", isAssistant).put("wake", WakeService.active)
-                .put("overlay", android.provider.Settings.canDrawOverlays(this@MainActivity)).toString()
+                .put("overlay", android.provider.Settings.canDrawOverlays(this@MainActivity))
+                .put("speech", prefs.getBoolean(KEY_VOICE_SPEECH, true)).toString()
         }
 
         /** Open the phone's "Digital assistant app" choice. */
@@ -1081,6 +1086,10 @@ class MainActivity : Activity() {
         fun setWake(on: Boolean) {
             runOnUiThread { this@MainActivity.setWake(on) }
         }
+
+        /** Speak answers out loud on the voice screen (Settings > Voice). */
+        @JavascriptInterface
+        fun setSpeech(on: Boolean) { prefs.edit().putBoolean(KEY_VOICE_SPEECH, on).apply() }
 
         /** Open the voice card now (the same one the assistant button opens). */
         @JavascriptInterface
@@ -1145,6 +1154,8 @@ class MainActivity : Activity() {
         private const val REQ_PHOTO = 28
         const val EXTRA_THREAD = "thread_id"
         const val EXTRA_OPEN = "open"
+        const val KEY_DEV_MODE = "dev_mode"
+        const val KEY_VOICE_SPEECH = "voice_speech"
         val OPEN_VIEWS = setOf("calendar", "alarms", "new-event", "new-alarm", "new-chat")
     }
 }

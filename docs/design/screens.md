@@ -30,7 +30,7 @@ It covers the page `server/examples/dummy-client/index.html` and the native Andr
 
 View ids stay as they are: they are stored (`startView`) and opened by the app. Only labels change.
 
-Below a tab, a detail opens as a **sheet**: full screen, back button, title. Sheets may open sheets. Nothing else floats over a screen except the approval card, the chat menu and confirm dialogs.
+Below a tab, a detail opens as a **sheet**: full screen, back button, title. Sheets may open sheets. Nothing else floats over a screen except the approval card and confirm dialogs.
 
 ## Where every screen goes
 
@@ -147,7 +147,7 @@ Switches, ticks and similar small changes update the screen first. The server is
 
 ## Voice, approvals and notices
 
-- **Voice screen** (`AssistActivity`): see-through, dark, white text, glow at the bottom. Shows what you said, then the answer as it is spoken. A tap outside stops it.
+- **Voice screen** (`AssistActivity`): see-through for half a second, then a dark veil, the edge glow and the words fade in; no slide, no panel or buttons. Shows what you said and the answer. Developer settings add a line for whose turn it is. Tap to talk or interrupt, Back to close. Settings > Voice turns spoken answers off.
 - **Live mode in Chat:** the send button turns `bad` and pulses while listening.
 - **Approval card:** above the composer. The core's `question` and `details` first; the model's reason under them, labelled "Why". High risk shows the exact command in a code box.
 - **Notices:** in the app, a notice is a row in Today "Needs you", never a pop-up. On the phone, three channels: normal, quiet, urgent. Tap opens its chat.

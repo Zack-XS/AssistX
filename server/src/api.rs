@@ -75,6 +75,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/threads/{id}/events", get(thread_events))
         .route("/v1/events", get(all_events))
         .route("/v1/turns/{id}", get(get_turn))
+        .route("/v1/turns/{id}/events", get(turn_events))
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}", get(get_approval).post(answer_approval))
         .route("/v1/actions", get(list_actions))
@@ -594,6 +595,14 @@ async fn get_turn(State(app): State<AppState>, Path(id): Path<String>) -> ApiRes
             "error": r.get::<_, Option<String>>(6)?.map(|c| json!({ "code": c })).map(|mut e| { e["message"] = json!(r.get::<_, Option<String>>(7).ok().flatten()); e }),
             "tokens_used": r.get::<_, i64>(8)?, "listen": r.get::<_, i64>(9)? != 0 })),
     ).optional().ok().flatten().map(|v| Json(v).into_response()).ok_or_else(|| ApiError::not_found("Turn"))
+}
+
+/// What happened in one turn, oldest first: the model picked, thinking, tool calls and the reply.
+/// The phone's developer view reads this after a voice answer.
+async fn turn_events(State(app): State<AppState>, Path(id): Path<String>) -> ApiResult {
+    let exists = app.db.lock().query_row("SELECT 1 FROM turns WHERE id = ?1", [&id], |_| Ok(true)).optional().ok().flatten().unwrap_or(false);
+    if !exists { return Err(ApiError::not_found("Turn")); }
+    ok(json!({ "items": app.feed.for_turn(&id, 5000) }))
 }
 
 // ---------------- approvals ----------------

@@ -119,7 +119,7 @@ What can break:
   Renaming or dropping any = silent breakage. Done: it is the [bridge contract](../android/app-structure.md#bridge-contract-frozen).
 - **Deep links by name:** `openPendingView` and `goPlan("calendar"|"new-event"|"alarms"|"new-alarm"|"lists")` (`index.html:1188-1190`) are hit by home-screen shortcuts (`android/app/src/main/res/xml/shortcuts.xml`, extra `open`), allowed by `OPEN_VIEWS = calendar, alarms, new-event, new-alarm, new-chat` (`MainActivity.kt:1025`). Keep names, or change both sides.
 - **`localStorage` keys** (`planTab` `:1180`, others): renamed keys reset users' choices.
-- **Release script:** `~/bin/assistantx-app-release:8-18` copies one file and only checks the first `<script>` parses with jsc. Splitting into several files, or adding a second script block, breaks the copy or the check. Keep one self-contained HTML file, or update the script and `build.gradle.kts:59` together.
+- **Release script:** `~/bin/assistantx-app-release` copies one file and checks the main `<script>` block parses with jsc (the small `theme-boot` block is skipped). Keep one self-contained HTML file, or update the script and `build.gradle.kts` together.
 - **Native screens** (`AssistActivity`, `RingActivity`) will look old next to a new page unless colors are mirrored.
 - **Server-side:** `AGENT_ALLOWED_ORIGINS` must still include `https://appassets.androidplatform.net` (`server/docs/09-deploy.md:46`); don't change the host.
 - **Memory:** the Mac is low on RAM; the APK builds on the server (`assistantx-app-release`), so round 2 must not need a local Gradle build.

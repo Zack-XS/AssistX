@@ -69,6 +69,7 @@ class AssistActivity : Activity() {
     }
 
     /** A soft press: the button shrinks a little under the finger and springs back. No movement across the screen. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // the listener only animates and returns false, so clicks and TalkBack still work
     private fun softPress(v: android.view.View) {
         v.setOnTouchListener { view, e ->
             when (e.actionMasked) {
@@ -93,6 +94,9 @@ class AssistActivity : Activity() {
             heard.animate().alpha(1f).setStartDelay(0).setDuration(220).start()
         }
 
+    /** A status or error: shown, and said once to TalkBack. Partial words never come through here, so they stay silent. */
+    private fun status(text: String) { heardText = text; heard.announceForAccessibility(text) }
+
     /** The answer. "Thinking" breathes; a real answer appears word by word. It never moves. */
     private var answerText: String = ""
         set(v) {
@@ -101,7 +105,8 @@ class AssistActivity : Activity() {
             pulse?.cancel(); pulse = null
             settle()
             answer.text = v
-            if (v == getString(R.string.voice_thinking)) {
+            val thinking = v == getString(R.string.voice_thinking) && busy // a server reply with these words is a real answer
+            if (thinking) {
                 Sfx.startLoop(this) // a soft loop while it works; it stops the moment words arrive
                 glow.idle = 0.38f // a slow, brighter glow while it works
                 pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
@@ -112,7 +117,7 @@ class AssistActivity : Activity() {
                 Sfx.stopLoop()
                 answer.alpha = 1f
                 answer.translationY = 0f
-                if (v.isNotBlank()) answer.announceForAccessibility(v) // said once; the word-by-word reveal is silent
+                // Not announced here: the app's own voice reads the answer aloud (TalkBack would talk over it).
                 glow.idle = 0.22f
                 reveal(v)
             }
@@ -189,7 +194,7 @@ class AssistActivity : Activity() {
             minHeight = (48 * dp).toInt()
             setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(0x66FFFFFF, Color.WHITE)))
             background = ripple(0x40FFFFFF, 0xCCFFFFFF.toInt(), dp)
-            setOnClickListener { if (!busy) listen() }
+            setOnClickListener { if (!busy && micState == MicState.TALK) listen() }
         }
         val open = Button(this).apply {
             text = getString(R.string.voice_open)
@@ -214,7 +219,7 @@ class AssistActivity : Activity() {
             setOnClickListener { finish() }
         }
         row.addView(close, cell())
-        for (b in listOf(mic, open, close)) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP); b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
+        for (b in listOf(mic, open, close)) { b.textSize = 16f; b.maxLines = 1; b.setAutoSizeTextTypeUniformWithConfiguration(9, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP); b.ellipsize = android.text.TextUtils.TruncateAt.END; b.setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0) }
         // Top: what you said, in the middle. Then the answer. Buttons at the bottom.
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         top.addView(heard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -258,7 +263,7 @@ class AssistActivity : Activity() {
                 })
             }
         }
-        if (Alarms.token(this).isEmpty()) { heardText = getString(R.string.voice_connect_first); setMicEnabled(false); return }
+        if (Alarms.token(this).isEmpty()) { status(getString(R.string.voice_connect_first)); setMicEnabled(false); return }
         main.postDelayed({ listen() }, if (WakeService.active) WakeService.HANDOVER_MS else 0)
     }
 
@@ -269,7 +274,7 @@ class AssistActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!busy) listen() // pressed again or said the wake word again: listen again
+        if (!busy && micState == MicState.TALK && Alarms.token(this).isNotEmpty()) listen() // pressed again or said the wake word again: listen again
     }
 
     private fun listen() {
@@ -285,23 +290,23 @@ class AssistActivity : Activity() {
         rec = r
         // Never answers: try the next speech service.
         main.postDelayed({ if (rec === r && !ready && attempt + 1 < Speech.count(this)) { attempt++; listen() } }, 2500)
-        heardText = getString(R.string.voice_listening)
+        status(getString(R.string.voice_listening))
         micState = MicState.LISTENING
         glow.idle = 0.15f
         glow.listening = true
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onPartialResults(b: Bundle?) { text(b)?.let { heardText = it } }
+            override fun onPartialResults(b: Bundle?) { text(b)?.let { heardText = it } } // silent: no announcement for partial words
             override fun onResults(b: Bundle?) {
-                micState = MicState.TALK
                 glow.listening = false
                 retries = 0
                 val t = text(b)
                 val cb = awaiting
-                if (t.isNullOrBlank()) { heardText = getString(R.string.voice_not_caught); if (cb != null) { awaiting = null; cb(null) }; return }
+                if (t.isNullOrBlank()) { status(getString(R.string.voice_not_caught)); if (cb != null) { awaiting = null; cb(null) }; micState = MicState.TALK; return }
+                micState = MicState.THINKING // stays so until the answer is in (ask) or the question's reply is taken
                 heardText = t
                 heard.announceForAccessibility(t)
                 Speech.remember(this@AssistActivity, attempt)
-                if (cb != null) { awaiting = null; cb(t); return } // an answer to a question the assistant asked
+                if (cb != null) { awaiting = null; micState = MicState.TALK; cb(t); return } // an answer to a question the assistant asked
                 ask(t)
             }
             override fun onError(error: Int) {
@@ -313,10 +318,10 @@ class AssistActivity : Activity() {
                 if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && retries++ < 2) {
                     main.postDelayed({ listen() }, 600); return
                 }
-                heardText = when (error) {
+                status(when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> getString(R.string.voice_not_heard)
                     else -> getString(R.string.voice_cannot_listen, Speech.why(error))
-                }
+                })
                 awaiting?.let { awaiting = null; it(null) }
             }
             override fun onReadyForSpeech(p: Bundle?) { ready = true; glow.burst() } // the mic is open: flare
@@ -333,7 +338,7 @@ class AssistActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) listen() else heardText = getString(R.string.voice_mic_off)
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) listen() else status(getString(R.string.voice_mic_off))
     }
 
     /** Send what was said to the "Voice" chat and wait for the answer. */
@@ -341,6 +346,7 @@ class AssistActivity : Activity() {
         busy = true
         answerText = getString(R.string.voice_thinking)
         setMicEnabled(false)
+        micState = MicState.THINKING
         io.execute {
             val (reply, listenAfter) = try { send(text) } catch (e: Exception) { getString(R.string.voice_went_wrong) to false }
             main.post {

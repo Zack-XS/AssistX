@@ -460,7 +460,11 @@ class MainActivity : Activity() {
     private fun askForMicrophoneOnce() {
         if (prefs.getBoolean("asked_mic", false)) return
         prefs.edit().putBoolean("asked_mic", true).apply()
-        if (hasMic()) return
+        if (hasMic()) {
+            // The mic came first: alarms and reminders still need to be allowed to show.
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_MIC)
+            return
+        }
         dlg()
             .setTitle(R.string.mic_title)
             .setMessage(R.string.mic_message)
@@ -778,6 +782,7 @@ class MainActivity : Activity() {
      * or faster than 10 a second.
      */
     private var lastHaptic = 0L
+    private var primitives: HashSet<Int>? = null
 
     private fun haptic(kind: String) {
         if (!prefs.getBoolean("haptics", true)) return
@@ -791,8 +796,9 @@ class MainActivity : Activity() {
         lastHaptic = nowMs
         val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
         if (!v.hasVibrator()) return
+        val prims = primitives ?: HashSet<Int>().also { s -> for (p in 1..8) if (v.areAllPrimitivesSupported(p)) s.add(p); primitives = s } // asked once, not on every buzz
         fun comp(vararg parts: Triple<Int, Float, Int>): VibrationEffect? {
-            if (!v.areAllPrimitivesSupported(*parts.map { it.first }.toIntArray())) return null
+            if (!parts.all { it.first in prims }) return null
             val c = VibrationEffect.startComposition()
             for ((prim, scale, delay) in parts) c.addPrimitive(prim, scale, delay)
             return c.compose()

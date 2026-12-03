@@ -78,6 +78,7 @@ class RingActivity : Activity() {
         }
         // The clock keeps time while it rings, follows the 12 or 24 hour setting, and shrinks instead of clipping.
         box.addView(TextClock(this).apply {
+            contentDescription = getString(R.string.alarm)
             format24Hour = "H:mm"
             format12Hour = "h:mm"
             maxLines = 1
@@ -108,6 +109,7 @@ class RingActivity : Activity() {
             }
         }
         setContentView(scroll)
+        scroll.announceForAccessibility(now.optString("text").ifBlank { getString(R.string.alarm) }) // TalkBack users hear that it is ringing
         RingService.listener = { runOnUiThread { if (RingService.current == null) finish() } }
     }
 

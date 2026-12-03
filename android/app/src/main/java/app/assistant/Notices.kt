@@ -129,7 +129,8 @@ object Notices {
         try {
             nm.notify("notice", id, b.build())
             // One summary keeps several notices together in the shade.
-            nm.notify("notice-group", 0, Notification.Builder(ctx, CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setGroup("notices").setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(pi).build())
+            val openApp = PendingIntent.getActivity(ctx, 999, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm.notify("notice-group", 0, Notification.Builder(ctx, CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).setGroup("notices").setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(openApp).build())
         } catch (e: SecurityException) { /* notifications are off for this app */ }
     }
 }
@@ -143,7 +144,7 @@ class NoticeAction : android.content.BroadcastReceiver() {
         val n = intent.getLongExtra(EXTRA_N, 0)
         /** Not sent: the notice says so and a tap runs the same action again. */
         fun retry(msg: Int) {
-            val p = PendingIntent.getBroadcast(ctx, (nid and 0xFFFF) * 4 + 7, Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val p = PendingIntent.getBroadcast(ctx, (nid and 0xFFFF) * 4 + (if (intent.action == SNOOZE) 1 else 3), Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(msg)).setGroup("notices").setContentIntent(p).setAutoCancel(true).build())
         }
         if (intent.action == NOT_USEFUL) {

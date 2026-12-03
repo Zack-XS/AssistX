@@ -1,7 +1,11 @@
 <!doctype html>
-<html lang="en" data-theme="system"><head><meta charset="utf-8"><title>Assistant</title>
+<html lang="en" data-theme="system"><head><meta charset="utf-8"><title>AssistX</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:,">
+<!-- First paint: pick the saved theme before any CSS paints. The id keeps it out of the Android hash policy, which hashes only the bare main script below; there the CSS media query and the native window colour cover the first frame. -->
+<script id="theme-boot">try{var t=localStorage.getItem("theme")||"system",d=document.documentElement;d.dataset.theme=t;d.dataset.resolved=t=="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t}catch(e){}</script>
 <!-- The page reads the account token. Only its own inline script may run; no outside code, frames or form posts.
      The Android app adds a stricter hash-based policy for its bundled copy. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
@@ -12,7 +16,7 @@ html[data-resolved=dark]{--page:#000;--card:#111;--raised:#1a1a1a;--line:#262626
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0}
 /* The app passes the bar sizes in (--sat, --sab ...); each .view keeps clear of them, the page colour still fills them. */
-body{background:var(--page);color:var(--text);font:16px/1.45 "Inter","Space Grotesk",ui-sans-serif,system-ui,-apple-system,sans-serif}
+body{background:var(--page);color:var(--text);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Roboto","Segoe UI",sans-serif}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
 svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -711,6 +715,179 @@ html[data-resolved=dark] .qa{border:1px solid var(--line)}
 #tour .tlog b{display:block;margin-bottom:2px}
 #tour .tlog div div{color:var(--mute);line-height:1.45;white-space:pre-wrap}
 @media (prefers-reduced-motion:no-preference){#tour .tspot{transition:all .3s var(--ease)}#tour .tcard{animation:rise .35s var(--ease) both}}
+/* ---------- round 2: contrast, touch size, states, themes (ui-perfect 2026-12-02) ---------- */
+/* Tokens added here are the ones this block uses; older rules keep their literals (shortcut: migrate when each rule is next touched). */
+:root{color-scheme:light;--on-bad:#fff;--on-ok:#fff;--line-strong:#8a8a8a;--touch:48px;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Roboto Mono",monospace;--dur-quick:150ms;--dur-base:240ms;--dur-slow:320ms;--dur-page:420ms;--z-toast:70}
+html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--field:#212121;--shadow:0 0 0 1px var(--line)}
+/* First paint when the head script could not run (the Android page policy): follow the phone. */
+@media (prefers-color-scheme:dark){html:not([data-resolved]){color-scheme:dark;--page:#000;--card:#111;--raised:#1a1a1a;--line:#262626;--text:#ededed;--mute:#8f8f8f;--ink:#ededed;--on-ink:#0a0a0a;--accent:#ededed;--on-accent:#0a0a0a;--accent-soft:#ededed1a;--bubble:#1c1c1c;--field:#212121;--ok:#43c076;--warn:#e2a826;--bad:#ff6b63;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--line-strong:#707070;--code:#0a0a0a;--scrim:rgba(0,0,0,.56);--shadow:0 0 0 1px var(--line);--shadow-raised:0 0 0 1px var(--line)}}
+body{font-family:ui-sans-serif,system-ui,-apple-system,"Roboto","Segoe UI",sans-serif;line-height:1.5}
+::placeholder{color:var(--mute);opacity:1}
+/* One edge in both themes: a ring, never a border that moves the layout. */
+html[data-resolved=dark] :is(.card,.setrow,.group,.htile,.qa,.laddbar,#chatMenu){border:0}
+#f{box-shadow:none;border-color:var(--line-strong);border-radius:28px;gap:8px}
+/* Edges of inputs reach 3:1. */
+.field input,.field select,select,textarea.note,#searchbar input,.mfield select,.mem select,.ment .macts select,#chatMenu select,.msearch,.start,.pill:not(.solid),.adays button:not(.on),.tag.pick:not(.on){border-color:var(--line-strong)}
+.pill.solid{border-color:var(--ink)}
+.msearch,.laddbar{background:var(--field)}
+.laddbar{box-shadow:0 0 0 1px var(--line-strong)}
+.field input:focus-visible,.field select:focus-visible,#searchbar input:focus-visible,textarea.note:focus-visible{outline:2px solid var(--ink);outline-offset:1px;border-color:var(--ink)}
+.laddbar:focus-within,.msearch:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+/* Status colours carry their own readable text colour. */
+#send.stop,#send.live,.toast.bad,.pill.solid.bad{color:var(--on-bad)}
+.litem.done .lcheck{color:var(--on-ok)}
+/* Switch: off has a visible edge, thumb and track keep 3:1 in both themes; 48px hit area. */
+.switch input{background:var(--field);box-shadow:inset 0 0 0 1.5px var(--mute)}
+.switch input:checked{background:var(--ink);box-shadow:none}
+.switch::after{background:var(--mute);box-shadow:none}
+.switch:has(input:checked)::after{background:var(--on-ink)}
+.switch::before{content:"";position:absolute;inset:-9px -4px}
+/* Segments: the chosen one is ink. */
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink);box-shadow:none}
+.seg button,.pill,.link,.iconbtn,.round,.ladd-btn,.lx{min-height:var(--touch)}
+.seg button{display:flex;align-items:center;justify-content:center}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.iconbtn,.round,.lx,.ladd-btn{min-width:var(--touch)}
+.iconbtn{width:var(--touch);height:var(--touch)}
+.round{width:var(--touch);height:var(--touch)}
+.ladd-btn{width:var(--touch);height:var(--touch);border-radius:16px}
+.link{min-height:var(--touch);padding:0 6px;margin:-12px -6px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.lx{width:var(--touch);height:var(--touch);opacity:1;margin-right:-8px}
+.lcheck{position:relative}
+.lcheck::after{content:"";position:absolute;inset:-11px}
+.adays button{flex:1 1 0;min-width:0;max-width:var(--touch);width:auto;height:var(--touch);border-color:var(--line-strong)}
+.adays button.on{border-color:var(--ink)}
+.mm .ctl button{width:var(--touch);height:var(--touch)}
+.mmlinks .pill,.daypick button{min-height:var(--touch)}
+.tag button{min-width:var(--touch);min-height:36px}
+.turn>summary{min-height:44px}
+.acts button{min-height:44px;padding:0 12px}
+.apr .pill{min-height:var(--touch)}
+#chatMenu .menuitem{min-height:var(--touch);display:flex;align-items:center}
+#subhead{gap:4px}
+.top .row{gap:4px!important}
+.top .iconbtn:last-child{margin-right:-10px}
+.badge{top:10px;right:11px;width:10px;height:10px}
+/* Disabled reads as disabled. */
+.pill:disabled:not(.loading),.ladd-btn:disabled,.iconbtn:disabled,.round:disabled,.lcheck:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
+.linkrow:disabled{color:var(--mute);cursor:not-allowed}
+/* Press and hover for every tappable row; ripple stays on grouped rows. */
+.item:active,.qa:active,.start:active,.cal button:active,.seg button:not([aria-pressed=true]):active,.round:active,.menuitem:active{background-color:var(--field)}
+.link:active{opacity:.6}
+@media (hover:hover){.item:hover,.qa:hover,.start:hover{background-color:var(--field)}.item:hover{border-radius:12px}}
+/* Focus rings that stay visible on ink fills. */
+#updbar :focus-visible,.toast :focus-visible{outline-color:var(--on-ink)}
+.pill.solid:focus-visible,.cal button.sel:focus-visible,#send:focus-visible{outline-offset:3px}
+/* Cards that carry a state keep an edge in both themes. */
+.card.needs{border-left:0;box-shadow:0 0 0 1.5px var(--warn)}
+.card.ringing,html[data-resolved=dark] .card.ringing{border:0;box-shadow:0 0 0 2px var(--bad)}
+.needs .cardhead svg{color:var(--warn)}
+.mdoubt{color:color-mix(in srgb,var(--warn) 80%,var(--text))}
+/* Text that was faded to show state keeps full strength; the state gets a colour and a word. */
+.arow.off .atm,.arow.off .asub,.card.alarm.off .tm,.card.alarm.off .sub{opacity:1;color:var(--mute)}
+.litem.done .ltext .t{opacity:1;color:var(--mute);text-decoration:line-through}
+.mlabel,.ment .msrcline small{opacity:1}
+.cal button.out{opacity:1;color:var(--mute);font-weight:400}
+.cal button{height:var(--touch)}
+.card.calcard{padding:16px 10px}
+.card.calcard .monthbar{margin:-6px 0 4px}
+.cal{gap:2px 0}
+.mm .tw{stroke-opacity:1}
+.mm .x{opacity:.18}
+/* Labels in sentence case, like the docs say. */
+.date,.sect,.mmkind{text-transform:none;letter-spacing:.01em;font-size:13px;font-weight:500}
+.sect{font-size:14px;font-weight:600}
+.sub{font-size:14px}
+.group .setrow small,.htile small,#subBody .tog .sub{font-size:14px}
+/* Type: numbers do not jitter; long words do not break the card. */
+.big,.ring .pct,.cal button,.meta,.step .t,.mono,.sub,.lcount,.atm,.anext-in,.tm{font-variant-numeric:tabular-nums}
+h1,h2,h3,.greet,.t{text-wrap:balance}
+.bot p,.sub{text-wrap:pretty}
+.me,.bot,.step,.kv span,.setrow b,.item .t,.sub{overflow-wrap:anywhere;word-break:normal}
+.kv>*{min-width:0}
+.mono,.bot code,.apr pre.cmd,.secret,.turn .st,.step .t,.sys{font-family:var(--font-mono)}
+.item .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.item .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.alarm .tm,.atm{font-size:32px}
+.big{font-size:clamp(32px,10vw,44px);font-weight:600}
+.ring .pct{font-size:20px;font-weight:600}
+.card h3{font-size:17px;line-height:24px}
+/* Headers and edges line up: the view already clears the status bar. */
+.top{padding:max(20px,env(safe-area-inset-top)) 20px 14px 26px}
+#subhead{padding:max(14px,env(safe-area-inset-top)) 14px 10px}
+#subhead h2{min-width:0;font-size:26px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#chatMenu{top:calc(max(20px,env(safe-area-inset-top)) + 56px)}
+.overview{gap:16px}.overview>div:first-child{min-width:0}
+@media (max-width:340px){.ring,.ring svg{width:80px;height:80px}}
+.ring .track{stroke:color-mix(in srgb,var(--text) 14%,var(--card))}
+.ring circle:last-child{transition:stroke-dasharray .5s var(--ease)}
+/* Tab bar: a pill and a heavier label say "here"; nothing scales or lifts. */
+#tabs button{min-width:0;min-height:56px;justify-content:center}
+#tabs button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tabs button[aria-current=page] svg,#tabs button[aria-current=page]:active svg{transform:none;stroke-width:1.9}
+#tabs button::before{top:50%;height:32px;margin-top:-26px;width:56px;margin-left:-28px;background:color-mix(in srgb,var(--text) 10%,var(--card))}
+/* Chat */
+#msg{padding:12px 8px;max-height:calc(6 * 1.4em + 24px)}
+.bot code,.bot pre{background:color-mix(in srgb,var(--text) 7%,var(--bubble))}
+.bot pre{border:1px solid var(--line);padding:12px 16px;font:13px/1.55 var(--font-mono);tab-size:2;overscroll-behavior-x:contain}
+.bot code{font-size:.875em;line-height:inherit;overflow-wrap:anywhere;font-family:var(--font-mono)}
+.bot a{text-decoration-thickness:1.5px;text-underline-offset:3px;font-weight:500}
+.bot a:active{opacity:.6}
+.bot h3{font:600 18px/1.35 inherit;margin:14px 0 6px}.bot h4{font:600 16px/1.4 inherit;margin:12px 0 4px}
+.bot blockquote{margin:0 0 10px;padding-left:12px;border-left:2px solid var(--line);color:var(--mute)}
+.bot hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.msgwrap,.mewrap{min-width:0}
+/* Copy shows when a reply is opened, or on hover with a mouse; it takes no room otherwise. */
+.acts{display:none;opacity:1}
+.msgwrap.open .acts,.msgwrap:focus-within .acts{display:flex}
+@media (hover:hover){.msgwrap:hover .acts{display:flex}}
+.sys{font-size:14px;line-height:1.5;text-align:center;padding:8px 12px}
+.sys.err{color:var(--bad)}
+.step pre{font-size:12px}
+.me.pending{opacity:.7}
+.meta.warn{color:var(--warn)}
+.daysep{align-self:center;font-size:12px;font-weight:500;color:var(--mute);margin:8px 0}
+.typing{min-height:48px;align-items:center}.typing i{width:8px;height:8px}
+#cards{max-height:45dvh;overflow:auto;overscroll-behavior:contain}
+.apr pre{max-height:30dvh}
+.apr input[type=text]{flex:1 1 160px;min-width:0;background:var(--field);border:1px solid var(--line-strong);border-radius:14px;padding:12px 14px;min-height:var(--touch)}
+.apr.danger{border:1px solid var(--bad);box-shadow:0 0 0 1px var(--bad)}
+#f.listening{border-color:var(--bad)}
+/* Sub page and toasts */
+#toasts{z-index:var(--z-toast);bottom:calc(var(--sab,0px) + var(--toast-lift,96px))}
+#subpage.on-sub{--toast-lift:24px}
+.toast{padding:12px 16px}
+#tour .tcard{max-height:calc(100dvh - var(--sat,0px) - var(--sab,0px) - 32px);overflow:auto}
+#tour .tlog{max-height:min(50vh,360px)}
+#updbar{background:var(--raised);color:var(--text);box-shadow:0 1px 0 var(--line);padding:calc(var(--sat,0px) + 8px) 16px 8px;z-index:auto}
+#app:has(#updbar) #views{--sat:0px}
+#app:has(#updbar) #subpage{top:var(--updH,var(--sat,0px))}
+.rowact.skipped :is(.t,.sub){color:var(--mute)}.rowact.skipped .t{text-decoration:line-through}
+#updbar .ubtn{background:var(--field);color:var(--text);min-height:44px;padding:0 16px;font-size:14px}
+#updbar .ubtn.solid{background:var(--ink);color:var(--on-ink)}
+#updbar .ublog{background:var(--field)}
+/* Progress meters: one look. */
+.lbar,.setupbar,.hbar,.bar{background:color-mix(in srgb,var(--mute) 22%,var(--card))}
+/* Rows with actions wrap on small phones. */
+.item{flex-wrap:nowrap}
+.rowact{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rowact>.main{flex:1 1 200px;min-width:0}
+.safeline:first-of-type{border-top:0}
+.card>.item+.item,.card>div+div>.item{border-top:1px solid var(--line)}
+.card>.item:first-of-type,.cardhead+.item,.cardhead+div>.item{border-top:0}
+.empty{padding:16px 0}
+.quickacts .qa{min-height:112px}.qa small{font-size:14px}
+/* Connect page */
+#connect .cx-foot{flex-wrap:wrap;row-gap:4px}
+.cx-err{display:flex;gap:8px;align-items:flex-start;color:var(--bad)}
+.rk{display:inline-block;margin-right:.35em}
+/* Windows high contrast and "more contrast" */
+@media (forced-colors:active){.card,.group,.setrow,#tabs,#f,.htile,.qa,.laddbar{border:1px solid CanvasText}.switch input{border:2px solid ButtonText}.switch input:checked{background:Highlight}.seg button[aria-pressed=true],.cal button.sel,.tag.pick.on{outline:2px solid Highlight}.lbar i,.hbar i,.setupbar i{background:Highlight}}
+@media (prefers-contrast:more){:root{--line:#767676;--mute:#4a4a4a;--line-strong:#595959}html[data-resolved=dark]{--line:#8f8f8f;--mute:#b5b5b5;--line-strong:#a0a0a0}}
+/* Reduced motion: no press scale, no spring, no skeleton shimmer, a still busy bar. */
+@media (prefers-reduced-motion:reduce){.pill:active,.iconbtn:active,#send:active,.ladd-btn:active,.lcheck:active,.adays button:active,#tabs button:active svg{transform:none}.skel i{animation:none}.typing i{animation:none;opacity:.6}#connect .cx-bar::before{animation:none;left:0;width:100%;opacity:.4}.aring .cardhead svg{animation:none}.ripple{display:none}}
+@media (prefers-reduced-motion:no-preference){.me,.mewrap,.msgwrap{animation:rise .28s var(--ease) both}#send svg{animation:iconin .16s var(--ease) both}@keyframes iconin{from{opacity:0;transform:scale(.7)}}.skel i{transform:none}}
+@media (max-height:520px){#tabs{display:none}.top{padding-bottom:6px}.top h1{font-size:24px}}
 </style></head>
 <body>
 <div id="app">
@@ -762,8 +939,9 @@ html[data-resolved=dark] .qa{border:1px solid var(--line)}
     <button type="button" data-view="chat"></button>
     <button type="button" data-view="settings"></button>
   </nav>
-  <section id="subpage" hidden aria-live="polite"><div id="subhead"><button class="iconbtn" id="subback" type="button" aria-label="Back"></button><h2 id="subTitle"></h2></div><div id="subBody"></div></section>
+  <section id="subpage" hidden role="region" aria-labelledby="subTitle"><div id="subhead"><button class="iconbtn" id="subback" type="button" aria-label="Back"></button><h2 id="subTitle" tabindex="-1"></h2></div><div id="subBody"></div></section>
   <section id="connect" hidden></section>
+  <div id="toasts" role="status" aria-live="polite"></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -798,9 +976,12 @@ for (const P of [Element.prototype, DocumentFragment.prototype]) for (const m of
 }
 // A short note at the bottom, above the tabs.
 function toast(text, bad) {
-  let box = document.getElementById("toasts"); if (!box) { box = h("div", { id: "toasts", "aria-live": "polite" }); $("app").append(box); }
+  const box = $("toasts");
+  if ([...box.children].some(x => x.textContent === text)) return; // the same message is already showing
+  while (box.children.length >= 2) box.firstChild.remove();
   const t = h("div", { class: "toast" + (bad ? " bad" : "") }, h("span", { text }));
-  box.append(t); setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, 2800);
+  // Errors stay longer (about 1s per 5 words, at least 5s); the live region exists from the start so the first one is read.
+  box.append(t); setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 260); }, bad ? Math.max(5000, text.split(/\s+/).length * 200) : Math.max(2800, text.length * 60));
 }
 // While something loads: soft grey lines that shimmer, instead of the word "Loading".
 // Put new content into a screen without flicker (issue #8):
@@ -844,6 +1025,11 @@ const ICONS = {
   list: '<path d="M11 6h10"/><path d="M11 12h10"/><path d="M11 18h10"/><path d="m3 6 1.5 1.5L7 5"/><path d="m3 12 1.5 1.5L7 11"/><path d="m3 18 1.5 1.5L7 17"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/>',
   box: '<rect x="4" y="4" width="16" height="16" rx="4"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+  repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+  terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
   tick: '<path d="M20 6 9 17l-5-5"/>',
   minus: '<path d="M5 12h14"/>',
   fit: '<path d="M3 9V5a2 2 0 0 1 2-2h4"/><path d="M15 3h4a2 2 0 0 1 2 2v4"/><path d="M21 15v4a2 2 0 0 1-2 2h-4"/><path d="M9 21H5a2 2 0 0 1-2-2v-4"/>',
@@ -892,7 +1078,7 @@ function netBar() {
 function netState(ok) {
   if (ok === netOk) return;
   netOk = ok; netBar();
-  if (ok) { hap("success"); flushOutbox(); }
+  if (ok) flushOutbox(); // background event: no buzz
 }
 let flushing = false;
 async function flushOutbox() {
@@ -917,23 +1103,27 @@ setTimeout(netBar, 0);
 /* ---------- vibration ---------- */
 // Short sound effects (message sent, error, approval asked) come from the phone app; one switch in Settings, General.
 const sfx = n => { try { if (NA && NA.sfx && opt("sfx", true)) NA.sfx(n); } catch (e) { /* not in the app */ } };
-let lastTick = 0, lastTalk = 0;
+// One buzz per action, at most 10 a second. Nothing buzzes for streamed text, background sync or plain taps.
+let lastBuzz = 0;
+const HAP = { tick: 5, select: 5, click: 10, toggle: 10, heavy: 20, success: [8, 30, 8], error: [10, 40, 10], attention: [6, 24, 12] };
 function hap(kind = "tick") {
   if (!opt("haptics", true)) return;
-  const n = Date.now(); if ((kind === "tick" || kind === "select") && n - lastTick < 40) return; lastTick = n;
+  const n = Date.now(); if (n - lastBuzz < 100) return; lastBuzz = n;
   try {
     if (NA && NA.haptic) NA.haptic(kind);
-    else if (navigator.vibrate) navigator.vibrate(kind === "heavy" ? 20 : kind === "success" ? [10, 40, 10] : kind === "error" ? [30, 40, 30] : kind === "click" ? 10 : 5);
+    else if (navigator.vibrate) navigator.vibrate(HAP[kind] || 5);
   } catch (e) { /* no vibration here */ }
 }
-const hapTalk = () => { const n = Date.now(); if (n - lastTalk > 140) { lastTalk = n; hap("tick"); } };
-// Every tap ticks; picking a tab or a choice gives a softer "select"; a switch gives its own "toggle".
+// Picking a tab or a choice gives a soft "select"; a switch gives its own "toggle" (below). Other buttons buzz where they act.
 document.addEventListener("click", e => {
   const t = e.target; if (t.closest(".switch")) return;
   if (t.closest("#tabs button,.seg button,[role=tab]")) hap("select");
-  else if (t.closest("button.solid,.pill.solid")) hap("click");
-  else if (t.closest("button,summary,select,.setrow,.item,.start")) hap("tick");
 }, true);
+// The edge of a switch (outside the 50x30 track) toggles it too: a 48px target.
+document.addEventListener("click", e => {
+  const sw = e.target.closest && e.target.closest(".switch"); if (!sw) return;
+  const i = sw.querySelector("input"); if (i && e.target !== i && !i.disabled && !sw.closest("label")) i.click();
+});
 document.addEventListener("change", e => { if (e.target.closest(".switch")) hap("toggle"); }, true);
 // Material-style ripple: a soft circle grows from the finger and fades when you let go.
 const RIPPLE = ".group .setrow,.pill,.linkrow,.tapkv";
@@ -959,6 +1149,8 @@ function applyTheme(skipNative) {
   const pick = localStorage.getItem("theme") || "system";
   document.documentElement.dataset.theme = pick;
   document.documentElement.dataset.resolved = pick === "system" ? (mq.matches ? "dark" : "light") : pick;
+  const tc = document.querySelectorAll('meta[name=theme-color]'); // one colour for the chosen theme, whatever the phone says
+  tc.forEach((m, i) => { if (i) m.remove(); else { m.removeAttribute("media"); m.content = getComputedStyle(document.documentElement).getPropertyValue("--page").trim(); } });
   if (skipNative !== true) nativeBars();
 }
 function nativeBars() {
@@ -985,8 +1177,14 @@ function applyThemeSplit() {
 /* ---------- views and tabs ---------- */
 let view = "home";
 const TABS = { home: ["home", "Home"], plan: ["calendar", "Plan"], chat: ["chat", "Assistant"], settings: ["gear", "Settings"] };
+for (const t of document.querySelectorAll(".top h1")) t.tabIndex = -1; // focus can land here when a page closes
 for (const b of document.querySelectorAll("#tabs button")) {
-  const [ic, label] = TABS[b.dataset.view]; b.append(icon(ic, 24), h("span", { text: label })); b.onclick = () => show(b.dataset.view);
+  const [ic, label] = TABS[b.dataset.view]; b.append(icon(ic, 24), h("span", { text: label })); b.setAttribute("aria-label", label);
+  b.onclick = () => {
+    const v = b.dataset.view; // the same tab again: back to the top, no blink and no replay
+    if (v === view && $("subpage").hidden) { const sc = $("v-" + v).querySelector(".scroll,#chatScroll"); if (sc) sc.scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" }); return; }
+    show(v);
+  };
 }
 const ORDER = ["home", "plan", "chat", "settings"];
 function show(v) {
@@ -1039,12 +1237,16 @@ function vtShape(open) {
 }
 function openSubNow(title, build) {
   $("subTitle").textContent = title; const sp = $("subpage"); const was = sp.hidden; sp.hidden = false;
-  if (was) { const v = $("views"); v.classList.remove("back"); v.classList.add("under"); }
+  if (was) { const v = $("views"); v.classList.remove("back"); v.classList.add("under");
+    // The page behind stays out of reach of keyboards and screen readers; focus starts on the title.
+    sp._from = document.activeElement; v.inert = true; $("tabs").inert = true; sp.classList.add("on-sub"); $("subTitle").focus({ preventScroll: true }); }
   sp.classList.add("fresh"); clearTimeout(sp._t); sp._t = setTimeout(() => sp.classList.remove("fresh"), 700);
   subRebuild = () => { const b = $("subBody"); b.replaceChildren(); build(b); };
   subRebuild(); $("subBody").scrollTop = 0;
 }
-function closeSub() { $("subpage").classList.remove("noanim"); const v = $("views"); if ($("subpage").classList.contains("vt")) v.classList.remove("under"); if (v.classList.contains("under")) { v.classList.remove("under"); v.classList.add("back"); setTimeout(() => v.classList.remove("back"), 400); } $("subpage").hidden = true; subRebuild = null; if (view === "home") renderHome(); if (view === "plan") renderPlan(); }
+function closeSub() { const sp0 = $("subpage"), wasOpen = !sp0.hidden, from = sp0._from; sp0._from = null; $("views").inert = false; $("tabs").inert = false; sp0.classList.remove("on-sub");
+  if (wasOpen) requestAnimationFrame(() => { if (from && from.isConnected && from.offsetParent !== null) from.focus({ preventScroll: true }); else { const h1 = document.querySelector(".view.on h1"); if (h1) h1.focus({ preventScroll: true }); } });
+  $("subpage").classList.remove("noanim"); const v = $("views"); if ($("subpage").classList.contains("vt")) v.classList.remove("under"); if (v.classList.contains("under")) { v.classList.remove("under"); v.classList.add("back"); setTimeout(() => v.classList.remove("back"), 400); } $("subpage").hidden = true; subRebuild = null; if (view === "home") renderHome(); if (view === "plan") renderPlan(); }
 $("subback").append(icon("back", 24)); $("subback").onclick = closeSubSoft;
 function closeSubSoft() {
   const sp = $("subpage");
@@ -1072,10 +1274,12 @@ function closeSubSoft() {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("subpage").hidden) closeSubSoft(); });
 
 /* ---------- formatting ---------- */
+// "15:00" -> the phone's own clock style, so Home, Plan and alarms agree.
+const hm12 = s => { const [a, b] = String(s).split(":"); return new Date(2000, 0, 1, +a, +b).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
 const when = iso => {
   const d = new Date(iso), now = new Date(), t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
-  return (days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "long" })) + " \u00b7 " + t;
+  return (days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : Math.abs(days) > 6 ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : d.toLocaleDateString([], { weekday: "long" })) + " \u00b7 " + t;
 };
 const lvl = c => c >= 0.8 ? "hi" : c >= 0.5 ? "med" : "lo";
 const bar = c => h("span", { class: "bar " + lvl(c), title: "confidence " + c.toFixed(2) }, h("i", { style: "width:" + Math.round(c * 100) + "%" }));
@@ -1325,7 +1529,7 @@ function renderUpdBar() {
   const u = upd();
   let bar = document.getElementById("updbar");
   const show = u && ["available", "downloading", "ready", "error"].includes(u.state);
-  if (!show) { if (bar) bar.remove(); updOpen = false; return; }
+  if (!show) { if (bar) bar.remove(); updOpen = false; $("app").style.removeProperty("--updH"); return; }
   if (!bar) { bar = h("div", { id: "updbar", role: "status" }); $("app").prepend(bar); }
   const latest = u.latest || {}, installed = u.installed || {};
   const ready = u.state === "ready", busy = u.state === "downloading";
@@ -1338,6 +1542,7 @@ function renderUpdBar() {
       h("button", { class: "ubtn solid", type: "button", disabled: busy, onclick: () => ready ? NA.installUpdate() : NA.checkUpdate() }, label)),
     u.message ? h("div", { class: "ubnote", text: u.message }) : null,
     updOpen ? h("div", { class: "ublog" }, ...(news.length ? news : [{ versionName: latest.name, notes: latest.notes }]).map(x => h("div", { class: "ubitem" }, h("b", { text: x.versionName || "" }), h("div", { text: x.notes || "" })))) : null);
+  $("app").style.setProperty("--updH", bar.offsetHeight + "px"); // sub pages start under the bar, not behind it
 }
 setTimeout(renderUpdBar, 0);
 const upd = () => { try { return NA && NA.updateInfo ? JSON.parse(NA.updateInfo()) : null; } catch (e) { return null; } };
@@ -1370,8 +1575,8 @@ function appUpdates(b) {
     ver));
 }
 function toggle(label, hint, on, change) {
-  const input = h("input", { type: "checkbox", "aria-label": label }); input.checked = on; input.onchange = () => change(input.checked);
-  return h("div", { class: "tog" }, h("div", {}, h("div", { text: label }), hint ? h("div", { class: "sub", text: hint }) : null), h("span", { class: "switch" }, input));
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": label }); input.checked = on; input.onchange = () => change(input.checked);
+  return h("label", { class: "tog" }, h("div", {}, h("div", { text: label }), hint ? h("div", { class: "sub", text: hint }) : null), h("span", { class: "switch" }, input));
 }
 function subGeneral(b) { subGeneralMain(b); appUpdates(b); }
 function subGeneralMain(b) {
@@ -1388,6 +1593,8 @@ function subGeneralMain(b) {
   b.append(h("div", { class: "sect", text: "Feel" }), h("div", { class: "card" },
     toggle("Vibration", null, opt("haptics", true), v => { setOpt("haptics", v); hap("click"); }),
     toggle("Sounds", null, opt("sfx", true), v => { setOpt("sfx", v); try { NA && NA.setSfx && NA.setSfx(v); } catch (e) {} if (v) sfx("send"); })));
+  b.append(h("div", { class: "sect", text: "Help" }), h("div", { class: "card" },
+    h("div", { class: "kv" }, h("span", { text: "App tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Run tour"))));
   b.append(h("div", { class: "sect", text: "Account" }), h("div", { class: "card" },
     h("div", { class: "kv" }, h("span", { text: "Signed in as" }), h("b", { text: localStorage.getItem("lastUser") || "owner" })),
     h("button", { class: "linkrow bad", type: "button", onclick: () => { sessionStorage.clear(); try { NA && NA.forgetDevice && NA.forgetDevice(); NA && NA.clearConfig(); } catch (e) { /* not in the app */ } cfg.tok = ""; closeSub(); showConnect(); } }, "Sign out")));
@@ -2091,7 +2298,7 @@ let calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1), cal
 for (const bt of $("planSeg").children) bt.onclick = () => setPlanTab(bt.dataset.p);
 $("planAdd").append(icon("plus", 24));
 $("planAdd").onclick = () => planTab === "cal" ? editEvent(null, calSel) : planTab === "list" ? newList() : editAlarm(null);
-function setPlanTab(p) { planTab = p; localStorage.setItem("planTab", p); $("planBody").dataset.enter = "1"; renderPlan(); }
+function setPlanTab(p) { planTab = p; localStorage.setItem("planTab", p); $("planBody").dataset.enter = "1"; $("planBody").replaceChildren(skel()); renderPlan(); } // the old tab's cards never sit under the new segment
 // The phone app opens these from its home-screen shortcuts.
 window.__open = what => {
   if (what === "calendar" || what === "new-event") { planTab = "cal"; show("plan"); if (what === "new-event") editEvent(null, calSel); }
@@ -2129,7 +2336,7 @@ function repeatsByDay(items, start, last) {
 }
 async function planCalendar(body, gen) {
   const first = calMonth, start = new Date(first); start.setDate(1 - first.getDay());
-  const cells = Math.ceil((first.getDay() + new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()) / 7) * 7;
+  const cells = 42; // always six rows, so the cards below do not jump between months
   const end = new Date(start); end.setDate(start.getDate() + cells - 1);
   const later = new Date(Math.max(end.getTime(), Date.now() + 14 * 86400000));
   const [r, jobs] = await Promise.all([api("GET", "/v1/calendar/events?skipped=1&from=" + ymd(start) + "&to=" + ymd(later)), api("GET", "/v1/jobs")]);
@@ -2140,32 +2347,34 @@ async function planCalendar(body, gen) {
   // ones (every day, chosen days, every week) sit on every day they apply, so "every day" shows on every day of the month.
   const remBy = repeatsByDay((jobs.items || []).filter(j => j.status === "active" && !j.event_id), start, later);
   const draw = () => {
-    const today = ymd(new Date());
-    const grid = h("div", { class: "cal", role: "grid", "aria-label": first.toLocaleDateString([], { month: "long", year: "numeric" }) },
-      DAYS.map(d => h("div", { class: "dow", text: d[0] })));
+    const today = ymd(new Date()), keep = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k;
+    const grid = h("div", { class: "cal", role: "group", "aria-label": first.toLocaleDateString([], { month: "long", year: "numeric" }) },
+      DAYS.map(d => h("div", { class: "dow", "aria-hidden": "true", text: d[0] })));
     for (let i = 0; i < cells; i++) {
       const d = new Date(start); d.setDate(start.getDate() + i); const k = ymd(d), n = (byDay[k] || []).filter(e => !e.skipped).length + (remBy[k] || []).filter(j => !j.skipped).length;
       grid.append(h("button", { type: "button", class: [d.getMonth() !== first.getMonth() && "out", k === today && "today", k === calSel && "sel"].filter(Boolean).join(" "),
-        "aria-label": d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) + (n ? ", " + n + " planned" : ""), "aria-pressed": String(k === calSel),
+        "aria-label": d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) + (n ? ", " + n + " planned" : ""), "aria-pressed": String(k === calSel), "data-k": k, "aria-current": k === today ? "date" : null,
         onclick: () => { calSel = k; if (d.getMonth() !== first.getMonth()) { calMonth = new Date(d.getFullYear(), d.getMonth(), 1); renderPlan(); } else draw(); } },
         h("span", { text: d.getDate() }), h("span", { class: "dots" }, Array.from({ length: Math.min(n, 3) }, () => h("i")))));
     }
-    const move = by => { calMonth = new Date(first.getFullYear(), first.getMonth() + by, 1); renderPlan(); };
+    const move = by => { calMonth = new Date(first.getFullYear(), first.getMonth() + by, 1);
+      const t = month.querySelector("h3"); if (t) t.textContent = calMonth.toLocaleDateString([], { month: "long", year: "numeric" }); // the title answers at once
+      return renderPlan(); };
     let x0 = null; grid.onpointerdown = e => { x0 = e.clientX; };
     grid.onpointerup = e => { if (x0 != null && Math.abs(e.clientX - x0) > 60) move(e.clientX < x0 ? 1 : -1); x0 = null; };
-    const month = h("div", { class: "card" },
+    const month = h("div", { class: "card calcard" },
       h("div", { class: "monthbar" }, h("button", { class: "iconbtn", type: "button", "aria-label": "Last month", onclick: () => move(-1) }, icon("back", 20)),
         h("h3", { text: first.toLocaleDateString([], { month: "long", year: "numeric" }) }),
         (calSel !== today || first.getMonth() !== new Date().getMonth()) ? h("button", { class: "pill", type: "button", onclick: () => { calSel = today; calMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1); renderPlan(); } }, "Today") : null,
         h("button", { class: "iconbtn", type: "button", "aria-label": "Next month", onclick: () => move(1) }, icon("chev", 20))), grid);
     const dayEvs = byDay[calSel] || [], dayRem = remBy[calSel] || [];
     // One day of something that repeats can be skipped without touching the other days; a skipped one stays visible, dimmed, with a way back.
-    const withAction = (main, label, fn, dim) => h("div", { style: "display:flex;align-items:center;gap:10px" + (dim ? ";opacity:.55" : "") }, h("div", { style: "flex:1;min-width:0" }, main),
-      h("button", { class: "pill", type: "button", style: "flex:none;font-size:13px", onclick: async () => { await fn(); hap("success"); try { syncPhone(); } catch (e) {} renderPlan(); } }, label));
+    const withAction = (main, label, fn, dim) => h("div", { class: "rowact" + (dim ? " skipped" : "") }, h("div", { class: "main" }, main),
+      h("button", { class: "pill", type: "button", onclick: async () => { await fn(); hap("success"); try { syncPhone(); } catch (e) {} renderPlan(); } }, label));
     const jobRow = j => h("button", { class: "item", type: "button", onclick: () => j.kind === "alarm" ? editAlarm(j) : openSub("Automation", subAutomation) },
       h("span", { class: "chip" }, icon(j.kind === "alarm" ? "clock" : "bell", 18)),
       h("span", { class: "grow" }, h("div", { class: "t", text: j.kind === "task" ? (j.name || j.text) : j.text }),
-        h("div", { class: "sub", text: j.next_run_local.slice(11, 16) + " \u00b7 " + (j.kind === "alarm" ? "alarm" : j.kind === "task" ? "automation" : j.ring ? "rings" : "reminder") + (j.skipped ? " \u00b7 skipped today" : j.repeats ? " \u00b7 repeats" : "") })), icon("chev", 18));
+        h("div", { class: "sub", text: hm12(j.next_run_local.slice(11, 16)) + " \u00b7 " + (j.kind === "alarm" ? "alarm" : j.kind === "task" ? "automation" : j.ring ? "rings" : "reminder") + (j.skipped ? " \u00b7 skipped today" : j.repeats ? " \u00b7 repeats" : "") })), icon("chev", 18));
     const rows = [
       ...dayEvs.map(e => e.repeat !== "none" ? (e.skipped ? withAction(evRow(e), "Restore", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel, undo: true }), true)
         : withAction(evRow(e), "Skip this day", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel }))) : evRow(e)),
@@ -2176,18 +2385,19 @@ async function planCalendar(body, gen) {
       h("div", { class: "cardhead" }, h("h3", { class: "grow", text: dayName(calSel) }), h("button", { class: "link", type: "button", onclick: () => editEvent(null, calSel) }, icon("plus", 16), "Add")),
       rows.length ? rows : h("div", { class: "empty", text: "Nothing planned. Tap Add, or ask the assistant." }));
     const next = evs.filter(e => !e.skipped && e.start.slice(0, 10) > calSel).slice(0, 6);
-    settle(body, [month, dayCard, next.length ? h("div", { class: "sect", text: "Coming up" }) : null, next.length ? h("div", { class: "card" }, next.map(e => evRow(e, true))) : null]);
+    settle(body, [month, dayCard, next.length ? h("div", { class: "sect", role: "heading", "aria-level": "2", text: "Coming up" }) : null, next.length ? h("div", { class: "card" }, next.map(e => evRow(e, true))) : null]);
+    if (keep) { const f = body.querySelector('[data-k="' + keep + '"]'); if (f && document.activeElement !== f) f.focus({ preventScroll: true }); } // a rebuild must not drop keyboard focus
   };
   draw();
 }
 function evRow(e, withDay) {
-  const t = e.all_day ? "All day" : e.start.slice(11, 16) + (e.end && e.end.slice(0, 10) === e.start.slice(0, 10) ? "–" + e.end.slice(11, 16) : "");
+  const t = e.all_day ? "All day" : hm12(e.start.slice(11, 16)) + (e.end && e.end.slice(0, 10) === e.start.slice(0, 10) ? "–" + hm12(e.end.slice(11, 16)) : "");
   return h("button", { class: "item", type: "button", onclick: () => editEvent(e.event_id) },
     h("span", { class: "chip" }, icon("calendar", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: e.title }),
       h("div", { class: "sub", text: (withDay ? dayName(e.start.slice(0, 10)) + " · " : "") + t + (e.location ? " · " + e.location : "") + (e.repeat !== "none" ? " · repeats" : "") })), icon("chev", 18));
 }
-function switchEl(label, on) { const i = h("input", { type: "checkbox", "aria-label": label }); i.checked = !!on; return [i, h("span", { class: "switch" }, i)]; }
+function switchEl(label, on) { const i = h("input", { type: "checkbox", role: "switch", "aria-label": label }); i.checked = !!on; return [i, h("span", { class: "switch" }, i)]; }
 function editEvent(id, day) {
   openSub(id ? "Edit event" : "New event", async b => {
     let e = null;
@@ -3173,15 +3383,17 @@ function applyOpts() {
 // in memory, only while you set up or manage accounts; the phone keeps just the account's own token.
 let srvTok = "", acctMode = false;
 const fld = (label, input) => h("label", { class: "field" }, h("span", { text: label }), input);
-const inp = (type, ph, val) => h("input", { type, placeholder: ph || "", value: val || "", autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
-const errLine = () => h("p", { class: "sub", role: "alert", style: "color:var(--bad);min-height:1.3em;margin:6px 0" });
+// ac: the autofill hint ("username", "current-password", "new-password"), so a password manager can help. "off" for codes.
+const inp = (type, ph, val, ac) => h("input", { type, placeholder: ph || "", value: val || "", autocomplete: ac || "off", name: ac && ac !== "off" ? ac : null, autocapitalize: "none", spellcheck: "false" });
+let errN = 0;
+const errLine = () => h("p", { class: "sub cx-err", id: "cxerr" + (++errN), role: "alert", style: "color:var(--bad);min-height:1.3em;margin:6px 0" });
 function connectView(...kids) { connectPage(kids, null); }
 // A connect page, set up like a phone's first-run screens: a step bar (1 server, 2 code, 3 account, 4 permissions),
 // the content sliding in (forward from the right, back from the left), and a footer row pinned to the bottom.
 let cxStep = 0;
 function connectPage(kids, foot, step) {
   const c = $("connect"), from = cxStep; step = step || from || 1; cxStep = step;
-  const bar = h("div", { class: "cx-steps", "aria-label": "Step " + step + " of 4" }, [1, 2, 3, 4].map(n => h("i", { class: n < step || (n === step && from === step) ? "on" : "" })));
+  const bar = h("div", { class: "cx-steps", role: "img", "aria-label": "Step " + step + " of 4" }, [1, 2, 3, 4].map(n => h("i", { class: n < step || (n === step && from === step) ? "on" : "" })));
   const main = h("div", { class: "cx-main cx-in", style: "--cx-dx:" + (step < from ? "-28px" : "28px") }, bar, ...kids);
   c.replaceChildren(h("div", { class: "cx-bar", "aria-hidden": "true" }), main, foot ? h("div", { class: "cx-foot cx-in" }, ...foot) : "");
   clearTimeout(cxLeave); c.classList.remove("busy", "cx-leave"); c.hidden = false; c.scrollTop = 0;
@@ -3217,7 +3429,12 @@ async function run(btn, fn) {
   try { return await fn(); } finally { btn.classList.remove("loading"); btn.disabled = false; c.classList.remove("busy"); }
 }
 const shake = el => { el.classList.remove("cx-shake"); void el.offsetWidth; el.classList.add("cx-shake"); };
-const fail = (err, el, text) => { err.textContent = text; if (el) shake(el); };
+// An error says it in words with an icon, is tied to the field, and clears when the person types again.
+const fail = (err, el, text) => {
+  err.replaceChildren(icon("alert", 16), h("span", { text })); if (el) shake(el);
+  if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) { el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", err.id);
+    el.addEventListener("input", () => { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); }, { once: true }); }
+};
 async function srv(method, path, body) {
   try { const r = await fetch(cfg.base + path, { method, headers: { Authorization: "Bearer " + srvTok, "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }; } catch (e) { return { ok: false, status: 0, data: { error: { message: "Cannot reach the server." } } }; }
@@ -3269,7 +3486,7 @@ function showConnect(msg) {
   const def = /127\.0\.0\.1:8787$/.test(cfg.base) ? "" : cfg.base.replace(/^http:\/\//, "");
   const addr = h("input", { type: "url", placeholder: "Domain or address, e.g. 192.168.1.20", value: def, autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "done", inputmode: "url" });
   const err = errLine(); err.textContent = msg || "";
-  const done = h("button", { class: "pill solid", type: "button", text: "Done" });
+  const done = h("button", { class: "pill solid", type: "button", text: "Connect" });
   const go = () => run(done, async () => {
     const list = candidates(addr.value); if (!list.length) return fail(err, addr, "Type your server's domain or address.");
     err.textContent = "";
@@ -3277,7 +3494,7 @@ function showConnect(msg) {
     fail(err, addr, "No AssistX server answered at that address.");
   });
   done.onclick = go; addr.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); addr.blur(); go(); } };
-  const kids = [h("h1", { text: "Connect to the server" }), h("p", { class: "sub", text: "Type your home server's domain or address, then tap Done." }), fld("Server", addr), done, err];
+  const kids = [h("h1", { text: "Connect to the server" }), h("p", { class: "sub", text: "Type your home server's domain or address, then tap Connect." }), fld("Server", addr), done, err];
   if (NA && NA.scanLan) {
     const list = h("div", {}), state = h("div", { class: "sub cx-scan" }, h("i", { class: "cx-radar" }), "Looking on your Wi-Fi…"), seen = new Set();
     window.__lanFound = s => { let x; try { x = JSON.parse(s); } catch (e) { return; } if (!x || seen.has(x.base)) return; seen.add(x.base);
@@ -3285,7 +3502,7 @@ function showConnect(msg) {
       const card = h("div", { class: "card cx-found" }, h("b", { text: "AssistX server found" }), h("div", { class: "sub", text: x.host + (x.version ? " · version " + x.version : "") }),
         h("p", { text: "Want to connect to this server?", style: "margin:8px 0" }), btn);
       list.append(card); };
-    window.__lanDone = () => { state.replaceChildren(seen.size ? "" : "No servers found on this Wi-Fi."); };
+    window.__lanDone = () => { state.replaceChildren(seen.size ? "" : "No servers found on this Wi-Fi.", seen.size ? "" : h("button", { class: "pill", type: "button", style: "margin-left:auto", text: "Scan again", onclick: () => showConnect() })); };
     kids.push(h("div", { class: "sect", text: "On your network" }), state, list);
     try { NA.scanLan(); } catch (e) { state.replaceChildren(); }
   }
@@ -3327,7 +3544,7 @@ function showAccount(tab, note) {
   const err = errLine(); if (note) err.textContent = note;
   const foot = [footLink("How to set up an account", showHowTo), switchServer()];
   if (tab === "new") {
-    const user = inp("text", "The username you were invited as"), code = inp("text", "XXXX-XXXX-XXXX"), p1 = inp("password", "Choose a passphrase (10+ characters)"), p2 = inp("password", "Type it again");
+    const user = inp("text", "The username you were invited as", "", "username"), code = inp("text", "XXXX-XXXX-XXXX"), p1 = inp("password", "", "", "new-password"), p2 = inp("password", "", "", "new-password");
     const go = h("button", { class: "pill solid", type: "button", text: "Continue" });
     go.onclick = () => run(go, async () => {
       err.textContent = ""; if (p1.value !== p2.value) return fail(err, p2, "The two passphrases are different.");
@@ -3335,9 +3552,9 @@ function showAccount(tab, note) {
       if (!x.ok) return fail(err, go, why(x));
       showKey(user.value.trim().toLowerCase(), p1.value, x.data.recovery_key, x.data.warning);
     });
-    return connectPage([h("h1", { text: "Create account" }), tabs("new"), h("p", { class: "sub", text: "Use the username and invite code the server's owner gave you. You choose the passphrase; nobody else ever sees it." }), fld("Username", user), fld("Invite code", code), fld("Passphrase", p1), fld("Again", p2), go, err], foot, 3);
+    return connectPage([h("h1", { text: "Create account" }), tabs("new"), h("p", { class: "sub", text: "Use the username and invite code the server's owner gave you. You choose the passphrase; nobody else ever sees it." }), fld("Username", user), fld("Invite code", code), fld("Passphrase (10 or more characters)", p1), fld("Type the passphrase again", p2), go, err], foot, 3);
   }
-  const user = inp("text", "Username", localStorage.getItem("lastUser") || ""), pass = inp("password", "Passphrase");
+  const user = inp("text", "Username", localStorage.getItem("lastUser") || "", "username"), pass = inp("password", "Passphrase", "", "current-password");
   const go = h("button", { class: "pill solid", type: "button", text: "Sign in" });
   const submit = () => run(go, async () => { err.textContent = ""; const x = await srv("POST", "/v1/server/login", { username: user.value.trim(), passphrase: pass.value, label: navigator.userAgent.includes("Android") ? "Android app" : "browser", enroll: !!(NA && NA.saveDevice) });
     const e = await finishLogin(x, user.value.trim().toLowerCase()); if (e) fail(err, pass, e); });
@@ -3408,7 +3625,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && wi
 function showKey(user, pass, key, warning) {
   const err = errLine(), saved = h("input", { type: "checkbox", "aria-label": "I saved my recovery key" }), tail = inp("text", "Last 8 characters");
   const copy = h("button", { class: "pill", type: "button", text: "Copy key" });
-  copy.onclick = async () => { try { await navigator.clipboard.writeText(key); copy.textContent = "Copied"; } catch (e) { copy.textContent = "Select it and copy by hand"; } };
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(key); toast("Copied"); } catch (e) { toast("Could not copy. Select the key and copy it.", true); } };
   const go = h("button", { class: "pill solid", type: "button", text: "Finish" });
   go.onclick = () => run(go, async () => {
     err.textContent = ""; if (!saved.checked) return fail(err, saved.parentNode, "Tick the box once you have saved the key.");
@@ -3416,16 +3633,16 @@ function showKey(user, pass, key, warning) {
     const e = await finishLogin(x, user); if (e) fail(err, tail, e);
   });
   connectView(h("h1", { text: "Save your recovery key" }), h("p", { class: "sub", text: warning }),
-    h("div", { class: "card", style: "font-family:ui-monospace,Menlo,monospace;font-size:17px;line-height:1.7;letter-spacing:.04em;overflow-wrap:normal;user-select:all", text: key.replace(/-/g, "-\u200b") }),
-    h("div", { class: "row" }, copy), h("label", { class: "tog", style: "margin:12px 0" }, h("span", { text: "I saved my recovery key somewhere safe" }), saved),
+    h("div", { class: "card", style: "font-family:var(--font-mono);font-size:17px;line-height:1.7;letter-spacing:.04em;overflow-wrap:normal;user-select:all" }, ...key.split("-").map((g, i, a) => h("span", { class: "rk", text: g + (i < a.length - 1 ? "-" : "") }))),
+    h("div", { class: "row" }, copy), h("label", { class: "tog", style: "margin:12px 0;border-top:0" }, h("span", { text: "I saved my recovery key somewhere safe" }), h("span", { class: "switch" }, saved)),
     fld("To check you saved it, type the last 8 characters", tail), go, err);
 }
 function showForgot(user0) {
-  const err = errLine(), user = inp("text", "Username", user0), key = inp("text", "Recovery key"), np = inp("password", "New passphrase (10+ characters)");
+  const err = errLine(), user = inp("text", "Username", user0), key = inp("text", "Recovery key"), np = inp("password", "", "", "new-password");
   const go = h("button", { class: "pill solid", type: "button", text: "Set new passphrase" });
   go.onclick = () => run(go, async () => { err.textContent = ""; const x = await srv("POST", "/v1/server/recover", { username: user.value.trim(), recovery_key: key.value, new_passphrase: np.value });
     if (!x.ok) return fail(err, key, why(x)); showAccount("in", "Done. Sign in with your new passphrase."); });
-  connectView(h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new passphrase." }), fld("Username", user), fld("Recovery key", key), fld("New passphrase", np), go, err,
+  connectView(h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new passphrase." }), fld("Username", user), fld("Recovery key", key), fld("New passphrase (10 or more characters)", np), go, err,
     h("button", { class: "link", type: "button", style: "margin-top:10px", onclick: () => showAccount("in") }, "Back"));
 }
 async function connect() {
@@ -3454,12 +3671,15 @@ const TOUR = [
 ];
 let tourEl = null;
 function tourEnd(done) {
-  if (tourEl) { if (tourEl._cleanup) tourEl._cleanup(); tourEl.remove(); tourEl = null; }
+  if (tourEl) { const back = tourEl._back; if (tourEl._cleanup) tourEl._cleanup(); tourEl.remove(); tourEl = null;
+    if ($("subpage").hidden) { $("views").inert = false; $("tabs").inert = false; }
+    if (back && back.isConnected) try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ } }
   if (done) localStorage.setItem("tourDone", "1");
 }
 function tourShell(plain) {
   tourEnd();
   const root = tourEl = h("div", { id: "tour", class: plain ? "plain" : "", role: "dialog", "aria-modal": "true" });
+  root._back = document.activeElement; $("views").inert = true; $("tabs").inert = true; // the page behind is out of reach while the dialog is open
   $("app").append(tourEl);
   const trap = e => {
     if (e.key === "Escape") { tourEnd(true); return; }
@@ -3506,8 +3726,9 @@ function askTour() {
   const root = tourShell(true), no = () => tourEnd(true);
   root.setAttribute("aria-label", "Take a tour?");
   root.append(h("div", { class: "tcard", style: "top:30%" }, h("h3", { text: "Want a quick tour?" }),
-    h("p", { text: "It shows you how to get around, see memories, change settings, chat, set plans and set automations. It takes about a minute. You can run it again later in Developer settings." }),
+    h("p", { text: "It shows you how to get around, see memories, change settings, chat, set plans and set automations. It takes about a minute. You can run it again later in Settings, General." }),
     h("div", { class: "trow" }, tourBtn("Not now", no), tourBtn("Show me", startTour, true))));
+  const sb = root.querySelector(".pill.solid"); if (sb) sb.focus();
 }
 function showNews(items) {
   const root = tourShell(true), ok = () => tourEnd();
@@ -3515,6 +3736,7 @@ function showNews(items) {
   root.append(h("div", { class: "tcard", style: "top:15%" }, h("h3", { text: "What's new" }),
     h("div", { class: "tlog" }, ...items.map(x => h("div", {}, h("b", { text: x.versionName || "" }), h("div", { text: x.notes || "" })))),
     h("div", { class: "trow" }, tourBtn("Got it", ok, true))));
+  const gb = root.querySelector(".pill.solid"); if (gb) gb.focus();
 }
 // The changes since the version you last opened. Empty when there is nothing to show.
 async function newsSince(seen, code) {

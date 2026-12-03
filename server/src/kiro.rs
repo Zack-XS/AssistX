@@ -83,6 +83,9 @@ pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
     if list.is_empty() { Err("kiro-cli listed no models. Is it logged in?".into()) } else { Ok(list) }
 }
 
+/// Added to the prompt when a model answered with a native function call.
+const NATIVE_REMINDER: &str = "[note] Your last attempt used a native function call. Those always fail here. Do not use function calling. To use a tool, write the text <tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call> in your reply. Or answer in plain words.\n";
+
 const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro.";
 
 pub struct Kiro {
@@ -227,7 +230,8 @@ impl Kiro {
         std::fs::write(dir.join("assistx.json"), agent.to_string()).map_err(|e| format!("kiro scratch folder: {e}"))
     }
 
-    fn run(&self, req: &Request, on_text: &mut dyn FnMut(&str) -> bool) -> Result<String, String> {
+    /// Runs Kiro once. `extra` is added to the end of the prompt. The bool says Kiro saw a native tool call.
+    fn run(&self, req: &Request, extra: &str, on_text: &mut dyn FnMut(&str) -> bool) -> Result<(String, bool), String> {
         std::fs::create_dir_all(&self.scratch).map_err(|e| format!("kiro scratch folder: {e}"))?;
         self.write_agent()?;
         let mut cmd = Command::new(&self.bin);
@@ -254,7 +258,8 @@ impl Kiro {
                 format!("could not start kiro-cli ('{}'): {e}", self.bin)
             }
         })?;
-        let prompt = Kiro::render_prompt(req);
+        let mut prompt = Kiro::render_prompt(req);
+        prompt.push_str(extra);
         let mut stdin = child.stdin.take().unwrap();
         std::thread::spawn(move || {
             let _ = stdin.write_all(prompt.as_bytes());
@@ -279,7 +284,7 @@ impl Kiro {
         });
         let deadline = Instant::now() + self.timeout;
         let (mut chunks, mut fin, mut run_error) = (String::new(), None::<String>, None::<String>);
-        let mut stopped = false;
+        let (mut stopped, mut native) = (false, false);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {
@@ -298,6 +303,7 @@ impl Kiro {
                         Some("sessionUpdate") if matches!(v["data"]["update"]["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) => {
                             // Kiro tried one of its own tools. It never reaches the reply; log names only, never args or text.
                             eprintln!("{}", Kiro::native_tool_note(&v["data"]["update"]));
+                            native = true;
                         }
                         Some("runFinished") => fin = v["data"]["finalText"].as_str().map(String::from),
                         Some("runError") => run_error = Some(v["data"]["message"].as_str().or(v["data"]["error"].as_str()).map(String::from).unwrap_or_else(|| v["data"].to_string())),
@@ -321,8 +327,8 @@ impl Kiro {
             return Err(Kiro::explain(&e));
         }
         match fin.filter(|t| !t.is_empty()).or(Some(chunks).filter(|t| !t.is_empty())) {
-            Some(t) => Ok(t),
-            None if stopped => Ok(String::new()),
+            Some(t) => Ok((t, native)),
+            None if stopped => Ok((String::new(), native)),
             None => {
                 let code = status.and_then(|s| s.code()).map(|c| format!(" (exit {c})")).unwrap_or_default();
                 Err(Kiro::explain(&format!("kiro-cli gave no reply{code}. {}", err.trim())))
@@ -335,7 +341,7 @@ impl Kiro {
     pub fn native_tool_note(update: &Value) -> String {
         let event = update["sessionUpdate"].as_str().unwrap_or("?");
         let plain = |s: &&str| !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || "_-./@".contains(c));
-        let name = [&update["name"], &update["toolName"], &update["_meta"]["kiro"]["toolName"], &update["_meta"]["kiro"]["name"], &update["kind"]]
+        let name = [&update["name"], &update["toolName"], &update["title"], &update["_meta"]["kiro"]["toolName"], &update["_meta"]["kiro"]["name"], &update["kind"]]
             .iter()
             .find_map(|v| v.as_str().filter(plain))
             .unwrap_or("unknown");
@@ -365,8 +371,18 @@ impl Adapter for Kiro {
     fn chat_stream(&self, req: &Request, on_text: &mut dyn FnMut(&str) -> bool, _on_note: &mut dyn FnMut(&str)) -> Result<Reply, String> {
         // With tools on offer a piece may be half a <tool_call> block, so hold the text back.
         let live = req.tools.is_empty();
-        let text = self.run(req, &mut |t| if live { on_text(t) } else { true })?;
-        let (plain, tool_calls) = Kiro::parse_reply(&text);
+        let (mut text, mut native) = self.run(req, "", &mut |t| if live { on_text(t) } else { true })?;
+        let (mut plain, mut tool_calls) = Kiro::parse_reply(&text);
+        // Some models answer with a native function call, which Kiro refuses and which carries no arguments.
+        // The reply then has no tool call: ask again, with a reminder, up to twice.
+        for _ in 0..2 {
+            if live || !native || !tool_calls.is_empty() {
+                break;
+            }
+            eprintln!("kiro: native function call instead of <tool_call> text; asking again");
+            (text, native) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
+            (plain, tool_calls) = Kiro::parse_reply(&text);
+        }
         if !live && !plain.is_empty() {
             on_text(&plain);
         }

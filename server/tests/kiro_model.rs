@@ -309,3 +309,76 @@ fn native_tool_events_stay_out_of_the_reply_and_log_names_only() {
     assert!(odd.contains("(unknown)") && !odd.contains("milk"), "{odd}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The model sometimes answers with a native function call (title only, no arguments), which Kiro refuses.
+/// The reply then has no usable tool call. The run is repeated with a reminder instead of giving up.
+#[test]
+fn a_native_function_call_is_retried_with_a_reminder() {
+    let call = json!({"type":"sessionUpdate","data":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"clock","status":"in_progress"}}});
+    let ok = "<tool_call>{\"name\":\"clock\",\"args\":{}}</tool_call>";
+    let (bin, dir) = fake("retry", "true");
+    let d = dir.display();
+    let body = format!("n=$(cat '{d}/count' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '{d}/count'\nif [ $n -le 1 ]; then echo '{call}'\n{}\nelse\ncp '{d}/stdin' '{d}/stdin2'\n{}\nfi", finished("I cannot use tools here."), finished(ok));
+    let script = std::fs::read_to_string(&bin).unwrap().replace("true\n", &body);
+    std::fs::write(&bin, script).unwrap();
+    let r = kiro(&bin, 20).chat(&req(true)).unwrap();
+    assert_eq!(r.tool_calls.len(), 1, "{:?}", r.text);
+    assert_eq!(std::fs::read_to_string(dir.join("count")).unwrap().trim(), "2");
+    let again = std::fs::read_to_string(dir.join("stdin2")).unwrap();
+    assert!(again.contains("native function call") && again.contains("<tool_call>"), "{again}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn native_calls_every_time_stop_after_three_tries() {
+    let call = json!({"type":"sessionUpdate","data":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"clock","status":"in_progress"}}});
+    let (bin, dir) = fake("retry-cap", &format!("echo $((1+$(cat count 2>/dev/null || echo 0))) > count\necho '{call}'\n{}", finished("no tools")));
+    let script = std::fs::read_to_string(&bin).unwrap().replace("> count", &format!("> '{}/count'", dir.display())).replace("cat count", &format!("cat '{}/count'", dir.display()));
+    std::fs::write(&bin, script).unwrap();
+    let r = kiro(&bin, 20).chat(&req(true)).unwrap();
+    assert!(r.tool_calls.is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join("count")).unwrap().trim(), "3");
+    // no tools on offer: a native call is not retried
+    let _ = std::fs::remove_file(dir.join("count"));
+    kiro(&bin, 20).chat(&req(false)).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("count")).unwrap().trim(), "1");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Real Kiro with a haiku model and a tool list shaped like the app's, which makes it try native function calls.
+/// `cargo test --test kiro_model real_kiro_native -- --ignored --nocapture`: the reply must hold an AssistX tool call.
+#[test]
+#[ignore]
+fn real_kiro_native_function_calls_still_end_in_an_assistx_tool_call() {
+    let tool = |n: &str, d: &str, p: serde_json::Value| json!({"type":"function","function":{"name":n,"description":d,"parameters":p}});
+    let r = Request {
+        system: "You are the assistant. Search memory first when the message names a person: call search_memory, then load a result's id. Use load for plugins like plugin:phone.".into(),
+        messages: vec![json!({"role":"user","content":"Send message hi to mia"})],
+        tools: vec![
+            tool("load", "Bring an item from the index into the prompt: plugin:<id>, memory id, core", json!({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})),
+            tool("search_memory", "Search the owner's memory", json!({"type":"object","properties":{"queries":{"type":"array","items":{"type":"string"}}},"required":["queries"]})),
+            tool("notify", "Send the owner a notification", json!({"type":"object","properties":{"text":{"type":"string"}},"required":["text"]})),
+        ],
+        ..Default::default()
+    };
+    let k = Kiro::new("kiro-cli", Some("claude-haiku-4.5".into()), Duration::from_secs(170));
+    let reply = k.chat(&r).unwrap();
+    assert!(!reply.tool_calls.is_empty(), "no AssistX tool call; text: {:?}", reply.text);
+    assert!(["load", "search_memory", "notify"].contains(&reply.tool_calls[0].name.as_str()));
+}
+
+/// Same, with a rendered prompt saved from a live run: `KIRO_LIVE_PROMPT=<file> cargo test --test kiro_model real_kiro_live_prompt -- --ignored --nocapture`.
+/// The file is cut back into system text and tool lines; the user message is the one after `[user]`.
+#[test]
+#[ignore]
+fn real_kiro_live_prompt_ends_in_an_assistx_tool_call() {
+    let Ok(path) = std::env::var("KIRO_LIVE_PROMPT") else { return };
+    let text = std::fs::read_to_string(path).unwrap();
+    let (i, t, c) = (text.find("=== INSTRUCTIONS ===\n").unwrap(), text.find("\n\n=== TOOLS ===").unwrap(), text.find("\n=== CONVERSATION ===\n").unwrap());
+    let tools: Vec<serde_json::Value> = text[t..c].lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).map(|f| json!({"type":"function","function":f})).collect();
+    let user = text[c..].lines().skip_while(|l| *l != "[user]").nth(1).unwrap().to_string();
+    let r = Request { system: text[i + 21..t].into(), messages: vec![json!({"role":"user","content":user})], tools, ..Default::default() };
+    let k = Kiro::new("kiro-cli", Some("claude-haiku-4.5".into()), Duration::from_secs(170));
+    let reply = k.chat(&r).unwrap();
+    assert!(!reply.tool_calls.is_empty(), "no AssistX tool call; text: {:?}", reply.text);
+}

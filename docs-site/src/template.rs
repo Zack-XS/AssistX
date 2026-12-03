@@ -32,7 +32,7 @@ pub fn site_nav(root: &str, current: &str, sun_svg: &str, moon_svg: &str, menu_s
     <a href="{root}docs.html"{docs_cur}>Docs</a>
     <a class="gh" href="{repo}" target="_blank" rel="noopener noreferrer" aria-label="GitHub">{gh}<span>GitHub</span></a>
   </nav>
-  <button class="iconbtn theme-btn" type="button" aria-label="Switch light or dark"><span class="icon sun">{sun_svg}</span><span class="icon moon">{moon_svg}</span></button>
+  <button class="iconbtn theme-btn" type="button" aria-label="Dark theme" aria-pressed="false"><span class="icon sun">{sun_svg}</span><span class="icon moon">{moon_svg}</span></button>
 </header>"#,
         repo = crate::github::REPO_URL,
         gh = crate::home::GH_MARK,
@@ -61,6 +61,7 @@ pub fn page(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="{d}">
 <title>{t} · AssistX docs</title>
+<meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="{root}assets/tokens.css">
 <link rel="stylesheet" href="{root}assets/main.css">
 {boot}
@@ -70,14 +71,15 @@ pub fn page(
 {nav}
 <aside class="sidebar" id="sidebar">
   <div class="search">
-    <label class="skip" for="q">Search</label>
-    <input id="q" type="search" placeholder="Search docs…" autocomplete="off" aria-label="Search docs">
+    <label class="sr-only" for="q">Search docs</label>
+    <input id="q" type="search" placeholder="Search docs…" autocomplete="off">
+    <div id="qstat" class="sr-only" role="status"></div>
     <ul id="results" hidden></ul>
   </div>
-  <nav class="nav">{sidebar}</nav>
+  <nav class="nav" aria-label="Docs">{sidebar}</nav>
 </aside>
 <div class="scrim" id="scrim"></div>
-<main class="main" id="main">
+<main class="main" id="main" tabindex="-1">
   <article class="prose">
 {body}
   </article>
@@ -109,33 +111,37 @@ pub fn render_sidebar(
     // Home link
     let cls = if home_active { "pl active" } else { "pl" };
     out.push_str(&format!(
-        r#"<div class="section"><a class="{cls}" href="{root}docs.html">Docs home</a></div>"#
+        r#"<div class="section"><a class="{cls}" href="{root}docs.html"{cur}>Docs home</a></div>"#,
+        cur = if home_active { r#" aria-current="page""# } else { "" }
     ));
-    for s in sections {
+    for (n, s) in sections.iter().enumerate() {
         let sec_cls = if active == s.index_rel { "stitle active" } else { "stitle" };
-        out.push_str("<div class=\"section\">");
+        out.push_str(&format!("<div class=\"section\" role=\"group\" aria-labelledby=\"st{n}\">"));
         out.push_str(&format!(
-            r#"<span class="{sec_cls}"><a href="{root}{idx}">{title}</a></span>"#,
+            r#"<span class="{sec_cls}" id="st{n}"><a href="{root}{idx}"{cur}>{title}</a></span>"#,
             idx = s.index_rel,
+            cur = if active == s.index_rel { r#" aria-current="page""# } else { "" },
             title = esc(&s.title)
         ));
         for p in &s.pages {
             let pcls = if active == p.output_rel { "pl active" } else { "pl" };
             out.push_str(&format!(
-                r#"<a class="{pcls}" href="{root}{href}">{name}</a>"#,
+                r#"<a class="{pcls}" href="{root}{href}"{cur}>{name}</a>"#,
                 href = p.output_rel,
+                cur = if active == p.output_rel { r#" aria-current="page""# } else { "" },
                 name = esc(&p.title)
             ));
         }
         out.push_str("</div>");
     }
     if !about.is_empty() {
-        out.push_str("<div class=\"section\"><span class=\"stitle\">About these docs</span>");
+        out.push_str("<div class=\"section\" role=\"group\" aria-labelledby=\"st-about\"><span class=\"stitle\" id=\"st-about\">About these docs</span>");
         for p in about {
             let pcls = if active == p.output_rel { "pl active" } else { "pl" };
             out.push_str(&format!(
-                r#"<a class="{pcls}" href="{root}{href}">{name}</a>"#,
+                r#"<a class="{pcls}" href="{root}{href}"{cur}>{name}</a>"#,
                 href = p.output_rel,
+                cur = if active == p.output_rel { r#" aria-current="page""# } else { "" },
                 name = esc(&p.title)
             ));
         }

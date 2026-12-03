@@ -409,6 +409,11 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
     if source == "message" && matches!(t.mode, Mode::Normal) {
         t.preload(&crate::phone::split_shared(input["text"].as_str().unwrap_or_default()).0).await; // never from shared text
     }
+    // A task the user (or the assistant, for the user) scheduled loads the plugin its own words name,
+    // as a chat message does. Text that came from outside content never picks a plugin.
+    if source == "schedule" && matches!(t.mode, Mode::Normal) && input["job"]["kind"] == "task" && input["job"]["outside"] != true {
+        t.preload(input["job"]["text"].as_str().unwrap_or_default()).await;
+    }
     let result = t.run().await;
     if t.memory_hint.is_some() {
         // For the review pack: how often a memory question really searched.
@@ -987,7 +992,11 @@ impl Turn {
             self.emit("memory.loaded", json!({ "ids": [mid] }));
             return Ok((format!("Loaded {item}. It is now in your prompt."), "core"));
         }
-        if let Some(name) = id_arg.strip_prefix("skill:") {
+        // A bare skill name ("trip-notes") is a skill when no plugin has that id; the case does not matter.
+        let bare_skill = if id_arg.starts_with("skill:") || self.app.plugin_usable(id_arg.trim_start_matches("plugin:")) { None } else { crate::skills::resolve(&self.app, id_arg) };
+        if let Some(name) = bare_skill.as_deref().or(id_arg.strip_prefix("skill:").map(|n| n.trim())) {
+            let name = crate::skills::resolve(&self.app, name).unwrap_or_else(|| name.to_string());
+            let name = name.as_str();
             // An imported skill is text. It joins the prompt as outside content and adds nothing else.
             return Ok(match crate::skills::loaded_text(&self.app, name) {
                 Ok(_) => {
@@ -1283,6 +1292,11 @@ impl Turn {
         let plugin = call.args["plugin"].as_str().unwrap_or_default().trim_start_matches("plugin:").to_string(); // models often copy the index id
         let tool = call.args["tool"].as_str().unwrap_or_default().to_string();
         let args = call.args.get("args").cloned().unwrap_or(json!({}));
+        // A skill is text to read, not a plugin: say how to load it instead of "plugin not loaded".
+        let as_skill = if call.args["plugin"].as_str().is_some_and(|p| p.trim().starts_with("skill:")) || !self.app.plugin_usable(&plugin) { crate::skills::resolve(&self.app, call.args["plugin"].as_str().unwrap_or_default()) } else { None };
+        if let Some(sk) = as_skill {
+            return Ok((format!("[core] RESULT: FAILED. Nothing ran: '{sk}' is a skill, not a tool. Call load with id skill:{sk} to read it. A skill adds no tools; to act, use a plugin's tool with run_plugin_tool."), "core"));
+        }
         // Small models make up likely names ("play_artist", "resume"). Map the common ones.
         let (tool, args) = if plugin == "spotify" { crate::spotify::alias(&tool, args) } else { (tool, args) };
         // A tool under the wrong plugin ("scheduler.create_event") or a likely made-up name goes to

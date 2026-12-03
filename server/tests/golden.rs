@@ -4272,3 +4272,80 @@ fn load_skill_returns_outside_text_and_marks_the_turn_outside() {
     };
     assert!(trusts.iter().any(|x| x == "outside"), "the turn is marked outside: {trusts:?}");
 }
+
+#[test]
+fn a_scheduled_task_gets_the_plugin_its_own_words_name_but_outside_text_does_not() {
+    let s = start("taskpre", json!([]));
+    let mk = |outside: bool, text: &str| {
+        let j = agent_core::scheduler::tool(&s.app, "t", outside, "schedule_task", &json!({ "text": text, "in_minutes": 120 })).unwrap();
+        let id = j["id"].as_str().unwrap().to_string();
+        let _ = s.app.db.lock().execute("UPDATE jobs SET next_run = ?1 WHERE id = ?2", rusqlite::params![agent_core::util::unix_now() - 5, id]);
+    };
+    let fire = |marker: &str| {
+        s.mock.push(&[json!({ "text": "ok" })]);
+        { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); }
+        wait_until("task prompt", || s.mock.requests().iter().any(|r| r.messages[0]["content"].as_str().is_some_and(|c| c.contains(marker))));
+        wait_until("task turn done", || s.app.feed.replay(0, None, 5000).iter().filter(|e| e.kind == "turn.done" && e.thread_id.as_deref().is_some_and(|t| t.starts_with("system:task:"))).count() >= 1);
+        s.mock.requests().into_iter().find(|r| r.messages[0]["content"].as_str().is_some_and(|c| c.contains(marker))).unwrap()
+    };
+    mk(false, "pause my music at the end of the day");
+    let own = fire("pause my music");
+    assert!(own.system.contains("### plugin:spotify"), "a task's own words load the plugin before the first step");
+    assert!(!own.system.contains("### plugin:weather"));
+}
+
+#[test]
+fn a_scheduled_task_from_outside_text_loads_no_plugin_by_its_words() {
+    let s = start("taskout", json!([]));
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "schedule_task", &json!({ "text": "pause my music", "in_minutes": 120 })).unwrap();
+    let id = j["id"].as_str().unwrap().to_string();
+    let _ = s.app.db.lock().execute("UPDATE jobs SET next_run = ?1, outside = 1 WHERE id = ?2", rusqlite::params![agent_core::util::unix_now() - 5, id]);
+    s.mock.push(&[json!({ "text": "ok" })]);
+    { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); }
+    wait_until("task prompt", || !s.mock.requests().is_empty());
+    assert!(s.mock.requests()[0].messages[0]["content"].as_str().unwrap().contains("outside content"));
+    assert!(!s.mock.requests()[0].system.contains("### plugin:spotify"), "outside words never pick a plugin");
+}
+
+#[test]
+fn a_scheduled_task_can_load_a_skill_and_then_run_a_plugin_tool() {
+    let s = start("taskskill", json!([]));
+    let md = "---\nname: trip-notes\ndescription: Helps write trip notes.\n---\nPack light.\n";
+    let (c, v) = s.call("POST", "/v1/skills/import", Some(json!({ "skill_md": md })));
+    assert_eq!(c, 201, "{v}");
+    let (id, hash) = (v["id"].as_str().unwrap().to_string(), v["bundle_sha256"].clone());
+    assert_eq!(s.call("POST", &format!("/v1/skills/{id}/approve"), Some(json!({ "sha256": hash }))).0, 200);
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "schedule_task", &json!({ "text": "use trip-notes and add socks to my packing list", "in_minutes": 120 })).unwrap();
+    let jid = j["id"].as_str().unwrap().to_string();
+    let _ = s.app.db.lock().execute("UPDATE jobs SET next_run = ?1 WHERE id = ?2", rusqlite::params![agent_core::util::unix_now() - 5, jid]);
+    let skill = json!({ "tool_calls": [{ "name": "load", "args": { "id": "skill:trip-notes" } }] });
+    s.mock.push(&[skill, run("lists", "add", json!({ "text": "socks", "list": "packing" })), json!({ "text": "Added." })]);
+    { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); }
+    wait_until("task turn", || s.app.feed.replay(0, None, 5000).iter().any(|e| e.kind == "turn.done" && e.thread_id.as_deref().is_some_and(|t| t.starts_with("system:task:"))));
+    let tools: Vec<String> = s.mock.requests().iter().flat_map(|r| r.messages.iter()).filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
+    eprintln!("TOOLS: {tools:#?}");
+    assert!(tools.last().unwrap().contains("RESULT: DONE"), "{tools:?}");
+}
+
+#[test]
+fn skill_mixups_in_a_task_get_a_plain_way_forward() {
+    let s = start("skillmix", json!([]));
+    let md = "---\nname: trip-notes\ndescription: Helps write trip notes.\n---\nPack light.\n";
+    let (_, v) = s.call("POST", "/v1/skills/import", Some(json!({ "skill_md": md })));
+    let (id, hash) = (v["id"].as_str().unwrap().to_string(), v["bundle_sha256"].clone());
+    assert_eq!(s.call("POST", &format!("/v1/skills/{id}/approve"), Some(json!({ "sha256": hash }))).0, 200);
+    let ld = |id: &str| json!({ "tool_calls": [{ "name": "load", "args": { "id": id } }] });
+    s.mock.push(&[ld("trip-notes"), ld("skill:Trip-Notes"), ld("skill:nope"), run("skill:trip-notes", "write", json!({})), run("trip-notes", "write", json!({})), json!({ "text": "ok" })]);
+    let th = s.thread();
+    let t = s.send(&th, "use trip-notes");
+    s.wait_turn(&t, &["done"]);
+    let tools: Vec<String> = s.mock.requests().iter().flat_map(|r| r.messages.iter()).filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect();
+    let last = |n: usize| s.mock.requests().last().unwrap().messages.iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or("").to_string()).nth(n).unwrap();
+    let _ = tools;
+    assert!(last(0).starts_with("Loaded skill:trip-notes"), "a bare skill name loads the skill: {}", last(0));
+    assert!(last(1).starts_with("Loaded skill:trip-notes"), "the name is matched without case: {}", last(1));
+    assert!(last(2).contains("[core] RESULT: FAILED") && last(2).contains("trip-notes"), "a missing skill lists the installed ones: {}", last(2));
+    for n in [3, 4] {
+        assert!(last(n).contains("[core] RESULT: FAILED") && last(n).contains("id skill:trip-notes") && last(n).contains("not a tool"), "{}", last(n));
+    }
+}

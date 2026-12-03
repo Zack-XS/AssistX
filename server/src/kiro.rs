@@ -178,7 +178,11 @@ impl Kiro {
                         calls.push(ToolCall { id: format!("kiro_{}", calls.len()), name, args, extra: None });
                     }
                 }
-                None => plain.push_str(body), // not valid: keep it as text rather than lose it
+                None => match Kiro::salvage(body) {
+                    Some((name, args)) => calls.push(ToolCall { id: format!("kiro_{}", calls.len()), name, args, extra: None }),
+                    None if body.contains("\"name\"") => eprintln!("kiro: dropped an unreadable tool call"), // call-shaped junk is never chat text
+                    None => plain.push_str(body), // not valid: keep it as text rather than lose it
+                },
             }
             rest = next;
         }
@@ -244,6 +248,16 @@ impl Kiro {
             }
         }
         serde_json::from_str(&out).ok()
+    }
+
+    /// A call body with broken braces, such as `{"id":"x"},"name":"load"}`: the name from the `"name"` key,
+    /// the arguments from the first object. Gives nothing unless both parse.
+    fn salvage(body: &str) -> Option<(String, Value)> {
+        let i = body.find("\"name\"")? + 6;
+        let rest = body[i..].trim_start().strip_prefix(':')?.trim_start();
+        let name = serde_json::Deserializer::from_str(rest).into_iter::<String>().next()?.ok()?;
+        let args = serde_json::Deserializer::from_str(&body[body.find('{')?..]).into_iter::<Value>().next()?.ok().filter(|a| a["name"].is_null())?;
+        Some((name, args))
     }
 
     /// Name and arguments from a tool-call object. Accepts `args`, `arguments`, `parameters` or

@@ -585,3 +585,16 @@ fn a_reply_that_is_only_scratch_is_not_lost() {
     let (r, _) = run_text("scratch4", "<scratch>It is 4.</scratch>", false);
     assert_eq!(r.text.as_deref(), Some("It is 4."));
 }
+
+/// Screenshot 2026-12-03: a mangled call body (`{"id":..},"name":"load"}`) was shown to the owner as chat text.
+#[test]
+fn mangled_tool_call_is_recovered_not_shown() {
+    let body = r#"<tool_call>{"id":"plugin:calendar"},"name":"load"}</tool_call><tool_call>{"id":"plugin:weather"},"name":"load"}</tool_call>"#;
+    let (t, c) = Kiro::parse_reply(body);
+    assert!(t.is_empty(), "{t}");
+    assert_eq!(c.len(), 2);
+    assert_eq!((c[0].name.as_str(), c[0].args["id"].as_str()), ("load", Some("plugin:calendar")));
+    // Unrecoverable call-shaped junk is dropped, not shown.
+    let (t, c) = Kiro::parse_reply(r#"ok <tool_call>{"name":"load" oops</tool_call>"#);
+    assert!(c.is_empty() && t == "ok", "{t}");
+}

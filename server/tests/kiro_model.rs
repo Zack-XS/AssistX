@@ -444,3 +444,51 @@ fn real_kiro_narration_stays_out_of_the_reply() {
         assert!(!th.trim().is_empty() && !t.contains(th.trim()), "{reply:?}");
     }
 }
+
+/// Real Kiro narration probe: model from KIRO_TEST_MODEL. Prints the reply; run by hand with --ignored.
+#[test]
+#[ignore]
+fn real_kiro_probe_narration() {
+    let model = std::env::var("KIRO_TEST_MODEL").unwrap_or_else(|_| "claude-sonnet-4.5".into());
+    let r = Request {
+        system: "You are AssistX, a personal assistant.".into(),
+        messages: vec![json!({"role":"user","content": std::env::var("KIRO_TEST_PROMPT").unwrap_or_else(|_| "What is 17 times 23, and is it bigger than 380?".into())})],
+        ..Default::default()
+    };
+    let k = Kiro::new(&agent_core::kiro::bin_path(), Some(model), Duration::from_secs(150));
+    let mut streamed = String::new();
+    let reply = k.chat_stream(&r, &mut |t| { streamed.push_str(t); true }, &mut |_| {}).unwrap();
+    let t = reply.text.unwrap_or_default();
+    eprintln!("REPLY={t:?}");
+    eprintln!("STREAMED_SAME={} THINK_LEN={}", streamed == t, reply.thinking.as_deref().map_or(0, str::len));
+    let low = t.to_lowercase();
+    let narrates = ["let me", "i'll", "i will", "first,", "calculating", "step"].iter().any(|m| low.contains(m));
+    eprintln!("NARRATES={narrates} LEN={}", t.len());
+}
+
+#[test]
+fn prompt_and_agent_say_to_answer_without_narrating() {
+    let (bin, dir) = fake("nonarrate", "cat .kiro/agents/assistx.json > AGENTCOPY");
+    let script = std::fs::read_to_string(&bin).unwrap().replace("AGENTCOPY", &format!("'{}/agent'\n{}", dir.display(), finished("ok")));
+    std::fs::write(&bin, script).unwrap();
+    for tools in [false, true] {
+        kiro(&bin, 20).chat(&req(tools)).unwrap();
+        let stdin = std::fs::read_to_string(dir.join("stdin")).unwrap();
+        assert!(stdin.contains("Do not narrate"), "tools={tools}: {stdin}");
+    }
+    let agent: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("agent")).unwrap()).unwrap();
+    assert!(agent["prompt"].as_str().unwrap().contains("Do not narrate"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn live_text_before_a_native_tool_event_is_never_streamed() {
+    // No tools offered (live streaming): narration, a refused native call, then the answer.
+    let body = format!("{}\n{}\n{}\n{}", chunk("Let me search my memory."), native_call(), chunk("Anna lives in Oslo."), finished("Let me search my memory.Anna lives in Oslo."));
+    let (bin, dir) = fake("livehold", &body);
+    let mut got = String::new();
+    let r = kiro(&bin, 20).chat_stream(&req(false), &mut |t| { got.push_str(t); true }, &mut |_| {}).unwrap();
+    assert_eq!(got, "Anna lives in Oslo.");
+    assert_eq!(r.text.as_deref(), Some("Anna lives in Oslo."));
+    let _ = std::fs::remove_dir_all(dir);
+}

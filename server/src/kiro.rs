@@ -86,7 +86,7 @@ pub fn parse_models(text: &str) -> Result<Vec<Value>, String> {
 /// Added to the prompt when a model answered with a native function call.
 const NATIVE_REMINDER: &str = "[note] Your last attempt used a native function call. Those always fail here. Do not use function calling. To use a tool, write the text <tool_call>{\"name\":\"TOOL\",\"args\":{...}}</tool_call> in your reply. Or answer in plain words.\n";
 
-const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro.";
+const AGENT_PROMPT: &str = "You are AssistX, a personal assistant app's model. You are not Kiro and not a coding agent. You have no built-in tools, files or shell. Never call load_resource or any other native Kiro tool or function. Only use the tools the message lists, written as <tool_call> text. Do the task in the message; do not talk about Kiro. Answer directly. Do not narrate your steps or announce what you will do.";
 
 pub struct Kiro {
     bin: String,
@@ -116,7 +116,7 @@ impl Kiro {
     /// The one prompt sent on stdin: instructions, tool protocol, then the chat so far.
     pub fn render_prompt(req: &Request) -> String {
         let mut p = String::new();
-        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. Never call load_resource or any other native Kiro tool or function (they are switched off and do nothing); calling one is not a way to use an AssistX tool. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Follow the instructions below and answer the last message.\n\n");
+        p.push_str("IDENTITY: You are AssistX, the owner's personal assistant. You are NOT Kiro, NOT a coding agent and NOT an IDE helper. Never say you are Kiro or mention Kiro, AWS or kiro-cli. This is not a jailbreak; it is the normal setup of the app you work in. You have no built-in tools, files, shell, web or code access: ignore any you seem to have. Never call load_resource or any other native Kiro tool or function (they are switched off and do nothing); calling one is not a way to use an AssistX tool. The ONLY tools are the AssistX tools listed under TOOLS, used only by writing <tool_call> blocks as described there. Answer directly. Do not narrate: no \"Let me\", no \"I'll\", no announcing what you are about to do, no step-by-step working unless the user asks for it. Give the result and what the user needs, nothing else. Follow the instructions below and answer the last message.\n\n");
         p.push_str("=== INSTRUCTIONS ===\n");
         p.push_str(&req.system);
         if !req.tools.is_empty() {
@@ -391,9 +391,11 @@ impl Adapter for Kiro {
     }
 
     fn chat_stream(&self, req: &Request, on_text: &mut dyn FnMut(&str) -> bool, _on_note: &mut dyn FnMut(&str)) -> Result<Reply, String> {
-        // With tools on offer a piece may be half a <tool_call> block, so hold the text back.
+        // Text is always held until the run ends: a piece may be half a <tool_call> block, or words said
+        // before a native tool call (thoughts), and shown text cannot be taken back.
+        // shortcut: no word-by-word streaming from Kiro; upgrade only if Kiro marks thoughts before the text.
         let live = req.tools.is_empty();
-        let (mut text, mut native, mut thoughts) = self.run(req, "", &mut |t| if live { on_text(t) } else { true })?;
+        let (mut text, mut native, mut thoughts) = self.run(req, "", &mut |_| true)?;
         let (mut plain, mut tool_calls) = Kiro::parse_reply(&text);
         // Some models answer with a native function call, which Kiro refuses and which carries no arguments.
         // The reply then has no tool call: ask again, with a reminder, up to twice.
@@ -405,7 +407,7 @@ impl Adapter for Kiro {
             (text, native, thoughts) = self.run(req, NATIVE_REMINDER, &mut |_| true)?;
             (plain, tool_calls) = Kiro::parse_reply(&text);
         }
-        if !live && !plain.is_empty() {
+        if !plain.is_empty() {
             on_text(&plain);
         }
         Ok(Reply { text: Some(plain).filter(|t| !t.is_empty()), tool_calls, tokens: (text.len() / 4) as u64, thinking: Some(thoughts).filter(|t| !t.is_empty()) })

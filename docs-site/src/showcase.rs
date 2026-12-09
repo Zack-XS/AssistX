@@ -266,10 +266,10 @@ const ALERT_SVG: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentC
 /// Design pages sit one folder deep, so the path goes up one level.
 fn screens_showcase(_icons: &HashMap<String, String>) -> String {
     let shot = |theme: &str, cap: &str| {
-        format!(r#"<figure class="real-shot"><img src="../assets/screens/{theme}/home.png" alt="Home screen, {cap}" width="390" height="844" loading="lazy"><figcaption class="cap">{cap}</figcaption></figure>"#)
+        format!(r#"<figure class="real-shot"><img src="../assets/screens/{theme}/home.png" alt="Today screen, {cap}" width="390" height="844" loading="lazy"><figcaption class="cap">{cap}</figcaption></figure>"#)
     };
     format!(
-        r#"<section class="showcase"><h2 class="show-title">The Home screen, light and dark</h2><div class="phone-row">{}{}</div><p class="demo-label">Screenshots of the app page, taken with sample data.</p></section>"#,
+        r#"<section class="showcase"><h2 class="show-title">The Today screen, light and dark</h2><div class="phone-row">{}{}</div><p class="demo-label">Screenshots of the app page, taken with sample data.</p></section>"#,
         shot("light", "Light"),
         shot("dark", "Dark"),
     )

@@ -55,7 +55,19 @@ pub fn page(gh: &Data, screens: &[String], icons: &std::collections::HashMap<Str
         nav = crate::template::site_nav("", "home", &icon(icons, "sun"), &icon(icons, "moon"), None),
     ));
 
-    // Hero: a plain line, two buttons, and a real screen.
+    // Hero: a plain line, two buttons, and two real screens.
+    let duo: String = ["home.png", "chat.png"]
+        .iter()
+        .filter(|f| has(screens, f))
+        .map(|f| {
+            let alt = if *f == "home.png" {
+                "The Today screen with what is coming up"
+            } else {
+                "The Assistant screen answering a question about the day"
+            };
+            shot(f, alt, "eager")
+        })
+        .collect();
     s.push_str(&format!(
         r##"<section class="hm-hero">
   <div class="hm-hero-text">
@@ -67,12 +79,12 @@ pub fn page(gh: &Data, screens: &[String], icons: &std::collections::HashMap<Str
     </div>
     <p class="hm-kicker">{note} · Open source</p>
   </div>
-  <div class="hm-hero-art">{art}</div>
+  {art}
 </section>
 "##,
         dl = esc(&download_url),
         note = download_note,
-        art = if has(screens, "chat.png") { shot("chat.png", "The Assistant screen answering a question about tomorrow", "eager") } else { String::new() },
+        art = if duo.is_empty() { String::new() } else { format!(r#"<div class="hm-duo">{duo}</div>"#) },
     ));
 
     // Screens: real screenshots of the app page, in a fixed order.
@@ -85,17 +97,58 @@ pub fn page(gh: &Data, screens: &[String], icons: &std::collections::HashMap<Str
         s.push_str(r#"</div><p class="hm-note">Screenshots of the app with sample data.</p></section>"#);
     }
 
-    // What it does: a plain list.
-    s.push_str(r#"<section class="hm-sec"><h2>What it does</h2><ul class="hm-list">"#);
-    for line in [
-        "Remembers what you tell it. You can read, edit or delete anything it keeps.",
-        "Handles your calendar, alarms, lists, mail, music and files.",
-        "Sends a daily report and reminds you by time or by place.",
-        "Can write new plugins for itself, after you say yes.",
-        "Asks before doing anything risky, and logs every action.",
-        "Runs on your server with any model. The database is encrypted.",
+    // One account, every device. Every claim here is in docs/architecture/accounts.md,
+    // computers.md or the Settings, Devices and tokens page of the app.
+    s.push_str(&format!(
+        r##"<section class="hm-sec hm-devices" id="devices">
+  <div class="dv-copy">
+    <h2>One account on every device.</h2>
+    <p class="hm-lede">You sign in to your account on your server from a phone, a desktop or a browser. Your computers connect to the same server, so the assistant can work with their files. Nothing lives with a company.</p>
+    <ol class="dv-steps">
+      <li><div><b>Enter your server address.</b>It is the machine that runs the server.</div></li>
+      <li><div><b>Sign in or create an account.</b>Use your username and password, or an invite code to make a new account. A new account shows a recovery key once. Keep it.</div></li>
+      <li><div><b>See where you are signed in.</b>Your account lists each device with its name and when it was last active. Sign one out and it has to sign in again.</div></li>
+    </ol>
+  </div>
+  <div class="dv-stage">
+    <ul class="dv-map">
+      <li class="dv-node"><span class="icon" aria-hidden="true">{phone}</span><b>Phone</b><span class="s">The Android app</span></li>
+      <li class="dv-join" aria-hidden="true"></li>
+      <li class="dv-node dv-core"><span class="icon" aria-hidden="true">{server}</span><b>Your server</b><span class="s">One account: memory, plan, lists</span></li>
+      <li class="dv-join" aria-hidden="true"></li>
+      <li class="dv-node"><span class="icon" aria-hidden="true">{monitor}</span><b>Computer</b><span class="s">Files you allow, through agent-node</span></li>
+    </ul>
+    <figure class="dv-panel">
+      <figcaption class="dv-cap">Your devices. Sample data.</figcaption>
+      <ul class="dv-list">
+        <li><span class="dv-chip on" aria-hidden="true">{phone}</span><div><div class="dv-t">pixel <span class="dv-here">This device</span></div><div class="dv-s">Active now</div></div></li>
+        <li><span class="dv-chip" aria-hidden="true">{monitor}</span><div><div class="dv-t">laptop</div><div class="dv-s">Last active 2 h ago</div></div><span class="dv-revoke">Sign out</span></li>
+        <li><span class="dv-chip" aria-hidden="true">{globe}</span><div><div class="dv-t">Work browser</div><div class="dv-s">Last active yesterday</div></div><span class="dv-revoke">Sign out</span></li>
+      </ul>
+    </figure>
+  </div>
+</section>
+"##,
+        phone = icon(icons, "smartphone"),
+        server = icon(icons, "server"),
+        monitor = icon(icons, "monitor"),
+        globe = icon(icons, "globe"),
+    ));
+
+    // What it does: six plain rows with a small icon.
+    s.push_str(r#"<section class="hm-sec"><h2>What it does</h2><ul class="hm-does">"#);
+    for (ic, head, line) in [
+        ("brain", "Remembers", "Remembers what you tell it. You can read, edit or delete anything it keeps."),
+        ("calendar-check", "Does the daily things", "Handles your calendar, alarms, lists, mail, music and files."),
+        ("bell", "Starts on its own", "Sends a daily report and reminds you by time or by place."),
+        ("puzzle", "Learns new skills", "Can write new plugins for itself, after you say yes."),
+        ("shield-check", "Asks first", "Asks before doing anything risky, and logs every action."),
+        ("server", "Stays yours", "Runs on your server with any model. The database is encrypted."),
     ] {
-        s.push_str(&format!("<li>{line}</li>"));
+        s.push_str(&format!(
+            r#"<li><span class="icon" aria-hidden="true">{}</span><div><b>{head}</b><p>{line}</p></div></li>"#,
+            icon(icons, ic)
+        ));
     }
     s.push_str("</ul></section>");
 
@@ -103,18 +156,17 @@ pub fn page(gh: &Data, screens: &[String], icons: &std::collections::HashMap<Str
     s.push_str(&format!(
         r##"<section class="hm-sec hm-split">
   <div><h2>Run it yourself</h2><p class="hm-lede">The server is one Rust program and one encrypted database file. It works with a local model through Ollama or with a cloud model. The tests need no API key.</p>
-  <p><a href="getting-started/run-server.html">Run the server</a><br><a href="getting-started/run-android.html">Run the Android app</a></p></div>
-  <pre class="hm-code"><code>git clone {REPO_URL}.git
+  <p class="hm-lede hm-then">Then open the app, enter your server address, and sign in or create an account.</p>
+  <p class="hm-links"><a href="getting-started/run-server.html">Run the server {arrow}</a><a href="getting-started/run-android.html">Run the Android app {arrow}</a></p></div>
+  <div class="codewrap"><pre class="hm-code"><code>git clone {REPO_URL}.git
 cd AssistX/server
 cargo test -j1
 
 AGENT_MODEL_BASE_URL=http://127.0.0.1:11434/v1 \
-  AGENT_MODEL_NAME=llama3.1 cargo run -j1
-
-# make a token for the phone
-cargo run -j1 -- token create client phone</code></pre>
+  AGENT_MODEL_NAME=llama3.1 cargo run -j1</code></pre></div>
 </section>
-"##
+"##,
+        arrow = format!(r#"<span class="icon" aria-hidden="true">{}</span>"#, icon(icons, "arrow-right")),
     ));
 
     // Community: leaderboard + logs
@@ -127,11 +179,8 @@ cargo run -j1 -- token create client phone</code></pre>
     } else {
         s.push_str(r#"<ol class="hm-leader">"#);
         for c in gh.contributors.iter().take(10) {
-            let avatar = if c.avatar.starts_with("https://avatars.githubusercontent.com/") {
-                format!(r#"<img src="{}&s=64" alt="" width="32" height="32" loading="lazy">"#, esc(&c.avatar))
-            } else {
-                format!(r#"<span class="hm-av">{}</span>"#, esc(&c.login.chars().next().unwrap_or('?').to_uppercase().to_string()))
-            };
+            // A letter, not the GitHub avatar: no request leaves the page.
+            let avatar = format!(r#"<span class="hm-av" aria-hidden="true">{}</span>"#, esc(&c.login.chars().next().unwrap_or('?').to_uppercase().to_string()));
             s.push_str(&format!(
                 r#"<li class="hm-lrow">{avatar}<a href="{}" target="_blank" rel="noopener noreferrer">{}</a><span class="hm-cnt">{} {}</span></li>"#,
                 esc(&c.url),
@@ -153,7 +202,7 @@ cargo run -j1 -- token create client phone</code></pre>
     } else {
         s.push_str(r#"<ul class="hm-log">"#);
         for r in gh.releases.iter().take(5) {
-            let notes: String = r.notes.iter().map(|n| format!("<li>{}</li>", esc(n))).collect();
+            let notes: String = r.notes.iter().take(1).map(|n| format!("<li>{}</li>", esc(&plain_note(n)))).collect();
             let title = if r.name.is_empty() { &r.tag } else { &r.name };
             s.push_str(&format!(
                 r#"<li><a class="hm-lt" href="{}" target="_blank" rel="noopener noreferrer"><span class="hm-tag">{}</span>{}</a><span class="hm-date">{}</span>{}</li>"#,
@@ -229,11 +278,37 @@ cargo run -j1 -- token create client phone</code></pre>
 
 /// The screens shown under "The app": file, caption, alt text.
 const SCREENS: &[(&str, &str, &str)] = &[
-    ("home.png", "Home", "Home screen with today's tasks and what is coming up"),
-    ("calendar.png", "Calendar", "Plan screen with the month calendar and today's events"),
+    ("server.png", "Choose your server", "Choose your server: recent servers and servers found on the network"),
+    ("home.png", "Today", "Today screen with the day's events and a reminder"),
+    ("devices.png", "Your devices", "Your devices card on Today, with this phone and two other devices you can sign out"),
+    ("calendar.png", "Plan", "Plan screen with the month calendar and today's events"),
+    ("alarms.png", "Alarms", "Alarms screen with the next alarm and the weekly alarms"),
     ("list.png", "Lists", "A shopping list with two items done"),
-    ("alarms.png", "Alarms", "Alarms screen with the next alarm and two weekly alarms"),
+    ("chat.png", "Assistant", "Assistant screen answering a question about the day"),
+    ("settings.png", "Settings", "Settings screen with the assistant switch and the list of settings"),
 ];
+
+/// A release note as plain text: `[text](url)` becomes `text`, backticks go.
+fn plain_note(n: &str) -> String {
+    let mut out = String::new();
+    let mut rest = n;
+    while let Some(open) = rest.find('[') {
+        let after = &rest[open + 1..];
+        match (after.find("]("), after.find(')')) {
+            (Some(mid), Some(end)) if mid < end => {
+                out.push_str(&rest[..open]);
+                out.push_str(&after[..mid]);
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..open + 1]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out.replace('`', "")
+}
 
 fn has(screens: &[String], f: &str) -> bool {
     screens.iter().any(|s| s == f)
@@ -277,5 +352,45 @@ mod tests {
         assert!(p.contains("hm-merged") && p.contains("#7"));
         assert!(p.contains("assets/screens/light/chat.png") && p.contains("assets/screens/dark/home.png"));
         assert!(!p.contains("calendar.png"), "missing screens are skipped");
+    }
+
+    #[test]
+    fn app_strip_shows_today_devices_plan_assistant_settings_and_the_server_choice() {
+        let all: Vec<String> = ["server", "home", "devices", "calendar", "alarms", "list", "chat", "settings"].iter().map(|n| format!("{n}.png")).collect();
+        let p = page(&Data::default(), &all, &HashMap::new());
+        for cap in ["Choose your server", "Today", "Your devices", "Plan", "Alarms", "Lists", "Assistant", "Settings"] {
+            assert!(p.contains(&format!("<figcaption>{cap}</figcaption>")), "{cap}");
+        }
+        assert!(!p.contains("<figcaption>Home</figcaption>"), "the app calls it Today");
+    }
+
+    #[test]
+    fn page_loads_nothing_from_another_host() {
+        // Even when the data carries avatar URLs, a contributor is a letter, not a request.
+        let d = parse(r#"{"contributors":[{"login":"a","avatar":"https://avatars.githubusercontent.com/u/1?v=4","url":"https://github.com/a","commits":4}]}"#);
+        let p = page(&d, &["home.png".into(), "chat.png".into(), "server.png".into()], &HashMap::new());
+        assert!(p.contains("hm-av") && !p.contains("avatars.githubusercontent.com"));
+        assert_eq!(crate::util::external_loads(&p), Vec::<String>::new());
+        assert!(p.contains("https://github.com/a"), "links to GitHub stay");
+    }
+
+    #[test]
+    fn tells_the_cross_device_story_without_an_access_code() {
+        let p = page(&Data::default(), &[], &HashMap::new());
+        assert!(p.contains("One account on every device"));
+        assert!(p.contains("Phone") && p.contains("Your server") && p.contains("Computer"));
+        assert!(p.contains("Your devices") && p.contains("Sign out"), "the real devices list");
+        assert!(p.contains("invite code"));
+        assert!(p.contains("Enter your server address") && p.contains("username and password"));
+        let low = p.to_lowercase();
+        assert!(!low.contains("access code"), "the sign-in flow has no access code step");
+        assert!(!low.contains("token create client phone"), "the old phone token command is gone");
+    }
+
+    #[test]
+    fn release_notes_show_plain_text() {
+        assert_eq!(plain_note("See [Run the server](https://x.y/z.md) now"), "See Run the server now");
+        assert_eq!(plain_note("Use `cargo test` [not a link"), "Use cargo test [not a link");
+        assert_eq!(plain_note("plain"), "plain");
     }
 }

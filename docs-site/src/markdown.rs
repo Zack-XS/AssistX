@@ -27,7 +27,18 @@ pub fn render_html(body: &str, base: &str) -> String {
 fn wrap_scrollers(html: &str) -> String {
     html.replace("<table>", "<div class=\"tablewrap\" role=\"region\" aria-label=\"Table\" tabindex=\"0\"><table>")
         .replace("</table>", "</table></div>")
-        .replace("<pre>", "<pre role=\"region\" aria-label=\"Code\" tabindex=\"0\">")
+        .replace("<pre>", "<div class=\"codewrap\"><pre role=\"region\" aria-label=\"Code\" tabindex=\"0\">")
+        .replace("</pre>", "</pre></div>")
+}
+
+/// The h2 and h3 headings of a page as `(level, id, text)`, for the "On this
+/// page" list. Ids match the ones `render_html` puts on the headings.
+pub fn toc(body: &str) -> Vec<(u8, String, String)> {
+    headings(body)
+        .into_iter()
+        .filter(|(l, _)| *l == 2 || *l == 3)
+        .map(|(l, t)| (l, slugify(&t), t))
+        .collect()
 }
 
 /// Rewrite a single event's link/image destination if it is an in-docs `.md`
@@ -219,4 +230,28 @@ fn strip_tags(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&amp;", "&")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toc_ids_match_heading_ids() {
+        let body = "# T\n\n## One `code`\n\ntext\n\n### Two parts\n\n#### skipped\n";
+        let t = toc(body);
+        assert_eq!(t.len(), 2);
+        let html = render_html(body, "docs");
+        for (_, id, _) in &t {
+            assert!(html.contains(&format!("id=\"{id}\"")), "heading id {id} is in the page");
+        }
+        assert_eq!(t[0].0, 2);
+        assert_eq!(t[1].0, 3);
+    }
+
+    #[test]
+    fn code_blocks_get_a_wrapper_for_the_copy_button() {
+        let html = render_html("```sh\nls\n```\n", "docs");
+        assert!(html.contains("<div class=\"codewrap\"><pre") && html.contains("</pre></div>"));
+    }
 }

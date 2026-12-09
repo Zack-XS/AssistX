@@ -39,6 +39,61 @@ pub fn site_nav(root: &str, current: &str, sun_svg: &str, moon_svg: &str, menu_s
     )
 }
 
+/// What a docs page shows around its body: where it sits, what is on it, and
+/// what comes before and after it.
+#[derive(Default)]
+pub struct Extra {
+    /// `(title, href)` of the section this page is in, for the breadcrumb.
+    pub crumb: Option<(String, String)>,
+    /// `(level, id, text)` of the page's h2 and h3 headings.
+    pub toc: Vec<(u8, String, String)>,
+    /// Neighbouring pages in the section: `(title, href)`.
+    pub prev: Option<(String, String)>,
+    pub next: Option<(String, String)>,
+    /// Page is `docs.html`: no breadcrumb.
+    pub is_docs_home: bool,
+}
+
+fn crumb(root: &str, e: &Extra) -> String {
+    if e.is_docs_home {
+        return String::new();
+    }
+    let mut s = format!(r#"<nav class="crumb" aria-label="Breadcrumb"><a href="{root}docs.html">Docs</a>"#);
+    if let Some((t, h)) = &e.crumb {
+        s.push_str(&format!(r#"<span aria-hidden="true">/</span><a href="{root}{h}">{}</a>"#, esc(t)));
+    }
+    s.push_str("</nav>");
+    s
+}
+
+fn toc(e: &Extra) -> String {
+    if e.toc.len() < 3 {
+        return String::new();
+    }
+    let mut s = String::from(r#"<aside class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ul>"#);
+    for (lvl, id, text) in &e.toc {
+        s.push_str(&format!(r##"<li class="l{lvl}"><a href="#{id}">{}</a></li>"##, esc(text)));
+    }
+    s.push_str("</ul></aside>");
+    s
+}
+
+fn pager(root: &str, e: &Extra) -> String {
+    if e.prev.is_none() && e.next.is_none() {
+        return String::new();
+    }
+    let mut s = String::from(r#"<nav class="pager" aria-label="Previous and next page">"#);
+    match &e.prev {
+        Some((t, h)) => s.push_str(&format!(r#"<a class="prev" href="{root}{h}"><span class="dir">Previous</span><span class="ttl">{}</span></a>"#, esc(t))),
+        None => s.push_str(r#"<span></span>"#),
+    }
+    if let Some((t, h)) = &e.next {
+        s.push_str(&format!(r#"<a class="next" href="{root}{h}"><span class="dir">Next</span><span class="ttl">{}</span></a>"#, esc(t)));
+    }
+    s.push_str("</nav>");
+    s
+}
+
 /// A full HTML page. `root` is the path from this page to the site root
 /// (e.g. "" for index.html, "../" for a page one folder deep).
 pub fn page(
@@ -50,9 +105,12 @@ pub fn page(
     menu_svg: &str,
     sun_svg: &str,
     moon_svg: &str,
+    extra: &Extra,
 ) -> String {
     let t = esc(title);
     let d = esc(description);
+    let has_toc = extra.toc.len() >= 3;
+    let main_cls = if has_toc { "main has-toc" } else { "main" };
     format!(
         r##"<!doctype html>
 <html lang="en" data-root="{root}">
@@ -75,17 +133,22 @@ pub fn page(
 <aside class="sidebar" id="sidebar">
   <div class="search">
     <label class="sr-only" for="q">Search docs</label>
-    <input id="q" type="search" placeholder="Search docs…" autocomplete="off">
+    <span class="sicon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+    <input id="q" type="search" placeholder="Search docs" autocomplete="off" aria-keyshortcuts="/">
+    <kbd class="skey" aria-hidden="true">/</kbd>
     <div id="qstat" class="sr-only" role="status"></div>
     <ul id="results" hidden></ul>
   </div>
   <nav class="nav" aria-label="Docs">{sidebar}</nav>
 </aside>
 <div class="scrim" id="scrim"></div>
-<main class="main" id="main" tabindex="-1">
+<main class="{main_cls}" id="main" tabindex="-1">
   <article class="prose">
+{crumb}
 {body}
+{pager}
   </article>
+{toc}
 </main>
 <script src="{root}assets/app.js" defer></script>
 </body>
@@ -98,57 +161,120 @@ pub fn page(
         nav = site_nav(root, "docs", sun_svg, moon_svg, Some(menu_svg)),
         sidebar = sidebar,
         body = body,
+        main_cls = main_cls,
+        crumb = crumb(root, extra),
+        pager = pager(root, extra),
+        toc = toc(extra),
     )
 }
 
 /// Render the sidebar. `active` is the output-rel of the current page (so its
-/// link is marked active). `home_active` marks the home link.
+/// link is marked active). `home_active` marks the home link. `chev` is the
+/// chevron icon that opens and closes a section. The section holding the
+/// current page starts open; the others start closed once the script runs.
 pub fn render_sidebar(
     sections: &[Section],
     about: &[PageRef],
     active: &str,
     root: &str,
     home_active: bool,
+    chev: &str,
 ) -> String {
     let mut out = String::new();
-    // Home link
-    let cls = if home_active { "pl active" } else { "pl" };
+    let cur = |on: bool| if on { r#" aria-current="page""# } else { "" };
     out.push_str(&format!(
-        r#"<div class="section"><a class="{cls}" href="{root}docs.html"{cur}>Docs home</a></div>"#,
-        cur = if home_active { r#" aria-current="page""# } else { "" }
+        r#"<div class="section top"><a class="pl mobile-only" href="{root}index.html">Home</a><a class="pl{a}" href="{root}docs.html"{c}>Docs home</a></div>"#,
+        a = if home_active { " active" } else { "" },
+        c = cur(home_active),
     ));
     for (n, s) in sections.iter().enumerate() {
-        let sec_cls = if active == s.index_rel { "stitle active" } else { "stitle" };
-        out.push_str(&format!("<div class=\"section\" role=\"group\" aria-labelledby=\"st{n}\">"));
+        let here = active == s.index_rel || s.pages.iter().any(|p| p.output_rel == active);
+        let title_cls = if active == s.index_rel { "stitle active" } else { "stitle" };
+        if s.pages.is_empty() {
+            out.push_str(&format!(
+                r#"<div class="section"><div class="shead"><a class="{title_cls}" id="st{n}" href="{root}{idx}"{c}>{title}</a></div></div>"#,
+                idx = s.index_rel,
+                c = cur(active == s.index_rel),
+                title = esc(&s.title),
+            ));
+            continue;
+        }
         out.push_str(&format!(
-            r#"<span class="{sec_cls}" id="st{n}"><a href="{root}{idx}"{cur}>{title}</a></span>"#,
+            r#"<div class="section{open}" role="group" aria-labelledby="st{n}"><div class="shead"><a class="{title_cls}" id="st{n}" href="{root}{idx}"{c}>{title}</a><button class="schev" type="button" aria-expanded="{exp}" aria-controls="sl{n}" aria-label="Pages in {title}"><span class="icon" aria-hidden="true">{chev}</span></button></div><div class="plist" id="sl{n}">"#,
+            open = if here { " open" } else { "" },
+            exp = if here { "true" } else { "false" },
             idx = s.index_rel,
-            cur = if active == s.index_rel { r#" aria-current="page""# } else { "" },
-            title = esc(&s.title)
+            c = cur(active == s.index_rel),
+            title = esc(&s.title),
         ));
         for p in &s.pages {
-            let pcls = if active == p.output_rel { "pl active" } else { "pl" };
             out.push_str(&format!(
-                r#"<a class="{pcls}" href="{root}{href}"{cur}>{name}</a>"#,
+                r#"<a class="pl{a}" href="{root}{href}"{c}>{name}</a>"#,
+                a = if active == p.output_rel { " active" } else { "" },
                 href = p.output_rel,
-                cur = if active == p.output_rel { r#" aria-current="page""# } else { "" },
+                c = cur(active == p.output_rel),
                 name = esc(&p.title)
             ));
         }
-        out.push_str("</div>");
+        out.push_str("</div></div>");
     }
     if !about.is_empty() {
-        out.push_str("<div class=\"section\" role=\"group\" aria-labelledby=\"st-about\"><span class=\"stitle\" id=\"st-about\">About these docs</span>");
+        let here = about.iter().any(|p| p.output_rel == active);
+        out.push_str(&format!(
+            r#"<div class="section{open}" role="group" aria-labelledby="st-about"><div class="shead"><span class="stitle" id="st-about">About these docs</span><button class="schev" type="button" aria-expanded="{exp}" aria-controls="sl-about" aria-label="Pages in About these docs"><span class="icon" aria-hidden="true">{chev}</span></button></div><div class="plist" id="sl-about">"#,
+            open = if here { " open" } else { "" },
+            exp = if here { "true" } else { "false" },
+        ));
         for p in about {
-            let pcls = if active == p.output_rel { "pl active" } else { "pl" };
             out.push_str(&format!(
-                r#"<a class="{pcls}" href="{root}{href}"{cur}>{name}</a>"#,
+                r#"<a class="pl{a}" href="{root}{href}"{c}>{name}</a>"#,
+                a = if active == p.output_rel { " active" } else { "" },
                 href = p.output_rel,
-                cur = if active == p.output_rel { r#" aria-current="page""# } else { "" },
+                c = cur(active == p.output_rel),
                 name = esc(&p.title)
             ));
         }
-        out.push_str("</div>");
+        out.push_str("</div></div>");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pr(t: &str, h: &str) -> PageRef {
+        PageRef { title: t.into(), order: 0, output_rel: h.into() }
+    }
+
+    #[test]
+    fn only_the_section_with_the_current_page_starts_open() {
+        let secs = vec![
+            Section { title: "A".into(), order: 1, index_rel: "a/index.html".into(), pages: vec![pr("A1", "a/one.html")] },
+            Section { title: "B".into(), order: 2, index_rel: "b/index.html".into(), pages: vec![pr("B1", "b/one.html")] },
+        ];
+        let html = render_sidebar(&secs, &[], "b/one.html", "../", false, "<svg></svg>");
+        assert!(html.contains(r#"class="section open" role="group" aria-labelledby="st1""#));
+        assert!(html.contains(r#"class="section" role="group" aria-labelledby="st0""#));
+        assert!(html.contains(r#"aria-expanded="true""#) && html.contains(r#"aria-expanded="false""#));
+        assert!(html.contains(r#"aria-current="page""#));
+        assert!(html.contains("mobile-only"), "Home link for the phone menu");
+    }
+
+    #[test]
+    fn page_furniture_is_built_from_extra() {
+        let e = Extra {
+            crumb: Some(("Overview".into(), "overview/index.html".into())),
+            toc: vec![(2, "a".into(), "A".into()), (2, "b".into(), "B".into()), (3, "c".into(), "C".into())],
+            prev: Some(("Before".into(), "x/before.html".into())),
+            next: Some(("After".into(), "x/after.html".into())),
+            is_docs_home: false,
+        };
+        let html = page("T", "d", "../", "", "<h1>T</h1>", "", "", "", &e);
+        assert!(html.contains(r#"class="main has-toc""#) && html.contains("On this page"));
+        assert!(html.contains("Breadcrumb") && html.contains("Overview"));
+        assert!(html.contains(r#"class="prev" href="../x/before.html""#) && html.contains(r#"class="next" href="../x/after.html""#));
+        let bare = page("T", "d", "", "", "", "", "", "", &Extra::default());
+        assert!(!bare.contains("On this page") && !bare.contains("pager"));
+    }
 }

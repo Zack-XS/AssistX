@@ -56,8 +56,8 @@ From the bottom on compact screens, a centred dialog from medium up. `raised` fi
 
 - Field: `field` fill, `radius-md`, `control-h` tall, label above in `type-caption`.
 - Composer: a round field that grows to 6 lines; mic on the left, send on the right. Send turns `bad` and pulses while live.
-- Switch (`.switch`): 50 × 30, on is `ink`. Segmented (`.seg`): `field` track, selected part is `card`.
-- Errors: text in `bad` under the field, plus an icon. Never only a red edge.
+- Switch (`.switch`): 50 × 30, on is `ink`. Segmented (`.seg`): `field` track, selected part is `card` with a thin edge and a bolder label. Never an `ink` fill: a view has one solid control, the main action.
+- Errors: text in `bad` directly under the field they are about (the page moves the message there), plus an icon. Never only a red edge. A message about a switch sits under that switch; one about the server list sits under the list.
 
 ## Notices
 
@@ -101,6 +101,13 @@ One name per part. Code uses the class; docs and talk use the same name.
 | tag | `.tag` | A small round label ("Not sure", picked places) | normal, removable | remove button has `aria-label` |
 | toast | `.toast`, `.toast.bad` in `#toasts` | A short note after an action | in, out | `#toasts` is `aria-live=polite` |
 | skeleton | `.card.skel` | A card still loading | shimmer | `aria-busy=true` |
+| server row | `.setrow.srv` in `.srvlist` (+ `.srvrow` with a `.srv-x` forget button) | A server on the Choose your server screen: name, address, then the badge and version under them, and a chevron. Recent and found rows look the same | normal, loading | `button`; label reads name and address; x has `aria-label="Forget …"` |
+| server badge | `.srv-badge` | How a server is reached (Wi-Fi, Tailscale). Both look the same; the icon and the word differ | — | text in the badge |
+| server chip | `.cx-chip` | The server you are signing in to, with Change on the right. A long address wraps | — | `Change` is a button |
+| avatar | `.avatar` (`.big`) | The signed-in person's first letter | — | `aria-hidden`; the name is next to it |
+| device row | `.devrow` in `.card.devices` | One signed-in device, on Today and in Settings, Access. Icon by kind: `phone` (android), `monitor` (desktop), `globe` (browser), `device` for any other | current, other | row text reads label, "This device", last active; Sign out has the device name |
+| password field | `.field.pwf` + `.pw-show` | A password with Show / Hide (48 px tall) | hidden, shown | button has `aria-pressed` and a changing `aria-label` |
+| tour card | `#tour.full .tcard.tvis`, `.tpic`, `.tdots` | One step of the tour: a full-screen card with a small drawing (`.tpic`, fixed example text, `aria-hidden`), a title, one line, dots, Skip, Back, Next. The drawing is a picture; it points at nothing live. `.tart` (an icon tile) is only for the "Want a quick tour?" question | — | dialog with `aria-label` "title, 2 of 5"; focus on Next |
 
 - One `pill solid` per view: the main action.
 - A danger action is `pill bad`. It asks first, or gives undo after.

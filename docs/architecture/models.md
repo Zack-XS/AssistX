@@ -36,6 +36,19 @@ The local address is `AGENT_LOCAL_MODEL_BASE` (default `http://127.0.0.1:11434/v
 
 `GET /v1/models` lists them under `can_add` (the page shows an Add button for each); listed profiles carry `removable`. One whose key is already saved counts as added unless it was removed. `lumo` shows when its bridge is set up (Provider notes).
 
+## Intelligence source
+
+AssistX has one source: **Kiro CLI** (`AGENT_MODEL_KIND=kiro`). `GET /v1/models` lists it under `sources`, and `PATCH /v1/models {"source":"kiro"}` selects it. There are no local, Proton or cloud source choices in the app.
+
+Kiro has two model picks, returned by `GET /v1/models/kiro` and stored as `kiro.default` through `PATCH /v1/models {"kiro":{"default":"amazon-ergo"}}`:
+
+| Label | Kiro model id |
+|---|---|
+| Amazon Ergo | `amazon-ergo` |
+| Claude Haiku | `claude-haiku-5.5` |
+
+Every chat and job uses the selected Kiro model. Any other source or model id is rejected.
+
 ## Choosing
 
 `PATCH /v1/models` (owner):

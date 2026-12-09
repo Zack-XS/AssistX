@@ -47,14 +47,14 @@ Below a tab, a detail opens as a **sheet**: full screen, back button, title. She
 | Assistant tab (`#v-chat`) | Chat | Tile "Chat", shortcut `new-chat` |
 | Chats history (`#hist`, `subHistory`) | Chat, header button → sheet "Chats" | — |
 | Chat menu: model for this chat, Send log | Chat, menu | — |
-| Connect / account (`#connect`, `showConnect`, `showAccount`, `showKey`, `showForgot`) | Full-screen "Connect" (before any tab) and You · App · Account | — |
+| Connect / account (`#connect`, `showConnect`, `showAccount`, `showKey`, `showForgot`) | Full-screen "Choose your server", then "Sign in" / "Create account" (before any tab), and You · App · Account | — |
 | Settings: power card | You, top card (on/off for everything) | — |
 | Settings: Set up (checklist) | You · App · Set up | Today card until done |
-| Settings: General | You · App · Appearance and You · App · Connection (split by what it holds) | — |
+| Settings: General | You · App · Appearance, Connection and Account (split by what it holds; done Dec 2026) | — |
 | Settings: Import schedule | Plan, "+" menu → "Import schedule" | — |
 | Settings: Status | You · App · Status | Today banner when something is down |
 | Settings: Voice | You · Assistant · Voice | — |
-| Settings: Integrations | You · Assistant · Skills (segment "Plugins") | — |
+| Settings: Skills | You · Assistant · Skills (segment "Plugins") | — |
 | Settings: Recipes | You · Assistant · Skills (segment "Recipes") | Chat (after a recipe card) |
 | Settings: Intelligence | You · Assistant · Models | Chat menu ("model for this chat" stays per chat) |
 | Settings: Memory | You · Memory (segment "Folders") | Today "Needs you" (unsure facts) |
@@ -70,7 +70,7 @@ Below a tab, a detail opens as a **sheet**: full screen, back button, title. She
 | Settings: Morning | **removed** (Nov 2026): a brief is an automation, made in Plan · Tasks | Today (brief card) |
 | Time to leave (was on Morning) | Plan · Tasks, "Built in" | — |
 | Settings: Computers | You · Devices · Computers  | — |
-| Settings: Devices (phones, tokens) | You · App · Access | — |
+| Settings: Devices (phones, tokens) | You · App · Access. Today, card "Your devices" shows the same devices and signs one out | — |
 | Settings: Privacy (phone capture) | You · Devices · Privacy | Today (capture paused/on) |
 | Sounds (from Alarms) | Plan · Alarms, "Sounds" row | — |
 | Accounts (admin) | You · App · Account | — |
@@ -87,22 +87,22 @@ You is one list in four groups, in this order. Search stays at the top.
 
 Check before the redesign ships: the old Settings rows, 3 Plan segments, Chats, Connect, Account, "Needs your attention" and the update bar all appear above. Four rows are removed on purpose: three were second doors, and Morning became an automation.
 
-### Settings today (before the redesign)
+### Settings today
 
-The page still has the old tabs. Settings is one list in cards (`GROUPS` in the page):
+Settings is one list in four groups (`GROUPS` in the page), with search always on top. Above the groups: an account row (opens Account) and the power switch ("The assistant is on"). Every row has its own icon, a title and a short hint line. On a wide screen the list stays on the left and the open page shows on the right.
 
 | Group | Rows |
 |---|---|
-| (top) | General, Voice |
-| Assistant | Intelligence, Memory, Mind map, Automation, Recipes, Integrations |
-| Phone | Location, Health, Computers, Privacy |
-| (bottom) | Noticing, Developer: only with developer mode on (tap Version 7 times in General) |
+| Assistant | Chats, Models, Voice, Skills, Recipes, Automation |
+| Memory | Memory, Mind map |
+| Devices | Privacy, Location, Health, Computers |
+| App | Set up, Appearance, Connection, Status, Access, Account, Noticing and Developer: only with developer mode on (tap Version 7 times in Connection) |
 
-Setup steps, Alarms, Calendar, Lists, Status and Devices have no row but are still found by search (`HIDDEN`).
+Alarms, Calendar and Lists have no row but are still found by search (`HIDDEN`); they open Plan. Chats is a row here (a page test keeps it) until the Chat header button exists. Recipes and Automation stay rows until they move into Skills and Plan · Tasks.
 
-**Developer mode.** Simple pages first. Numbers, counts and manual buttons show only with developer mode on. Use `devOn()` for anything technical.
+**Developer mode.** Simple pages first. Numbers, counts and manual buttons show only with developer mode on. Use `devOn()` for anything technical. In practice: Chat shows "Done" and no seconds or token counts; Skills show no tool count or version; Access shows no ids or request counts.
 
-**Search.** Each page has a word list of what is on it (`TAGS`). Search also checks plugin names, summaries and tool names; a plugin hit opens Integrations. Small typos match ("calander" finds Calendar), but only when an exact search finds nothing. Each result says why it matched. No match offers "Ask the assistant". A new page needs a `TAGS` entry.
+**Search.** Each page has a word list of what is on it (`TAGS`). Search also checks plugin names, summaries and tool names; a plugin hit opens Skills. Small typos match ("calander" finds Calendar), but only when an exact search finds nothing. Each result says why it matched. No match offers "Ask the assistant". A new page needs a `TAGS` entry.
 
 ### What the main pages hold
 
@@ -133,6 +133,59 @@ Setup steps, Alarms, Calendar, Lists, Status and Devices have no row but are sti
 ### Changes show at once
 
 Switches, ticks and similar small changes update the screen first. The server is told in the background. On failure the change flips back and a toast says so.
+
+## Connect and sign in
+
+Three steps, shown by a step bar: **1 Server**, **2 Account**, **3 Permissions** (the app only). There is no Server Access Code.
+
+| Screen | What it shows |
+|---|---|
+| Choose your server | **Recent** servers (addresses only, up to 5; the x forgets one). **Found nearby** (the device's scan, `window.__lanFound`): name, address, version and a badge, "Wi-Fi" or "Tailscale". The scan runs in the phone app and in the desktop app, and can take up to 20 s, so it shows a still radar and says so; "Scan again" restarts it. A scan that finds nothing says "Nothing found nearby." once; the line under the address field says how to type a Tailscale name or address. A found server row shows name, address, then the badge and version under them. **Another address:** one field for an IP, a host name, a MagicDNS name or a full URL, and Connect. A status line says what is being checked ("Checking 192.0.2.10…"); an error says what to do. |
+| Sign in | A chip with the chosen server and "Change" (on the right; a long address wraps). Heading "Welcome back", tabs Sign in · Create account, username, password with Show, the Sign in button, "I forgot my password". The heading never repeats the tab or the button. |
+| Create account | Heading "Create your account". Username, invite code, password twice. Then the recovery key screen (shown once; not skippable; its card is the `.rkcard` class). |
+| Recover | The server chip, username, recovery key, new password with Show (10 or more characters, checked before the request). Placeholders never repeat a label. |
+| Permissions | Phone only. Skippable. |
+
+- The sign-in calls (`/v1/server/login`, `signup`, `signup/confirm`, `recover`) send no Authorization header. A bearer goes out only if the page already holds one, for older servers. An older server answers 401 "Missing or wrong server token": the page says "This server is on an older version that still asks for an access code. Update the server, then try again."
+- Login, signup and confirm send `kind` (`desktop` when `window.__desktopShell`, else `android` when `NativeApp` exists, else `browser`) and a readable `label` ("Pixel 8 (app)", "Chrome on Mac"), so the Access list and Today's "Your devices" read well.
+- A server with no accounts (an older one-owner server) asks for its access token instead.
+- **Plain http only inside a private network.** The page never sends a request to an `http://` address outside one (home Wi-Fi, Tailscale, this device). It says "That address is on the open internet. Use https:// there" at once. A bare name is tried over https only.
+- **The app behind is out of reach.** While any connect screen shows, `#views`, `#tabs`, `#subpage` and the sidebar footer are `inert` and `aria-hidden`; Tab never leaves the screen.
+- **Errors sit under their field** (the password error under the password, the recovery key switch error under the switch, a server error under the list or the address). No inline style on these screens.
+- An expired sign-in on a known server goes straight to Sign in, not back to the list.
+- Keys kept in `localStorage`: `servers` (recent server addresses). No token or password is ever kept there.
+
+## Today: your devices
+
+The card "Your devices" calls `GET /v1/devices` (`{"items":[{"id","label","kind","last_seen","current"}]}`). Each row (`deviceRow`, shared with Settings · Access): an icon for `android` (phone), `desktop` (monitor), `browser` (globe) or, for any other kind, the neutral `device`, the label, a "This device" tag on the current one, and "Last active 5 min ago". Another device has "Sign out", which asks first and then calls `DELETE /v1/devices/{id}`. If the server has no such route (404) or answers an error, the card is not drawn.
+
+**Built-in jobs stay out.** The server's own jobs (Mind, the daily and nightly reports, dreaming: `created_by` is `core` or kind `system`) are not in Upcoming, the tasks ring or the calendar dots. They stay in Settings · Automation. Plan · Calendar lists a day's events, alarms and your own automations together in time order; a repeating one has "Skip this day" under its row, and every row keeps its chevron and divider.
+
+## Settings · Access
+
+Signed-in devices come first, with the same rows and the same word as Today ("Sign out", which asks first). With accounts the list is `GET /v1/devices`; on a one-owner server it is the token list, shown the same way. "Revoke" is only for keys made for scripts or recorders, and those show only with developer mode when accounts are on. Token ids, request counts and added dates show only with developer mode. "Add a device" says to sign in on the new device; the token form is for one-owner servers and developer mode.
+
+## Settings · Skills
+
+Each card shows the skill's name, a state badge and one sentence for people (`SKILL_BLURBS` in the page; a page test requires one for every shipped skill). The plugin's own `summary` is written for the model and is not shown. A third-party skill gets its first sentence, in "you" words. Tool count and version show only with developer mode.
+
+Today's order: date and greeting, banners (off, update), Needs you, **Upcoming** (the main card), Overview (tasks), Your devices, Quick actions, Set up.
+
+## First-run tour
+
+Five full-screen cards at most, each with a small drawing, one line and the way out: Today, Talk to the assistant, Plan, It remembers, Make it yours. The drawing is a picture of the idea (fixed example text), never a spotlight on live rows, so the tour cannot cover what it describes; the tour does not switch the tab behind it. "Skip" is on every card but the last; Esc and Back also close it. It is offered once after sign-in ("Want a quick tour?") and can be run again from Settings · Appearance · Quick tour. To teach a new feature, replace a step; do not pass five.
+
+## Desktop
+
+When the window is 1024 px wide or more (720 px in the desktop app, `window.__desktopShell`), the page gets `html.desk`. Nothing else changes for phones.
+
+- A left **sidebar** (236 px) replaces the tab bar: the four tabs, and the account at the bottom.
+- The page title is the selected sidebar item, so the header keeps only its buttons (no duplicate titles).
+- **Today** is two columns: Upcoming on the left, Overview and Your devices on the right; Quick actions are four across.
+- **Plan · Calendar:** the month on the left, the open day on the right.
+- **Chat:** one column up to 760 px; the composer lines up with it.
+- **Settings:** the list (400 px) stays on the left; the open page fills the right. Until one is chosen the right side says "Choose a setting".
+- Other sheets cover the content area (not the sidebar), with a readable width of 800 px.
 
 ## States every screen shows
 
@@ -169,7 +222,7 @@ Switches, ticks and similar small changes update the screen first. The server is
 - Buttons: a verb ("Add event", "Try again", "Snooze").
 - Errors: what went wrong and what to do. No codes on screen.
 - Talk to the user as "you". The assistant says "I".
-- No product name on screen. Use the display name ([Principles](principles.md) rule 11).
+- No product name on screen. Use the display name ([Principles](principles.md) rule 11): the page reads it from `botName()` (default "Assistant"), including the splash and the permissions screen. A person with no known username is "You", never "owner".
 
 ## Add a screen or a feature
 
@@ -183,20 +236,16 @@ Switches, ticks and similar small changes update the screen first. The server is
 
 ## Test a page change
 
-There are no page unit tests. Each change passes these by hand:
+`cargo test -j1 --test page` (in `server/`) checks the page and the Android copy, the safety rules, the bridge list, and the structure of the connect flow, Settings, Skills icons, the tour and the desktop layout. Then by hand:
 
-1. **It parses.** The release step checks the script.
-2. **Bridge kept.** No name in the frozen lists may disappear:
-   ```sh
-   grep -o "NativeApp\.[a-zA-Z]*\|NA\.[a-zA-Z]*" examples/dummy-client/index.html | sed 's/.*\.//' | sort -u
-   grep -o "window\.__[a-zA-Z]*" examples/dummy-client/index.html | sort -u
-   ```
-3. **In a browser** against a test server: every tab and sheet opens with no console error.
-4. **On the phone:** no rescue dialog; tabs, a sheet, a chat with a tool call and an approval, a shortcut and a tile all work.
-5. **Screenshots,** light and dark, each tab at phone width, before and after.
-6. **Reduced motion** on: nothing slides.
-7. **TalkBack:** every button reads a name.
-8. **Safety grep:** the diff has no `innerHTML` with data, `eval`, `new Function`, `<iframe` or `<script src`.
+1. **Bridge kept.** No name in the frozen lists may disappear (the page test checks this).
+2. **In a browser** against a test server: every tab and sheet opens with no console error. At 390 px and at 1280 px, light and dark.
+3. **On the phone:** no rescue dialog; tabs, a sheet, a chat with a tool call and an approval, a shortcut and a tile all work. Scan finds a server and shows its badge.
+4. **Screenshots,** light and dark, each tab at phone width and at desktop width, before and after.
+5. **Reduced motion** on: nothing slides.
+6. **TalkBack:** every button reads a name.
+7. **Safety grep:** the diff has no `innerHTML` with data, `eval`, `new Function`, `<iframe` or `<script src`.
+8. Copy the page into `android/app/src/main/assets/index.html` (the page test fails if they differ).
 
 ## Not decided
 
@@ -206,5 +255,8 @@ There are no page unit tests. Each change passes these by hand:
 
 ## Gaps
 
-- The page still has the old tabs: Home, Plan, Assistant, Settings.
-- About 100 inline `style` uses remain in the page.
+- The tabs are still named Today, Plan, Assistant, Settings in the page (the docs say You).
+- Chats is a Settings row, not a Chat header button; Recipes and Automation are still their own rows.
+- Some inline `style` uses remain in older screens (Memory, Health, Mind map). New code uses classes.
+- The desktop layout is checked in a browser at 1280 px, not in the Tauri app.
+- Sign-in on a real phone (keyboard, TalkBack, the scan) has not been tested by a person.

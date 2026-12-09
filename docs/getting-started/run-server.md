@@ -20,7 +20,7 @@ cargo test -j1 -p agent-node         # the computer program (node/)
 AGENT_MODEL_BASE_URL=http://127.0.0.1:11434/v1 AGENT_MODEL_NAME=llama3.1 cargo run -j1
 # No model at all, scripted replies:
 AGENT_MODEL_KIND=mock AGENT_MOCK_SCRIPT=script.json cargo run -j1
-# Tokens from the CLI:
+# A token for a script or a recorder (the app signs in with an account):
 cargo run -j1 -- token create client phone
 ```
 
@@ -36,16 +36,16 @@ The default port is 8787 (`AGENT_PORT`). Check it is up: `curl http://127.0.0.1:
 | `agent-core token create <client\|owner\|trigger\|device> [label]` | Make a token. |
 | `agent-core token list` / `token revoke <id>` | List or revoke tokens. |
 | `agent-core eval [--cloud] ...` | Run the model tests ([Models](../architecture/models.md)). |
-| `agent-core server-password` | Set the server password from stdin ([Accounts](../architecture/accounts.md)). |
+| `agent-core server-password` | Set the Server Access Code from stdin. It is for the admin dashboard only; people never type it ([Accounts](../architecture/accounts.md)). |
 | `agent-core tool-run <plugin> <tool>` | Used by the core to run one sandboxed tool. Not for people. |
 
 ## Accounts
 
-By default the server runs with accounts ([Accounts](../architecture/accounts.md)): the phone signs in with the server token, then an account name and passphrase. `AGENT_SINGLE_USER=1` keeps the old one-owner mode, used for development and the golden tests.
+By default the server runs with accounts ([Accounts](../architecture/accounts.md)): the app asks for the server address, then you sign in with a username and password, or create an account with an invite code from the admin. Nobody needs the Server Access Code to sign in; it is only for the admin dashboard. `AGENT_SINGLE_USER=1` keeps the old one-owner mode, used for development and the golden tests.
 
 ## Sandbox
 
-tools run under `sandbox-exec` on macOS and under bubblewrap (`bwrap`) on Linux. The core probes them at start.
+Tools run under `sandbox-exec` on macOS and under bubblewrap (`bwrap`) on Linux. The core probes them at start.
 
 On Linux each run gets an empty root with read-only `/usr`, the plugin folder and the runner; read-write only its scratch, its `state/` and `needs.paths`; no network; and the server's `data/` plus `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh` are covered by empty folders.
 

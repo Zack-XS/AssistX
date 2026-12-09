@@ -22,6 +22,22 @@ order: 2
 - Phone actions are fetched with `GET /v1/phone/actions` and answered with `POST /v1/phone/actions/{id}` ([phone](../plugins/phone.md)).
 - Battery: the events stream keep-alive is 55 s (was 15 s); the phone's 15-minute check is a re-arming `setAndAllowWhileIdle` alarm (the old inexact repeating alarm was put off for hours in Doze); location slows to 15 minutes after three points within 150 m.
 
+## Finding the server (connect screen)
+
+The page calls `NA.scanLan()` and gets `window.__lanFound(json)` for each server and `window.__lanDone()` at the end. The work is in `LanScan.kt`; the rules are pure functions in `ScanPlan.kt` (unit tested in `ScanPlanTest`). A server counts only if `GET /v1/health` answers JSON with `"name": "AssistX"`. The found JSON has `base`, `host`, `version`, `setup`, plus `name` (the host's short label) and `via` (`wifi` or `tailscale`).
+
+| Path | When | What is tried | Timeouts (connect / read) |
+|---|---|---|---|
+| Wi-Fi or Ethernet | A non-VPN Wi-Fi or Ethernet network has a private address | The /24 around the phone, port 8790 | 0.6 s / 1.5 s |
+| Tailscale | A VPN network has an address in 100.64/10 | Servers the app connected to before (the current one and up to 8 saved), then common names (`assistx`, `server`, `nas` ...) under the tailnet's own `*.ts.net` domain from the VPN's DNS search list | 4 s / 4 s (the first packets may go through a relay) |
+
+- **Why no sweep on Tailscale.** The range holds about four million addresses, and the app has no Tailscale API key (and no Tailscale app shares its peer list). So it tries a short list. If the server has another name, type it once: the app remembers it (`LanScan.remember`, called by `saveConfig`) and tries it first next time.
+- **The server must accept the Host.** The probe sends `Host: <address or name>:8790`. List that address or MagicDNS name in `AGENT_ALLOWED_HOSTS`, or the server answers 403 and the scan sees nothing. This holds on Wi-Fi too.
+- **Plain http stays private.** `http` goes only to home LAN (10/8, 172.16/12, 192.168/16), link-local and Tailscale addresses. A name gets plain http only if it ends in `.ts.net` or `.local` and every address it resolves to is private (IPv4, or IPv6 unique-local and link-local). A remembered `https` address is probed over https.
+- **Bounds.** One scan runs on demand (no timer), at most 24 probes at once and 20 s in total. A new `scanLan()` replaces a running scan. Leaving the screen (`onPause`) cancels it and sends `__lanDone()`, so the page shows "Scan again" instead of waiting.
+- **Both at once.** With Wi-Fi and Tailscale up, both paths run in the same pool, Tailscale first. The page drops repeats by `base`.
+- **Battery.** A scan is a short burst of small requests, started by the user. It starts no service and no alarm ([Android battery](../quality/android-battery.md)).
+
 ## What the phone sends
 
 | Route | Sent by | Page |
@@ -48,7 +64,7 @@ order: 2
 | Assistant | `POST /v1/threads`, `POST /v1/threads/{id}/messages`, `GET /v1/threads/{id}/events` (SSE: `message.delta`, `message.done`, `tool.*`, `turn.*`), `POST /v1/threads/{id}/cancel`, `GET /v1/threads/{id}/messages` |
 | Settings: Privacy | `GET/PATCH /v1/ambient/settings`, `DELETE /v1/ambient/chunks`, `POST /v1/ambient/process` |
 | Settings: Memory | `GET /v1/memory/folders`, `GET /v1/memory`, `PATCH/DELETE /v1/memory/{id}`, `POST /v1/memory/folders` |
-| Settings: Integrations | `GET /v1/plugins`, `PATCH /v1/config` (per-tool `auto`, `ask`, `never`) |
+| Settings: Skills | `GET /v1/plugins`, `PATCH /v1/config` (per-tool `auto`, `ask`, `never`) |
 | Settings: Intelligence | `GET /v1/config`, `POST /v1/dreaming/run`, `GET /v1/dreaming/runs` |
 | Settings: Automation | `GET /v1/jobs`, `DELETE /v1/jobs/{id}`, `GET /v1/actions`, `POST /v1/actions/{id}/undo` |
 | Settings: Devices | `GET/POST /v1/tokens`, `DELETE /v1/tokens/{id}` |

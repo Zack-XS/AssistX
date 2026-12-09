@@ -24,4 +24,4 @@ Asks first comes from `autonomy` in `plugin.yaml`. The core can raise it (see [A
 
 ## Limits
 
-Read only, through Google Health (the Fitbit Web API's replacement, `health.googleapis.com/v4`). Sign in under Settings, Integrations with a Google Cloud OAuth Client ID and Client Secret. Data types and filter names are not checked against a live account yet.
+Read only, through Google Health (the Fitbit Web API's replacement, `health.googleapis.com/v4`). Sign in under Settings, Skills with a Google Cloud OAuth Client ID and Client Secret. Data types and filter names are not checked against a live account yet.

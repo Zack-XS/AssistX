@@ -22,6 +22,11 @@ Music. Any music word (play, pause, resume, skip, louder, shuffle, like this son
 | `devices` | reads | no |
 | `search` | reads | no |
 | `info` | reads | no |
+| `taste` | reads | no |
+| `history` | reads | no |
+| `tracking_status` | reads | no |
+| `set_tracking` | writes | yes |
+| `dj` | writes | yes |
 | `play_liked` | writes | no |
 | `play` | writes | yes |
 | `pause` | writes | yes |
@@ -43,7 +48,7 @@ Asks first comes from `autonomy` in `plugin.yaml`. The core can raise it (see [A
 
 ## Limits
 
-Your Spotify account through Spotify's web service, on any device. Needs Premium to control playback. Sign in once under Settings, Integrations. `play_song` searches precisely, wakes a device, checks sound really started (6 looks), restores the old music on failure, and the last seen music line is added to the index.
+Your Spotify account through Spotify's web service, on any device. Needs Premium to control playback. Sign in once under Settings, Skills. `play_song` searches precisely, wakes a device, checks sound really started (6 looks), restores the old music on failure, and the last seen music line is added to the index.
 
 ## Signing in to Spotify
 
@@ -53,7 +58,7 @@ One-time setup:
 
 1. Go to developer.spotify.com/dashboard and make an app (free). Copy its **Client ID**. No secret is needed.
 2. In that app's settings, add the Redirect URI the page shows: `app.assistant://spotify` in the phone app (or `http://127.0.0.1:8000/` when testing the page on the Mac).
-3. In the app: Settings, Integrations, Spotify, paste the Client ID, tap **Connect Spotify**, and approve in the browser. The browser returns to the app, which finishes the sign-in.
+3. In the app: Settings, Skills, Spotify, paste the Client ID, tap **Connect Spotify**, and approve in the browser. The browser returns to the app, which finishes the sign-in.
 
 The core keeps the tokens (`SPOTIFY_REFRESH_TOKEN` and friends, in the secrets table), refreshes the short-lived one itself, and never shows them to the plugin folder or the model. Disconnect removes them. Tokens are stored in plain text like other secrets (see [Next](../roadmap/next.md)).
 
@@ -69,4 +74,10 @@ If playback commands say "No Spotify device is active", open Spotify on the phon
 - If no sound starts, it puts the earlier music back and says so plainly. Undo does the same.
 - The last seen music line is kept in memory and added to the index with its age. It is outside content and is never fetched per turn.
 - `info` reads the user's own library: liked songs, top tracks and artists, recent plays, playlists. `play_liked` plays liked songs shuffled. A playlist name tries the user's own playlists first.
-- These need four more sign-in permissions (`user-library-read`, `user-top-read`, `user-read-recently-played`, `playlist-read-private`). A sign-in made before them must be done once more: Settings, Integrations, Spotify, Connect. `GET /v1/oauth/spotify` lists anything still `missing_scopes`.
+- These need four more sign-in permissions (`user-library-read`, `user-top-read`, `user-read-recently-played`, `playlist-read-private`). A sign-in made before them must be done once more: Settings, Skills, Spotify, Connect. `GET /v1/oauth/spotify` lists anything still `missing_scopes`.
+
+## Learning and the DJ
+
+Listening history is opt-in (`AGENT_SPOTIFY_TRACKING=on`, Settings, Skills, Spotify, or `set_tracking {on: true}`). When it is on, the core polls the player every `AGENT_SPOTIFY_POLL_SECS` (default 30 seconds, clamped to 15-300) while music plays. It stores track, artists, album, start/end, actual listening milliseconds (progress that jumps forward or a server asleep is not counted), and whether the track finished (90% or more) or was skipped. Data lives in the encrypted account database, is listed by `history`, and is summarized by `taste` (top tracks, top artists, completion rate, minutes). `GET /v1/spotify/history?days=30&limit=20` is the owner API.
+
+`dj {count?, mood?}` builds a queue from tracks the user finishes, the account's top and liked tracks, and an optional mood search. Songs played in the last day or week are penalised, and one artist cannot fill the first pass. It starts one queue, checks that sound really started, and restores the previous playback if it did not. There is no model call inside the poll; the DJ uses the stored profile directly.

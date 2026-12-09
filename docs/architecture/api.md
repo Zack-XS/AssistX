@@ -23,7 +23,7 @@ Built in Rust with `axum`. The OpenAPI file is generated from the code (`utoipa`
 A token is required on every request, **including localhost**. Any app on the machine, or a web page using DNS rebinding, can reach localhost, so "local" is not "trusted".
 
 - Header: `Authorization: Bearer <token>`.
-- Only two routes take no token: `GET /v1/health` (says nothing private) and `GET /v1/oauth/callback` (a browser redirect; it is protected by its one-time `state` value).
+- Routes that take no token: `GET /v1/health` (says nothing private), `GET /v1/oauth/callback` (a browser redirect; it is protected by its one-time `state` value), and with accounts on, the people routes of the front door: `POST /v1/server/signup`, `/signup/confirm`, `/login`, `/recover`, `/passphrase` and `/unlock`. Nobody needs the Server Access Code to use the server. Those routes have no token to check, so a wrong sign-in, invite code or recovery key counts against the caller: five in a row lock that address, and a name, for a while (429 `rate_limited` with `Retry-After`). The Host and Origin checks apply to them as to every route. See [Accounts](accounts.md).
 - The first run creates an owner token in a file only the user can read (mode `0600`). The CLI can create, list and revoke tokens.
 - The server rejects requests whose `Host` header is not the bound address, and requests with an `Origin` header unless that origin is on an allowlist in config.
 - Tokens are stored hashed.
@@ -215,6 +215,12 @@ GET    /v1/secrets                          list secret names (never values)    
 PUT    /v1/secrets/{name}                   set a secret                           (owner)
 DELETE /v1/secrets/{name}                   remove a secret                        (owner)
 POST   /v1/home-assistant/check             test the saved Home Assistant address and token (read only)  (owner)
+GET    /v1/home-assistant/settings          access rules + fetched device list + command suggestions (owner)
+PATCH  /v1/home-assistant/settings          set device/command allow or block lists  (owner)
+GET    /v1/home-assistant/devices           every HA entity and command suggestion (owner)
+GET    /v1/spotify                          listening-history setting and play count (owner)
+PATCH  /v1/spotify                          turn listening history on or off (owner)
+GET    /v1/spotify/history                  recorded plays with completion/skips (owner)
 POST   /v1/secrets/{name}/oauth/start       begin an OAuth login, returns a URL    (owner)
 GET    /v1/oauth/callback                   OAuth redirect target (state-checked)
 ```
@@ -251,9 +257,11 @@ These are in `server/src/api.rs` today.
 | `POST /v1/automations/notify` | The phone saw a notification from a watched app: `{app, app_name?, title, text}`. Device or client token. |
 | `GET,PUT /v1/power` | The master switch. Off: no jobs, no thinking, no dreaming, uploads refused, work refused with 503 `power_off`. Reading still works. |
 | `GET /v1/health/days`, `POST /v1/health/days` | Daily body numbers from the phone. See [health](../plugins/health.md). |
-| `/v1/server/*` | Accounts and the server token. See [Accounts](accounts.md). |
+| `/v1/server/*` | The front door for accounts. Sign-up, sign-in, recovery and the passphrase change need no token; managing accounts needs the Server Access Code and an admin session. See [Accounts](accounts.md). |
+| `GET /v1/devices` | Where this account is signed in: `{items: [{id, label, kind, last_seen, current}]}`. Owner or client token. Only this account's devices. See [Accounts](accounts.md#signed-in-devices). |
+| `DELETE /v1/devices/{id}` | Sign one of your devices out: its token ends and its remembered key stops working. 404 for an unknown id (also another account's), 400 `current_device` for the device you are using. |
 
-OAuth in code is `GET,DELETE /v1/oauth/{provider}` and `POST /v1/oauth/{provider}/start|finish` (owner). The `POST /v1/secrets/{name}/oauth/start` and `GET /v1/oauth/callback` routes above are not in the code today.
+OAuth in code is `GET,DELETE /v1/oauth/{provider}` and `POST /v1/oauth/{provider}/start|finish` (owner). Providers are `spotify`, `gmail`, `google-health` and `outlook`. The `POST /v1/secrets/{name}/oauth/start` and `GET /v1/oauth/callback` routes above are not in the code today.
 
 ## Sending a message
 
@@ -334,4 +342,4 @@ The page is `examples/panel/` (throwaway, calls the API only).
 Status: `GET /v1/status` (owner; each local model, the voice and the sandbox: ok or the problem in plain words)
 Morning and travel ([Mind](mind.md), [Location](location.md)): `POST,GET /v1/signals` (`{kind: "woke", at, source}`; POST also device scope) · `GET,PATCH /v1/brief` · `POST /v1/brief/run` · `GET,PATCH /v1/travel`
 Recipes: `GET /v1/recipes` · `DELETE /v1/recipes/{id}`
-Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,POST /v1/tokens` · `DELETE /v1/tokens/{id}`
+Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,POST /v1/tokens` · `DELETE /v1/tokens/{id}` · `GET,PATCH /v1/home-assistant/settings` · `GET /v1/home-assistant/devices` · `GET,PATCH /v1/spotify` · `GET /v1/spotify/history`

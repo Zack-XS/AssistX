@@ -41,7 +41,9 @@ Code is in `android/app/src/main/java/app/assistant/`. The app is two things: th
 
 The page is one self-contained HTML file: `server/examples/dummy-client/index.html`, copied into `android/app/src/main/assets/index.html`. Today it has four tabs:
 
-Home, Plan (Calendar, Alarms, Lists), Assistant (chat) and Settings (12 rows in cards, plus Noticing and Developer with developer mode on; the rest are found by search). The redesign renames them Today, Plan, Chat and You, with the same view ids ([Screens](../design/screens.md)).
+Today (`home`), Plan (Calendar, Alarms, Lists), Assistant (chat) and Settings (four groups of rows, plus Noticing and Developer with developer mode on; the rest are found by search). The docs call the last two Chat and You; the view ids are the same ([Screens](../design/screens.md)).
+
+**First run, in order.** Choose your server (recent, found nearby with a Wi-Fi or Tailscale badge, or type an address; the app and the desktop app both scan) → Sign in ("Welcome back") or Create your account → the recovery key (new accounts only, shown once) → Permissions (the app only, skippable). The step bar has three marks: Server, Account, Permissions. There is no Server Access Code step. While these screens show, the page behind them is `inert` and `aria-hidden`. After the first sign-in the tour is offered once: five full-screen picture cards (Today, Talk to the assistant, Plan, It remembers, Make it yours), skippable on every card but the last, and run again from Settings, Appearance. Plain `http://` is only requested inside a private network (home Wi-Fi, Tailscale, this phone); anywhere else the page asks for `https://` before it sends anything. The page shows one display name (`botName`, default "Assistant"), not the product name.
 
 The server's rules call it a reference client: the backend never depends on it.
 
@@ -49,24 +51,24 @@ The server's rules call it a reference client: the backend never depends on it.
 
 The page and the app talk through these names. Renaming one breaks the app silently. Change both sides in the same release. Safety for each call: [Safety rules](../security/safety-rules.md#android).
 
-**Page to app** (`NativeApp.*`, also `NA.*`): 48 methods in `MainActivity.Bridge`.
+**Page to app** (`NativeApp.*`, also `NA.*`): 50 methods in `MainActivity.Bridge`.
 
 `alarmStatus` `captureState` `checkUpdate` `clearConfig` `forgetDevice` `getConfig` `haptic` `hasDictation` `healthState` `holdEnd` `holdStart` `installUpdate`
 `locationState` `notifyApps` `notifyState` `openAlarmSettings` `openAssistantSettings` `openNotifySettings` `openOverlaySettings` `openUrl` `pageReady` `phoneActions` `postNotice` `readPhoto`
-`saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setHaptics` `setHealth` `setLocation` `setSfx` `setTheme` `setWake` `setupFix` `setupState` `sfx`
+`saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setDevMode` `setHaptics` `setHealth` `setLocation` `setSfx` `setSpeech` `setTheme` `setWake` `setupFix` `setupState` `sfx`
 `sfxEnabled` `shareText` `syncAlarms` `syncHealth` `syncNotify` `takeOauth` `talk` `unlockNow` `updateInfo` `voiceState`
 
 The page must also work in a plain browser with no `NativeApp`. Check a method exists before calling it.
 
 **`pageReady`:** the page calls it at the end, after `init()` has started. If it does not come within 8 s, the app shows the rescue dialog. `__ready` is different: the page sets it, and the app reads it.
 
-**App to page** (`window.__*`, called by `MainActivity`): `__open` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Set by the page and read by the app: `__ready`. Page-only, free to change: `__acct` `__closeChatMenu` `__lost`.
+**App to page** (`window.__*`, called by `MainActivity`): `__open` `__ready` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Page-only, free to change: `__acct` `__lost`.
 
 **Open names** (`window.__open(name)`, allowed list `OPEN_VIEWS` in `MainActivity`, shortcuts in `res/xml/shortcuts.xml`): `calendar` `alarms` `new-event` `new-alarm` `new-chat`. `lists` works in the page only; add it to `OPEN_VIEWS` before a shortcut uses it.
 
-**Memory and updates** (`localStorage`). Renaming one resets a choice or loses data: `lang` `lastUser` `noticeCursor` `oauth.provider` `opt.*` `outbox` `planTab` `setupSkipped` `startView` `theme` `thread` `titles` `weakUntil` `tourAsked` `tourDone` `seenCode`. Chat titles are also saved on the server so they match on every device; the local copy keeps the list fast. `planTab` gains `task`; `cal`, `alarm`, `list` stay valid.
+**Memory and updates** (`localStorage`). Renaming one resets a choice or loses data: `botName` `lang` `lastUser` `noticeCursor` `oauth.provider` `opt.*` `outbox` `planTab` `servers` (recent server addresses only, never a token) `setupSkipped` `startView` `theme` `thread` `titles` `weakUntil` `tourAsked` `tourDone` `seenCode`. Chat titles are also saved on the server so they match on every device; the local copy keeps the list fast. `planTab` gains `task`; `cal`, `alarm`, `list` stay valid.
 
-**One file.** The page is one HTML file with one `<script>` block. The release script copies that one file and checks the block parses. Splitting it breaks both.
+**One file.** The page is one HTML file with one main `<script>` block and a tiny theme boot script in the head. The release script copies that one file and checks the main block parses. Splitting it breaks both.
 
 **Tests.** `server/tests/page.rs` checks the page and the Android copy stay identical, the script has no dynamic code or unsafe links, the token stays out of `localStorage`, and every bridge call is in the frozen list. `android/app/src/test/` has the Kotlin tests for `Safety`. The page test runs with `cargo test -j1 --test page` on the server; the Android tests run with `./gradlew testDebugUnitTest` in an Android build checkout.
 

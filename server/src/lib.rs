@@ -24,6 +24,7 @@ pub mod mind;
 pub mod model;
 pub mod oauth;
 pub mod openai_compat;
+pub mod kiro;
 pub mod plugins;
 pub mod power;
 pub mod prompt;
@@ -35,7 +36,6 @@ pub mod health;
 pub mod detect;
 pub mod phone;
 pub mod hub;
-pub mod kiro;
 pub mod hub_admin;
 pub mod totp;
 pub mod hub_http;
@@ -61,6 +61,7 @@ pub mod google_health;
 pub mod hevy;
 pub mod home_assistant;
 pub mod email;
+pub mod outlook;
 pub mod proton;
 pub mod schema;
 pub mod status;
@@ -102,6 +103,20 @@ CREATE TABLE IF NOT EXISTS notices (n INTEGER PRIMARY KEY AUTOINCREMENT, priorit
 CREATE TABLE IF NOT EXISTS dreaming_runs (
   id TEXT PRIMARY KEY, dry_run INTEGER NOT NULL, status TEXT NOT NULL, started TEXT NOT NULL, finished TEXT,
   changes TEXT NOT NULL DEFAULT '[]', questions TEXT NOT NULL DEFAULT '[]', snapshot_at INTEGER NOT NULL, turn_id TEXT
+);
+-- Opt-in Spotify listening history (plugin `spotify`). Track names and artists are outside data.
+CREATE TABLE IF NOT EXISTS spotify_plays (
+  id TEXT PRIMARY KEY, uri TEXT NOT NULL, name TEXT NOT NULL, artists TEXT NOT NULL, album TEXT,
+  started INTEGER NOT NULL, last_seen INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  progress_ms INTEGER NOT NULL DEFAULT 0, listened_ms INTEGER NOT NULL DEFAULT 0,
+  completed INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS spotify_plays_started ON spotify_plays (started);
+CREATE TABLE IF NOT EXISTS spotify_current (
+  id INTEGER PRIMARY KEY CHECK (id = 1), uri TEXT NOT NULL, name TEXT NOT NULL, artists TEXT NOT NULL, album TEXT,
+  started INTEGER NOT NULL, last_seen INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  progress_ms INTEGER NOT NULL DEFAULT 0, max_progress_ms INTEGER NOT NULL DEFAULT 0,
+  listened_ms INTEGER NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0
 );
 "#
 }
@@ -561,4 +576,41 @@ pub fn build(cfg: config::Config) -> Result<(Arc<App>, Option<String>), String> 
     scheduler::ensure_reports(&app);
     mind::ensure(&app);
     Ok((app, made.map(|_| token_path.display().to_string())))
+}
+
+#[cfg(test)]
+mod model_kind_tests {
+    use super::*;
+
+    // Regression: AGENT_MODEL_KIND=kiro must be accepted (the owner's chosen backend), not
+    // rejected as unknown. A deploy that lacked the kiro adapter made `make_model` fail with
+    // "unknown AGENT_MODEL_KIND 'kiro'", so every turn errored. See reviews/agent-model-kind-fix.md.
+    #[test]
+    fn kiro_kind_is_accepted() {
+        let mut cfg = config::Config::from_env();
+        cfg.model.kind = "kiro".into();
+        assert!(make_model(&cfg).is_ok(), "kiro must build a model adapter");
+    }
+
+    #[test]
+    fn known_kinds_build() {
+        for kind in ["mock", "openai", "kiro"] {
+            let mut cfg = config::Config::from_env();
+            cfg.model.kind = kind.into();
+            assert!(make_model(&cfg).is_ok(), "{kind} must build a model adapter");
+        }
+    }
+
+    // An unknown kind still errors, and the message now names kiro as a valid option.
+    #[test]
+    fn unknown_kind_errors_and_lists_kiro() {
+        let mut cfg = config::Config::from_env();
+        cfg.model.kind = "banana".into();
+        let err = match make_model(&cfg) {
+            Ok(_) => panic!("banana is not a model kind"),
+            Err(e) => e,
+        };
+        assert!(err.contains("banana"), "error names the bad kind: {err}");
+        assert!(err.contains("kiro"), "error lists kiro as valid: {err}");
+    }
 }

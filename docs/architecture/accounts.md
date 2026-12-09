@@ -22,7 +22,7 @@ Real end-to-end encryption means the server never sees plaintext. But this assis
 
 ## Design
 
-1. **Server login.** The phone picks a server and enters the server token (as today). That proves the phone may talk to this server. Admin work (create accounts, lock, remove) needs the server's owner token and an admin page.
+1. **Server login.** The phone picks a server. It needs no server password to sign in: the account's own passphrase is the proof (see As built). Admin work (create accounts, lock, remove) needs the server's owner token and an admin page.
 2. **Accounts.** The admin creates an account; the user then signs in on their phone with a username and passphrase. Each account is its own world: a separate encrypted database file (`data/accounts/<id>/core.db`), memory folder, plugin state, secrets, models settings, jobs, logs and audit trail. One running assistant per account, so memory, journal and mind never touch.
 3. **Keys.** Creating an account makes a random 256-bit **data key**.
 
@@ -53,15 +53,22 @@ With B the assistant cannot do anything on its own while you are away, which def
 
 ## As built
 
-- **Server token** (`data/server.token`, hash in `data/server.db`): the **Server Access Code (SAC)**, at least 25 characters when set with `agent-core server-password` (the one the server makes on first run is 52). It opens only `/v1/server/*` and the app update files. It started as the old owner token, so a phone that held it can still connect and update itself.
-- **Routes** (server token): `GET /v1/server/info`, `GET /v1/server/overview`, `GET /v1/server/log?limit=50`, `GET|POST /v1/server/accounts` (list, invite), `DELETE /v1/server/accounts/{id}`, `POST /v1/server/accounts/{id}/lock|disable|enable|invite-code|revoke-devices`, `GET /v1/server/accounts/{id}/devices`, `DELETE /v1/server/accounts/{id}/devices/{device}`, `POST /v1/server/signup`, `/signup/confirm`, `/login`, `/recover`, `/passphrase`. Everything else goes to the account named in the token, `<id>.<secret>`; a locked account answers 423 `account_locked`.
+- **Server token** (`data/server.token`, hash in `data/server.db`): the **Server Access Code (SAC)**, at least 25 characters when set with `agent-core server-password` (the one the server makes on first run is 52). **Normal users never need it.** It guards the server's own routes (`info`, `test/*`, `admin/status|setup|login`), the admin routes (with an admin session, below) and the app update files. It started as the old owner token, so a phone that held it can still connect and update itself.
+- **Routes for people (no token, no server code):** `POST /v1/server/signup`, `/signup/confirm`, `/login`, `/recover`, `/passphrase`, and for a remembered phone `/unlock` and `/unlock/forget`. Details below.
+- **Routes for the admin (server code + admin session):** `GET /v1/server/overview`, `GET /v1/server/log?limit=50`, `GET|POST /v1/server/accounts` (list, invite), `DELETE /v1/server/accounts/{id}`, `POST /v1/server/accounts/{id}/lock|disable|enable|invite-code|revoke-devices`, `GET /v1/server/accounts/{id}/devices`, `DELETE /v1/server/accounts/{id}/devices/{device}`, `POST /v1/server/admin/logout|password|totp`. Server code only: `GET /v1/server/info`, `GET /v1/server/admin/status`, `POST /v1/server/admin/setup|login`, the test-mode routes. A server code sent to a people route is ignored, so an older app still works. Everything else goes to the account named in the token, `<id>.<secret>`; a locked account answers 423 `account_locked`.
 - **Per account** (`data/accounts/<id>/`): `core.db` (SQLCipher, its own data key), `files/`, `work/` (the terminal's folder), `plugins/` (its own copy of the shipped plugins, refreshed on update; `state/` never copied). Memory, mind, journal, jobs, models, secrets, tokens, logs, places and health live in that database.
 - **Keys** (`vault.rs`): data key = 32 random bytes, stored only wrapped: by Argon2id(passphrase) and by the recovery key (13 groups of 4, shown once; sign-up is not final until its last 8 characters are typed back). ChaCha20-Poly1305, the wrap bound to the account id.
-- **Limits:** five wrong sign-in, sign-up or recovery tries lock a name for a minute, then longer. Names quiet for an hour are forgotten once more than 5000 are tracked.
+- **Limits:** five wrong sign-in, sign-up, confirmation, passphrase-change or recovery tries for a name from one address lock that name there for a minute, then longer; 50 from all addresses together lock it everywhere. Names quiet for an hour are forgotten once more than 5000 are tracked. A name is cut to 64 characters before it is counted.
 
-  Five wrong tokens in a row from one address (a wrong server password, or a guessed account token) lock that address for 30 seconds, then 1, 2, 4 minutes, up to 15; the answer is 429 with `Retry-After`. A right token clears the count.
+  Five wrong answers in a row from one address lock that address for 30 seconds, then 1, 2, 4 minutes, up to 15; the answer is 429 `rate_limited` with `Retry-After`. What counts: a wrong server password, a guessed account token or admin session, and, on the people routes, every wrong passphrase, invite code, confirmation tail, recovery key and unknown name, whatever name it is tried on. So trying one guess on each of many names does not get round it. A right *server* token clears the count; a right sign-in does not (or one account of your own would reset a guesser). A quiet quarter hour clears it.
 
-  No token at all does not count. A passphrase needs 10 characters. The server holds an unlocked key in memory until a restart or a lock; after a restart nothing of an account runs until its owner signs in once.
+  A name that is locked answers 429 as well, with the wait in the message. No token at all, and a bad passphrase length or kind, do not count.
+
+  The people routes run Argon2id, and without a server code anyone can ask for it, so at most 4 run at once; the rest wait.
+
+  **Names stay private.** An unknown name and a wrong passphrase give the same answer (`401`, "wrong username or passphrase") and take the same time. So do a name that is invited but not set up and a switched-off one: only the right passphrase learns that an account is off or not finished. Sign-up says "wrong username or invite code, or the code has expired" for an unknown name, a name already set up, a wrong code and an old code. Recovery and the passphrase change answer the same for an unknown name and a wrong key or passphrase. What does not depend on the name (a short passphrase, a bad kind, a key that is not a key) is checked first and says nothing about names.
+
+  No token at all on an admin route does not count. A passphrase needs 10 characters. The server holds an unlocked key in memory until a restart or a lock; after a restart nothing of an account runs until its owner signs in once.
 - **Known gaps:** the periodic health watch, the model keep-warm and the Nominatim rate limit are shared across accounts (by design for the last two). `assistantx-review` and `assistantx-smoke` used the old owner token and need an account token now. Sandbox, models and the plugin catalogue are shared; an admin with shell access to the server can still read an unlocked account's memory.
 
 ## Invite codes
@@ -70,7 +77,7 @@ Inviting a username returns a one-time **invite code** (`XXXX-XXXX-XXXX`, 12 cha
 
 - The server keeps only the code's SHA-256. Case, spaces and dashes do not matter.
 - A code works for 7 days. The admin can make a new one (`POST /v1/server/accounts/{id}/invite-code`); the old one stops working, and a half-done sign-up goes back to the start.
-- Wrong codes count as wrong tries for that name (five lock it for a minute, then longer).
+- Wrong codes count as wrong tries for that name and for the address (five lock it for a minute, then longer; the caller is locked for 30 seconds and up). Guessing needs about 31^12 tries, so locking is a second wall, not the only one.
 - The code is cleared once sign-up is confirmed.
 - An account invited before codes existed needs a new code before it can sign up.
 
@@ -80,7 +87,7 @@ Inviting a username returns a one-time **invite code** (`XXXX-XXXX-XXXX`, 12 cha
 
 ## Admin dashboard
 
-**Two locks.** The dashboard needs the Server Access Code *and* the admin login (one username and password, at least 12 characters, kept only as an Argon2id hash in `server.db`). The code alone, which everyone who signs in has, no longer lists, invites, locks, switches off or removes accounts: those routes answer 401 `admin_login` without a live admin session (`X-Admin-Session`). Signing in gives a session held only in memory; it ends after 30 idle minutes, 12 hours at most, on sign-out, on a password change (all sessions) or on a restart. Wrong admin passwords count like wrong sign-ins (five lock the name for a minute, then longer).
+**Two locks.** The dashboard needs the Server Access Code *and* the admin login (one username and password, at least 12 characters, kept only as an Argon2id hash in `server.db`). The code alone (people no longer need it to sign in) does not list, invites, locks, switches off or removes accounts: those routes answer 401 `admin_login` without a live admin session (`X-Admin-Session`). Signing in gives a session held only in memory; it ends after 30 idle minutes, 12 hours at most, on sign-out, on a password change (all sessions) or on a restart. Wrong admin passwords count like wrong sign-ins (five lock the name for a minute, then longer).
 
 - **First admin login:** while none exists, the server makes a one-time **setup code** at start, prints it to its log and writes it to `<data dir>/admin-setup.code` (0600). `/admin` asks for it once; the file is removed after use. A restart makes a new one until the login exists.
 - **From the server itself:** `agent-core admin-password` reads the username and password from stdin and sets or resets the login.
@@ -102,16 +109,27 @@ The **admin log** is table `admin_log` in `server.db` (newest 1000 lines): time,
 ## Connecting in the app
 
 1. **Connect to the server.** Type the server's domain or address and tap Done (or the keyboard's Done). Without a port the app tries `http://<name>:8790` first, then `https://<name>`. Below, the app lists AssistX servers it finds on the phone's Wi-Fi ("Want to connect to this server?").
-2. **Server Access Code.** At least 25 characters; kept only in memory until sign-in.
-3. **Sign in / Create account.** Bottom left: *How to set up an account*. Bottom right: *Switch home server* (back to step 1).
+2. **Sign in / Create account.** There is no Server Access Code step: the app goes from the server straight to sign-in. (The code is for the admin dashboard and the server's own routes. An older app that still sends it keeps working.) Bottom left: *How to set up an account*. Bottom right: *Switch home server* (back to step 1).
 
 **Finding servers on the Wi-Fi** (`LanScan.kt`): only on Wi-Fi or Ethernet, the /24 around the phone's address, port 8790, `GET /v1/health`, 32 at a time, about 20 seconds at most. The handshake: the answer must say `"name": "AssistX"`. A server shows up only if it listens on that network and lists its address in `AGENT_ALLOWED_HOSTS`.
+
+## Signed-in devices
+
+Every sign-in (`login` and `signup/confirm`) is written down as a **device**, so a person can see where they are signed in and sign a device out. Rows live in table `devices` in `server.db`, next to the remembered-phone key.
+
+- **Body.** `login` and `signup/confirm` take an optional `kind`: `android`, `desktop` or `browser` (not case sensitive). None, `null` or empty means `browser`. Anything else is `400` ("kind must be one of: android, desktop, browser"), checked before the passphrase, so it says nothing about names. `label` names the device (up to 4 words). The answer adds `device_id` (always) and `kind`; `device` is still `{id, key}` only when `enroll` was true, and `null` for a plain session.
+- **Remembered or not.** With `enroll: true` the device also holds the wrapped data key (see below). Without it the row is a plain session: it has no key and cannot unlock anything after a restart. Plain sessions are trimmed: the newest 20 per account stay, none older than a sign-in lasts (30 days). Remembered phones are never trimmed. Rows made before `kind` existed read as `android` (only the Android app remembered phones then).
+- **Which token.** Each device row names the sign-in token it uses (`token_id`). A request with that token is "this device".
+- **`GET /v1/devices`** (owner or client token, answered by the front door, `src/hub_http.rs`): `{"items":[{"id","label","kind","last_seen","current"}]}`, most recently seen first. `current` is true for the device whose token made the call. `last_seen` is an ISO time (the sign-in time until the device is seen again). Only this account's devices, never a revoked one. A plain session whose token has ended (passphrase change, sign-out, expiry) is left out; a remembered phone stays. Not in single-user mode (`AGENT_SINGLE_USER=1`), which has no front door.
+- **`DELETE /v1/devices/{id}`** (owner or client token): signs that device out: its remembered key stops working and its sign-in token ends, so its next request is 401. Answers `{"revoked": id, "signed_out": true}`. `404 not_found` for an id that is not on this account (another account's id looks the same as an unknown one); `400 current_device` for the device making the call (sign out on it with `/unlock/forget` or by dropping the token). Logged as `revoke_device` in the admin log and to stderr as `devices: ...`.
+- **`last_seen`.** Any authenticated request with the device's token (not only `/v1/devices`) moves it, but it is written at most once a minute per device (an in-memory map keyed by account and the token's SHA-256, so a busy device costs no extra reads). A token that is not valid writes nothing. A remembered phone's unlock also sets it.
+- **Admin.** `GET /v1/server/accounts/{id}/devices` lists the same rows with `kind`, `remembered` and `revoked`; the dashboard's phone count counts remembered ones only.
 
 ## Remembered phones (no sign-in after a restart)
 
 A server restart forgets every account's key (it is only ever in memory), and every request then answers 423. So that nobody has to sign in again, a phone can be remembered:
 
-- Signing in from the app asks to enroll (`enroll: true`). The server makes a random 256-bit **device key**, wraps the account's data key with it (a third wrapping, in table `devices`), and gives the device key to the phone once. The server never stores it; the phone keeps it sealed in the Android keystore, like the account token.
+- Signing in from the app asks to enroll (`enroll: true`; the sign-in may also say `kind`, below). The server makes a random 256-bit **device key**, wraps the account's data key with it (a third wrapping, in table `devices`), and gives the device key to the phone once. The server never stores it; the phone keeps it sealed in the Android keystore, like the account token.
 - After a restart the phone gets a 423, sends `POST /v1/server/unlock {device_id, key}` (no server password needed: the device key is the proof), the account unlocks, and the request is tried again. The app does this in the page (`api()`), in every native call (`Alarms.http`) and in the live connection, so the Mind, reminders and notices resume as soon as the phone next talks to the server.
 - Sign out on the phone calls `POST /v1/server/unlock/forget`; that key stops working. A recovery with the recovery key (`/recover`) and the admin's `POST /v1/server/accounts/{id}/revoke-devices` forget every remembered phone of the account.
 - Wrong device keys are slowed down like wrong tokens (429 after five).

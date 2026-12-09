@@ -41,21 +41,30 @@ The stroke stays 1.9 at every size, so small icons do not look thin.
 
 ## Meanings
 
-One meaning per icon. One icon per meaning.
+One meaning per icon. One icon per meaning. No two Settings rows share an icon, and no two skills do (a page test checks both).
 
 | Icon | Means | Icon | Means |
 |---|---|---|---|
-| `home` | Today; a place called Home | `calendar` | Calendar, events |
-| `clock` | Alarms, time | `list` | Lists |
-| `bolt` | Tasks | `chat` | Chat |
-| `gear` | You | `bell` | Needs you, notices |
-| `bulb` | Noticed | `check` | Done, Set up |
-| `sliders` | Appearance | `mic` | Voice |
-| `puzzle` | Skills | `brain` | Models |
-| `folder` | Memory | `shield` | Privacy |
-| `heart` | Health | `phone` | Access (phones, tokens) |
-| `box` | Computers | `pin` | Location |
-| `pulse` | Status | `map` | Memory map |
+| `home` | Today; a place called Home (skill) | `calendar` | Plan; Calendar skill |
+| `chat` | Assistant, Chats | `gear` | Settings |
+| `bell` | Needs you, notices | `bulb` | Noticing |
+| `sparkles` | Models | `mic` | Voice |
+| `puzzle` | Skills (a puzzle piece) | `book` | Recipes |
+| `repeat` | Automation | `bolt` | Tasks, "off" banner |
+| `folder` | Memory | `network` | Mind map |
+| `shield` | Privacy, approvals | `pin` | Location |
+| `heart` | Health | `monitor` | Computers (also a desktop device) |
+| `checkcircle` | Set up (an outlined circle with a tick) | `sliders` | Appearance |
+| `server` | Connection, a server | `pulse` | Status |
+| `key` | Access (tokens, devices) | `user` | Account |
+| `code` | Developer | `clock` | Alarms, time |
+| `list` | Lists | `phone` | Phone (skill, an Android device) |
+| `globe` | Web (skill, a browser device) | `tailnet` | Tailscale (badge) |
+| `wifi` | Wi-Fi (badge) | `logout` | Sign out |
+| `compass` | The tour | `check` | Done (a filled circle with a tick; states, never a Settings row) |
+| `device` | A device of unknown kind (Access, Today) | | |
+
+Skills (`SKILL_ICONS`), one each: `calendar` Calendar, `monitor` Computers, `mail` Email, `file` Files, `watch` Google Health, `heart` Health, `dumbbell` Hevy, `home` Home Assistant, `list` Lists, `pin` Location, `archive` Memory, `phone` Phone, `wrench` Skill maker, `clock` Scheduler, `music` Spotify, `terminal` Terminal, `cloudsun` Weather, `globe` Web. A skill with no drawn icon (a third-party one) gets a tile with its first letter (`skillMark`), never a shared icon. Add the icon to `ICONS` and to `SKILL_ICONS` together, in the same stroke.
 
 Action icons (`plus`, `trash`, `share`, `search`, `more`, `chev`, `back`, `x`, `camera`) mean the action they show. Icons live only in `ICONS`.
 
@@ -77,5 +86,5 @@ How: on the web, animate the SVG `stroke-dashoffset`, `transform` or swap paths 
 
 - Icons are inline strings in the page. They are not shared with native screens; native buttons use text only.
 - No animated icons yet, apart from the tab icon lift.
-- The page still uses `folder` for Computers, `home` for Location, `bolt` for Status and `brain` for Memory map.
+- `share` (nodes) is kept for the Share action only; `box` has no row left and can go.
 - App icon and notification icons are not checked against this style.

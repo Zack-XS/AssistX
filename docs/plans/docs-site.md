@@ -6,7 +6,7 @@ order: 2
 
 # Docs site
 
-Status: plan, not built.
+Status: built. The site lives in `docs-site/`. This page keeps the plan and lists what the reader has.
 
 ## What it must do
 
@@ -37,7 +37,7 @@ Trade-off: we build search, dark mode and the phone layout ourselves. They are s
 ## Build steps
 
 1. **Crate.** A new binary crate, `docs-site/` at the repo root (outside `docs/`). Few crates, exact pins, a reason beside each: `pulldown-cmark` for markdown; front matter parsed by hand (three keys) or with the YAML crate the server already uses.
-2. **Pages.** Render every `.md` under `docs/` to HTML in `docs-site/out/`. One HTML template, no outside scripts, fonts or CSS from the web. Inter is bundled.
+2. **Pages.** Render every `.md` under `docs/` to HTML in `docs-site/out/`. One HTML template, no outside scripts, fonts, images or CSS from the web. Inter is bundled. The build scans every page and style sheet and fails if one loads from another host (links to GitHub are not loads).
 3. **Links.** Rewrite relative `.md` links. Fail the build on a link to a file that does not exist.
 4. **Sidebar.** One section per folder, ordered by the `README.md` `order`, pages by their own `order`. `MIGRATION.md` goes under "About these docs".
 5. **Theme.** A `tokens.css` made from the token file (see [rollout](design-language-rollout.md) step 1). Until it exists, a hand-made copy of [Tokens](../design/tokens.md). Follow the [motion](../design/motion.md) curves and reduced motion. Use Lucide icons.
@@ -45,6 +45,20 @@ Trade-off: we build search, dark mode and the phone layout ourselves. They are s
 7. **Design showcase.** Swatches in light and dark, the type scale, spacing and corners, motion demos with a play button, the icon grid, and live copies of buttons, bubbles, cards, sheet and toast. The `docs/design/*.md` pages stay plain markdown.
 8. **Checks.** `cargo run -j1 -- check` (in `docs-site/`) fails on: missing front matter, a `title` that does not match the `#` heading, a page not listed in its folder's `README.md`, a broken relative link, and likely secrets (a built-in scan for keys, tokens and private IP ranges). It runs without gitleaks; gitleaks is an extra when installed.
 9. **Build.** `cargo run -j1 -- build` makes static files in `docs-site/out/`. Tests: a golden test per check, in Rust.
+
+## Reader features
+
+What a person gets on each docs page, beyond the text:
+
+- **Foldable sidebar.** One section per folder. Sections fold, and the one that holds the current page starts open. Without scripts every section stays open. On a phone the sidebar is a menu, with Home in the list and search not focused on touch.
+- **Breadcrumbs.** The section and page name above the title, each a link back up.
+- **On this page.** A list of the page's `h2` and `h3` headings at the right on wide screens, with the current one marked as you scroll.
+- **Copy buttons.** Every code block has one. It is always visible on touch. Wide code scrolls sideways and can be focused from the keyboard.
+- **Previous and next.** Links at the bottom, in sidebar order.
+- **Search.** Press `/` to search titles, descriptions and headings.
+- **Phone tables.** Tables with four or more columns turn into stacked rows, so no column is cut off.
+
+The home page shows real screenshots of the app with sample data. `docs-site/README.md` says how to retake them.
 
 ## Hosting
 

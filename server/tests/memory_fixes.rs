@@ -21,7 +21,7 @@ fn app_in(zone: &str) -> Arc<App> {
         quiet_hours: None, notices_per_day: 10, dreaming_hour: 3, sensitive_to_cloud: "ask".into(), dream_every_mins: 0,
         memory_recent: true, memory_core: true, spotify_base: String::new(), oauth_base: String::new(),
         geocode_base: "http://127.0.0.1:9".into(), google_auth_url: String::new(), google_token_url: String::new(),
-        google_health_base: String::new(), gmail_base: String::new(), hevy_base: String::new(), tts_url: String::new(),
+        google_health_base: String::new(), gmail_base: String::new(), microsoft_auth_url: String::new(), microsoft_token_url: String::new(), outlook_base: String::new(), hevy_base: String::new(), spotify_tracking: false, spotify_poll_secs: 30, tts_url: String::new(),
     };
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let app = rt.block_on(async { App::new(cfg, Db::open_memory().unwrap(), Arc::new(Mock::new(&[]))) });

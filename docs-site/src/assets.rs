@@ -14,6 +14,8 @@ static ICONS: &[(&str, &str)] = &[
     ("home", include_str!("../assets/icons/home.svg")),
     ("calendar", include_str!("../assets/icons/calendar.svg")),
     ("clock", include_str!("../assets/icons/clock.svg")),
+    ("calendar-check", include_str!("../assets/icons/calendar-check.svg")),
+    ("shield-check", include_str!("../assets/icons/shield-check.svg")),
     ("list", include_str!("../assets/icons/list.svg")),
     ("zap", include_str!("../assets/icons/zap.svg")),
     ("message-circle", include_str!("../assets/icons/message-circle.svg")),
@@ -39,6 +41,19 @@ static ICONS: &[(&str, &str)] = &[
     ("sun", include_str!("../assets/icons/sun.svg")),
     ("moon", include_str!("../assets/icons/moon.svg")),
     ("x", include_str!("../assets/icons/x.svg")),
+    ("book", include_str!("../assets/icons/book.svg")),
+    ("palette", include_str!("../assets/icons/palette.svg")),
+    ("play", include_str!("../assets/icons/play.svg")),
+    ("globe", include_str!("../assets/icons/globe.svg")),
+    ("smartphone", include_str!("../assets/icons/smartphone.svg")),
+    ("monitor", include_str!("../assets/icons/monitor.svg")),
+    ("server", include_str!("../assets/icons/server.svg")),
+    ("user", include_str!("../assets/icons/user.svg")),
+    ("copy", include_str!("../assets/icons/copy.svg")),
+    ("arrow-right", include_str!("../assets/icons/arrow-right.svg")),
+    ("chevron-right", include_str!("../assets/icons/chevron-right.svg")),
+    ("search", include_str!("../assets/icons/search.svg")),
+    ("external-link", include_str!("../assets/icons/external-link.svg")),
 ];
 
 /// All bundled icons, with the leading licence comment stripped, keyed by

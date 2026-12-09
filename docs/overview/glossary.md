@@ -41,7 +41,9 @@ order: 3
 | Pick | Something dreaming found in phone capture text, waiting for the user to keep or dismiss. |
 | Node | A computer running `agent-node` that the assistant can work on. |
 | Token scopes | `owner`, `client`, `trigger`, `device` (phone uploads only), `node` (computers only). |
-| Server token | The server password. Opens only `/v1/server/*` and app updates. |
+| Server Access Code | Also called the server token. It guards the admin dashboard and the admin routes only. People do not need it to sign in, sign up or recover an account ([Accounts](../architecture/accounts.md)). |
+| Invite code | A one-time code (`XXXX-XXXX-XXXX`) the admin makes for a new username. Creating an account needs it. |
+| Device | One place an account is signed in: an Android phone, a desktop or a browser. `GET /v1/devices` lists them, and each other device can be signed out. |
 | Account | One person's own world on a server, in its own encrypted database. |
 | Build mode | The turn mode that researches and writes a plugin draft, with no memory. |
 | Draft | A plugin version waiting for approval. |

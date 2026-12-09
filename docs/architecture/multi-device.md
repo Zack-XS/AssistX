@@ -1,14 +1,29 @@
 ---
 title: Multi-device plan
-description: A plan for one owner with many devices. Not built yet.
+description: A plan for one owner with many devices. The per-account signed-in device list is built; the rest is not.
 order: 12
 ---
 
 # Multi-device plan
 
-Status: plan, not built. See [Next](../roadmap/next.md).
+Status: the device registry below is a plan, not built (see [Next](../roadmap/next.md)). One part is built: each account can see the devices it is signed in on and sign one out (next section).
 
 One owner, many devices, one brain. Parts of it exist in other forms: per-device tokens (`device` scope), computers as nodes ([Computers](computers.md)) and remembered phones ([Accounts](accounts.md)).
+
+## Built: the devices an account is signed in on
+
+Not the registry below; it is a per-account list that every sign-in fills in, with no `devices.toml`. Full contract in [Accounts](accounts.md#signed-in-devices).
+
+| Route | Use | Token |
+|---|---|---|
+| `GET /v1/devices` | `{"items":[{"id","label","kind","last_seen","current"}]}` for the signed-in account, most recently seen first. `current` is the device whose token made the call. | owner or client |
+| `DELETE /v1/devices/{id}` | Sign one device out: its token ends and its remembered key stops working. 404 for an unknown or other account's id; 400 `current_device` for the calling device. | owner or client |
+
+- A device is made by every `login` and `signup/confirm`. They take an optional `kind` (`android`, `desktop`, `browser`; default `browser`, anything else is 400) and `label`. The answer carries `device_id` and `kind`.
+- `last_seen` moves on any authenticated request with the device's token, written at most once a minute per device.
+- `kind` and `label` come from the device's own sign-in, so they are for display only. Nothing in the Safety Gate trusts them (the registry plan below keeps capabilities in owner config for that reason).
+- It reuses `Hub::devices` / `revoke_device` and the remembered-phone rows (`devices` table in `server.db`); a device that was not remembered has no key.
+- Not yet: the heartbeat route, pairing, `can_approve`, events (`device.online` ...), `status` (online/idle/offline).
 
 ## Goal
 
@@ -129,7 +144,7 @@ Rules:
 
 | Route | Use | Token |
 |---|---|---|
-| `GET /v1/devices` | List devices and status | client |
+| `GET /v1/devices` | List devices and status (the built route above has a smaller shape: no `status`, `role` or capabilities) | client |
 | `GET /v1/devices/{id}` | One device | client |
 | `POST /v1/devices/pair` | Start pairing | owner |
 | `POST /v1/devices/{id}/revoke` | Revoke | owner |

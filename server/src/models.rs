@@ -113,92 +113,69 @@ fn catalog(app: &App, all: bool) -> Vec<Profile> {
             prof.model = name.trim().to_string();
         }
     }
-    // Kiro CLI: listed when it is the server's model (AGENT_MODEL_KIND=kiro) or the owner's source. Its model is the Kiro default.
-    if app.cfg.model.kind == "kiro" || s["source"] == "kiro" {
+    // Kiro CLI is the app's only intelligence source. It appears when it is the server's
+    // backend (AGENT_MODEL_KIND=kiro) or the owner has picked it in Settings, Intelligence.
+    if app.cfg.model.kind == "kiro" || s["source"].as_str().is_some() {
         v.push(Profile { id: "kiro".into(), label: "Kiro CLI".into(), base_url: crate::kiro::bin_path(), model: kiro_default(&s), key_secret: None,
             key_from_env: false, key_optional: true, local: false, tier: "cloud", warning: None });
     }
     v
 }
 
-/// The top-level choice of who answers (Settings, Intelligence): id, label, and whether it is built.
-pub const SOURCES: &[(&str, &str, bool)] = &[
-    ("claude", "Claude (Not Built)", false),
-    ("gemini", "Gemini (Not Built)", false),
-    ("proton", "Proton Bridge", true),
-    ("local-smart", "Local (Smart)", true),
-    ("kiro", "Kiro CLI", true),
-];
+/// The top-level choice of who answers. AssistX has one source: Kiro CLI.
+pub const SOURCES: &[(&str, &str, bool)] = &[("kiro", "Kiro CLI", true)];
 
-/// The profile a built source runs on: Proton Bridge is the Lumo browser bridge.
 fn source_profile_id(source: &str) -> Option<&'static str> {
-    match source {
-        "proton" => Some("lumo"),
-        "local-smart" => Some("local-smart"),
-        "kiro" => Some("kiro"),
-        _ => None,
-    }
+    (source == "kiro").then_some("kiro")
 }
 
-/// The owner's source; a server that boots with AGENT_MODEL_KIND=kiro answers through Kiro until one is chosen.
+/// The owner's source. A server that boots with AGENT_MODEL_KIND=kiro uses Kiro until another
+/// source is chosen (only Kiro is built, so an old saved source is treated as Kiro too).
 pub fn source(app: &App) -> Option<String> {
     let s = settings(app);
-    match s["source"].as_str().filter(|x| source_profile_id(x).is_some()) {
-        Some(x) => Some(x.to_string()),
+    match s["source"].as_str() {
+        Some("kiro") => Some("kiro".into()),
+        Some(_) => Some("kiro".into()),
         None => (app.cfg.model.kind == "kiro").then(|| "kiro".to_string()),
     }
 }
 
-/// The profile id the chosen source answers on (it may not exist yet: Proton Bridge without a bridge).
 pub fn source_profile(app: &App) -> Option<&'static str> {
     source(app).and_then(|x| source_profile_id(&x))
 }
 
-/// Is the chosen backend there to use? `(ready, plain words)`; the page shows the words.
-pub fn source_state(app: &App, source: &str) -> (bool, String) {
-    match source {
-        "proton" => match get(app, "lumo") {
-            Some(_) => (true, "The Lumo browser bridge on this server is set up.".into()),
-            None => (false, "Not set up. Run the Lumo browser bridge on this server and set AGENT_LUMO_URL to its loopback address (see docs/architecture/models.md).".into()),
-        },
-        "local-smart" => match get(app, "local-smart") {
-            Some(p) => (true, format!("Runs {} on this server's Ollama ({}). Not checked until the first answer.", p.model, p.base_url)),
-            None => (false, "Not set up: the local model profile is missing.".into()),
-        },
-        "kiro" => if crate::kiro::installed() {
-            (true, "kiro-cli is installed. If answers fail, run `kiro-cli login` on the server or set KIRO_API_KEY.".into())
+/// Is Kiro CLI there to use? `(ready, plain words)` for the Intelligence page.
+pub fn source_state(_app: &App, source: &str) -> (bool, String) {
+    if source == "kiro" {
+        if crate::kiro::installed() {
+            (true, "Kiro CLI is installed. Pick Amazon Ergo or Claude Haiku.".into())
         } else {
-            (false, format!("Not set up. kiro-cli was not found ('{}'). Install it, or set AGENT_KIRO_BIN to its full path.", crate::kiro::bin_path()))
-        },
-        _ => (false, "Not built yet.".into()),
+            (false, format!("Kiro CLI was not found ('{}'). Install it, or set AGENT_KIRO_BIN to its full path.", crate::kiro::bin_path()))
+        }
+    } else {
+        (false, "Not built yet.".into())
     }
 }
 
-const KIRO_DEFAULT: &str = "auto";
+pub const KIRO_DEFAULT: &str = "amazon-ergo";
 
+/// The chosen Kiro model. A saved or env value outside the two picks falls back to the default.
 fn kiro_default(s: &Value) -> String {
-    s["kiro"]["default"].as_str().filter(|m| !m.is_empty()).map(String::from)
-        .or_else(|| std::env::var("AGENT_KIRO_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()))
-        .unwrap_or_else(|| KIRO_DEFAULT.into())
+    if let Some(m) = s["kiro"]["default"].as_str().filter(|m| crate::kiro::pickable_model(m)) {
+        return m.to_string();
+    }
+    if let Ok(m) = std::env::var("AGENT_KIRO_MODEL") {
+        let m = m.trim();
+        if crate::kiro::pickable_model(m) {
+            return m.to_string();
+        }
+    }
+    KIRO_DEFAULT.into()
 }
 
-/// Which Kiro model a call uses. `tasks` run most specific first (an active plugin, then the job kind); the
-/// first with its own model wins, else the Kiro default.
-pub fn kiro_model(app: &App, tasks: &[String]) -> String {
-    let s = settings(app);
-    tasks.iter().find_map(|t| s["kiro"]["tasks"][t].as_str().filter(|m| !m.is_empty())).map(String::from).unwrap_or_else(|| kiro_default(&s))
-}
-
-/// Kiro jobs that can have their own model; plugins are `plugin:<id>`.
-pub const KIRO_TASKS: &[(&str, &str)] = &[
-    ("chat", "Normal chat"),
-    ("dreaming", "Sorting memory (dreaming)"),
-    ("background", "Scheduled jobs and outside events"),
-    ("build", "Building new plugins"),
-];
-
-fn valid_model_id(m: &str) -> bool {
-    !m.is_empty() && m.len() <= 120 && m.chars().all(|c| c.is_ascii_alphanumeric() || "._:/-".contains(c))
+/// The model choices AssistX exposes for Kiro CLI.
+pub fn kiro_models() -> Vec<Value> {
+    crate::kiro::pickable_models()
 }
 
 pub fn settings(app: &App) -> Value {
@@ -211,6 +188,7 @@ pub fn settings(app: &App) -> Value {
     if !v["added"].is_array() { v["added"] = json!([]); }
     if !v["cloud_upgrade"].is_string() { v["cloud_upgrade"] = json!("ask"); }
     if !v["tasks"].is_object() { v["tasks"] = json!({}); }
+    if !v["kiro"].is_object() { v["kiro"] = json!({}); }
     v
 }
 
@@ -247,7 +225,7 @@ fn is_auto(mode: &str) -> bool {
 
 /// The model set for one job (`dreaming`, `background`, `build`, `plugin:spotify`), if any.
 pub fn task_profile(app: &App, task: &str) -> Option<String> {
-    // The owner's source (Settings, Intelligence) answers every job; Kiro then picks its model per job.
+    // Kiro is the one source, so it answers every job too.
     if let Some(p) = source_profile(app) {
         return Some(p.to_string());
     }
@@ -292,15 +270,21 @@ pub fn valid_mode(app: &App, m: &str) -> bool {
 
 /// Who answers in this chat: the chat's own pick, else the default from settings.
 pub fn mode_for(app: &App, thread: &str) -> String {
+    // Kiro is the only source; old per-chat or per-job model picks cannot switch away from it.
+    if let Some(p) = source_profile(app) {
+        return p.to_string();
+    }
     let own: Option<String> = app.db.lock().query_row("SELECT model FROM threads WHERE id = ?1", [thread], |r| r.get(0)).ok().flatten();
-    own.filter(|m| valid_mode(app, m)).or_else(|| source_profile(app).map(String::from)).unwrap_or_else(|| settings(app)["mode"].as_str().unwrap_or("auto-mix").to_string())
+    own.filter(|m| valid_mode(app, m)).unwrap_or_else(|| settings(app)["mode"].as_str().unwrap_or("auto-mix").to_string())
 }
 
 /// Which profile a new turn starts on. `light_text` is the user's message when it is one;
 /// `background` is a turn nobody is waiting on (a job, a trigger, dreaming, a build).
 pub fn pick(app: &App, mode: &str, light_text: Option<&str>, background: bool) -> String {
-    // "lumo" stays even when the bridge is gone, so the turn says Proton Bridge is not set up instead of using another model.
-    if !is_auto(mode) && (get(app, mode).is_some() || mode == "lumo") {
+    if let Some(p) = source_profile(app) {
+        return p.to_string();
+    }
+    if !is_auto(mode) && get(app, mode).is_some() {
         return mode.to_string();
     }
     let main = || if mode == "auto-smart" { smart(app) } else { "local".into() };
@@ -384,7 +368,7 @@ static WARM_LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::n
 /// off the timer thread. Off with `PATCH /v1/models {"keep_light_loaded": false}`.
 pub fn keep_light_warm(app: &App) {
     let now = crate::util::unix_now();
-    if !app.is_routed() || source_profile(app).is_some() || now - WARM_LAST.load(std::sync::atomic::Ordering::Relaxed) < 30 {
+    if !app.is_routed() || now - WARM_LAST.load(std::sync::atomic::Ordering::Relaxed) < 30 {
         return;
     }
     WARM_LAST.store(now, std::sync::atomic::Ordering::Relaxed);
@@ -435,11 +419,6 @@ pub fn allowed_profile(app: &App, id: &str) -> String {
 impl Router {
     /// The adapter for a profile. Tests and demos (`mock`) always get the one mock model.
     pub fn adapter(&self, app: &App, id: &str) -> Result<Arc<dyn Adapter>, String> {
-        self.adapter_for(app, id, &[])
-    }
-
-    /// Same, for a job: `tasks` (most specific first) choose the Kiro model when the profile is Kiro.
-    pub fn adapter_for(&self, app: &App, id: &str, tasks: &[String]) -> Result<Arc<dyn Adapter>, String> {
         if app.cfg.model.kind == "mock" {
             return Ok(app.model.clone());
         }
@@ -449,8 +428,8 @@ impl Router {
             _ => format!("no model profile '{id}'"),
         })?;
         if p.id == "kiro" {
-            // A fresh adapter per call: it holds no state, and the model can differ per job.
-            return Ok(Arc::new(crate::kiro::Kiro::from_env_with(Some(kiro_model(app, tasks)))));
+            // Kiro CLI is not an OpenAI-compatible HTTP endpoint: run the CLI with the owner's pick.
+            return Ok(Arc::new(crate::kiro::Kiro::from_env_with(Some(kiro_default(&settings(app))))));
         }
         let k = key(app, &p);
         if !p.local && !p.key_optional && k.is_none() {
@@ -492,10 +471,10 @@ pub fn describe(app: &App) -> Value {
         let (ready, note) = if *built { source_state(app, id) } else { (false, "Not built yet.".into()) };
         json!({ "id": id, "label": label, "built": built, "ready": ready, "note": note })
     }).collect();
-    let kiro_tasks: Vec<Value> = KIRO_TASKS.iter().map(|(id, label)| json!({ "id": id, "label": label, "model": s["kiro"]["tasks"][id] })).collect();
-    let kiro_plugins: serde_json::Map<String, Value> = s["kiro"]["tasks"].as_object().map(|o| o.iter().filter(|(k, _)| k.starts_with("plugin:"))
-        .map(|(k, v)| (k.trim_start_matches("plugin:").to_string(), v.clone())).collect()).unwrap_or_default();
-    json!({ "source": src, "source_is_server_default": src.is_some() && !s["source"].as_str().is_some_and(|x| source_profile_id(x).is_some()), "sources": sources, "kiro": { "default": kiro_default(&s), "tasks": kiro_tasks, "plugin_models": kiro_plugins },
+    json!({ "source": src,
+        "source_is_server_default": src.is_some() && !s["source"].as_str().is_some_and(|x| source_profile_id(x).is_some()),
+        "sources": sources,
+        "kiro": { "default": kiro_default(&s), "models": kiro_models() },
         "mode": s["mode"], "cloud": s["cloud"], "cloud_upgrade": s["cloud_upgrade"], "local_only": local_only(app), "keep_light_loaded": s["keep_light_loaded"] != false, "profiles": list, "can_add": can_add,
         "modes": MODES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "tasks": tasks, "plugin_models": s["tasks"].as_object().map(|o| o.iter().filter(|(k, _)| k.starts_with("plugin:"))
@@ -504,17 +483,38 @@ pub fn describe(app: &App) -> Value {
 
 /// PATCH /v1/models: `{add?, remove?, mode?, cloud?, cloud_upgrade?, set?: {profile: {model}}, tasks?: {job: profile | null}}`.
 /// A job is `dreaming`, `background`, `build`, or `plugin:<id>` (for example `plugin:spotify`).
+/// All or nothing: a rejected request puts the settings back.
 pub fn update(app: &App, b: &Value) -> Result<Value, String> {
-    // The checks below read saved settings (a new source or added profile must be visible to them),
-    // so the steps save as they go. A rejected request puts the original back: all or nothing.
     let before = settings(app);
     let r = update_steps(app, b);
-    if r.is_err() { save_settings(app, &before); }
+    if r.is_err() {
+        save_settings(app, &before);
+    }
     r
 }
 
 fn update_steps(app: &App, b: &Value) -> Result<Value, String> {
     let mut s = settings(app);
+    // Only Kiro CLI is a source. `""` or null clears the saved choice.
+    if let Some(v) = b.get("source") {
+        match v.as_str() {
+            None | Some("") => { s.as_object_mut().map(|o| o.remove("source")); }
+            Some("kiro") => s["source"] = json!("kiro"),
+            Some(_) => return Err("the only intelligence source is kiro".into()),
+        }
+        // Save now so the Kiro profile exists for the checks below. The wrapper rolls this back on error.
+        save_settings(app, &s);
+    }
+    if let Some(k) = b.get("kiro").filter(|k| !k.is_null()) {
+        if let Some(d) = k["default"].as_str() {
+            let d = d.trim();
+            if !d.is_empty() && !crate::kiro::pickable_model(d) {
+                return Err(format!("Kiro model must be one of: {}", crate::kiro::PICKABLE_MODELS.iter().map(|(_, label)| *label).collect::<Vec<_>>().join(", ")));
+            }
+            if d.is_empty() { s["kiro"].as_object_mut().map(|o| o.remove("default")); } else { s["kiro"]["default"] = json!(d); }
+            eprintln!("models: Kiro model set to {}", if d.is_empty() { KIRO_DEFAULT } else { d });
+        }
+    }
     // `{add: "nim"}` puts a hidden cloud profile on the list; `{remove: "nim"}` takes it off again.
     for (field, on) in [("add", true), ("remove", false)] {
         let Some(id) = b[field].as_str() else { continue };
@@ -534,39 +534,6 @@ fn update_steps(app: &App, b: &Value) -> Result<Value, String> {
         }
         // Saved now, so the checks below see the new list.
         save_settings(app, &s);
-    }
-    // The owner's source: proton, local-smart or kiro. Claude and Gemini are listed but not built. "" or null clears it.
-    if let Some(v) = b.get("source") {
-        match v.as_str() {
-            None | Some("") => { s.as_object_mut().map(|o| o.remove("source")); }
-            Some(x) => match SOURCES.iter().find(|y| y.0 == x) {
-                Some((_, label, false)) => return Err(format!("{label}: this source is not built yet")),
-                Some(_) => s["source"] = json!(x),
-                None => return Err("source is proton, local-smart or kiro (claude and gemini are not built yet)".into()),
-            },
-        }
-        save_settings(app, &s); // the Kiro profile appears with this source, for the checks below
-    }
-    if let Some(k) = b.get("kiro").filter(|k| !k.is_null()) {
-        if let Some(d) = k["default"].as_str() {
-            if !valid_model_id(d.trim()) && !d.trim().is_empty() {
-                return Err("a Kiro model id has no spaces, at most 120 characters (letters, numbers and . _ : / -)".into());
-            }
-            if d.trim().is_empty() { s["kiro"].as_object_mut().map(|o| o.remove("default")); } else { s["kiro"]["default"] = json!(d.trim()); }
-        }
-        if let Some(o) = k["tasks"].as_object() {
-            for (task, v) in o {
-                let known = KIRO_TASKS.iter().any(|t| t.0 == task) || task.strip_prefix("plugin:").is_some_and(|p| app.manifest(p).is_some());
-                if !known {
-                    return Err(format!("no Kiro job '{task}'; use chat, dreaming, background, build or plugin:<id>"));
-                }
-                match v.as_str().map(str::trim) {
-                    None | Some("") => { s["kiro"]["tasks"].as_object_mut().map(|t| t.remove(task)); }
-                    Some(m) if valid_model_id(m) => s["kiro"]["tasks"][task] = json!(m),
-                    Some(_) => return Err("a Kiro model id has no spaces, at most 120 characters (letters, numbers and . _ : / -)".into()),
-                }
-            }
-        }
     }
     if let Some(m) = b["mode"].as_str() {
         let m = if m == "auto" { "auto-mix" } else { m };

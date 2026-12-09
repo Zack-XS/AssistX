@@ -140,6 +140,7 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
         icons.get("menu").cloned().unwrap_or_default(),
         icons.get("x").cloned().unwrap_or_default()
     );
+    let chev_svg = icons.get("chevron-right").cloned().unwrap_or_default();
     let sun_svg = icons.get("sun").cloned().unwrap_or_default();
     let moon_svg = icons.get("moon").cloned().unwrap_or_default();
 
@@ -183,7 +184,29 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
         let depth = p.output_rel.matches('/').count();
         let root = "../".repeat(depth);
         let home_active = p.output_rel == "docs.html";
-        let sidebar = template::render_sidebar(&sections, &about, &p.output_rel, &root, home_active);
+        let sidebar = template::render_sidebar(&sections, &about, &p.output_rel, &root, home_active, &chev_svg);
+        let mut extra = template::Extra { is_docs_home: home_active, ..Default::default() };
+        if p.folder != "docs/roadmap" && !home_active {
+            extra.toc = markdown::toc(&p.body);
+        }
+        if let Some((si, sec)) = sections.iter().enumerate().find(|(_, s)| s.index_rel == p.output_rel || s.pages.iter().any(|q| q.output_rel == p.output_rel)) {
+            let _ = si;
+            if sec.index_rel != p.output_rel {
+                extra.crumb = Some((sec.title.clone(), sec.index_rel.clone()));
+            }
+            // Order inside a section: its index, then its pages.
+            let mut seq: Vec<(&str, &str)> = vec![(sec.title.as_str(), sec.index_rel.as_str())];
+            seq.extend(sec.pages.iter().map(|q| (q.title.as_str(), q.output_rel.as_str())));
+            if let Some(at) = seq.iter().position(|(_, h)| *h == p.output_rel) {
+                if seq.len() > 1 {
+                    extra.prev = at.checked_sub(1).map(|i| (seq[i].0.to_string(), seq[i].1.to_string()));
+                    extra.next = seq.get(at + 1).map(|(t, h)| (t.to_string(), h.to_string()));
+                }
+            }
+        }
+        if home_active {
+            html = docs_home_cards(&html, &icons);
+        }
         let page = template::page(
             &p.fm.title,
             &p.fm.description,
@@ -193,6 +216,7 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
             &menu_svg,
             &sun_svg,
             &moon_svg,
+            &extra,
         );
         let out_path = out_dir.join(&p.output_rel);
         if let Some(parent) = out_path.parent() {
@@ -244,6 +268,30 @@ pub fn run(docs_dir: &Path, repo_root: &Path, out_dir: &Path) -> Result<(), Stri
     fs::write(out_dir.join("index.html"), home).map_err(|e| e.to_string())?;
     market::write(out_dir, repo_root, &sun_svg, &moon_svg)?;
 
+    // The site makes no web requests when it is read (fonts, icons and screens are bundled).
+    // Fail the build if any page or style sheet loads something from another host.
+    let mut seen = Vec::new();
+    check_no_external_loads(out_dir, &mut seen)?;
+    if !seen.is_empty() {
+        return Err(format!("built pages load from another host:\n  {}", seen.join("\n  ")));
+    }
+
+    Ok(())
+}
+
+/// Walk `dir` and collect every external load found in `.html` and `.css` files.
+fn check_no_external_loads(dir: &Path, found: &mut Vec<String>) -> Result<(), String> {
+    for e in fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            check_no_external_loads(&p, found)?;
+        } else if matches!(p.extension().and_then(|x| x.to_str()), Some("html" | "css")) {
+            let text = fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+            for hit in crate::util::external_loads(&text) {
+                found.push(format!("{}: {hit}", p.display()));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -307,4 +355,75 @@ fn split_h1(html: &str) -> (&str, &str) {
         }
     }
     ("", html)
+}
+
+/// The docs home is a long list of folders, each an `h2`, a line, and a list.
+/// Wrap each folder in a block with an icon so the page reads as a map of the
+/// docs rather than one long list. The markdown stays plain.
+fn docs_home_cards(html: &str, icons: &std::collections::HashMap<String, String>) -> String {
+    let (lead, rest) = match html.find("<h2") {
+        Some(i) => (&html[..i], &html[i..]),
+        None => return html.to_string(),
+    };
+    let ico = |name: &str| icons.get(name).cloned().unwrap_or_default();
+    let mut out = String::from(lead);
+    out.push_str(r#"<div class="dh-grid">"#);
+    for chunk in rest.split("<h2").filter(|c| !c.trim().is_empty()) {
+        let h = format!("<h2{chunk}");
+        let id_end = h.find('>').unwrap_or(0);
+        let text = h[id_end + 1..].split("</h2>").next().unwrap_or("");
+        let plain = {
+            let mut t = String::new();
+            let mut in_tag = false;
+            for c in text.chars() {
+                match c {
+                    '<' => in_tag = true,
+                    '>' => in_tag = false,
+                    _ if !in_tag => t.push(c),
+                    _ => {}
+                }
+            }
+            t.trim().trim_end_matches('#').trim().to_lowercase()
+        };
+        let icon = match plain.as_str() {
+            "top rule" => "shield",
+            "overview" => "book",
+            "getting started" => "play",
+            "architecture" => "server",
+            "agents" => "brain",
+            "android app" => "smartphone",
+            "plugins" => "puzzle",
+            "security" => "shield",
+            "contributing" => "plus",
+            "roadmap" => "map",
+            "design" => "palette",
+            "quality" => "check",
+            "plans" => "lightbulb",
+            _ => "folder",
+        };
+        let icon = ico(icon);
+        let icon = if icon.is_empty() { ico("folder") } else { icon };
+        // The page list sits in its own block so a phone can fold it (see app.js).
+        let h = h.replace("<ul>", "<div class=\"dh-list\"><ul>").replace("</ul>", "</ul></div>");
+        out.push_str(&format!(r#"<section class="dh-card"><span class="dh-ico icon" aria-hidden="true">{icon}</span>{h}</section>"#));
+    }
+    out.push_str("</div>");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn docs_home_groups_each_folder_with_an_icon() {
+        let mut icons = std::collections::HashMap::new();
+        icons.insert("book".to_string(), "<svg id=\"book\"></svg>".to_string());
+        icons.insert("folder".to_string(), "<svg id=\"folder\"></svg>".to_string());
+        let html = "<h1>Docs</h1><p>Lead</p><h2 id=\"overview\"><a href=\"o\">Overview</a></h2><p>x</p><ul><li>a</li></ul><h2 id=\"other\">Other</h2><p>y</p>";
+        let out = docs_home_cards(html, &icons);
+        assert!(out.starts_with("<h1>Docs</h1><p>Lead</p><div class=\"dh-grid\">"));
+        assert_eq!(out.matches("class=\"dh-card\"").count(), 2);
+        assert!(out.contains("<svg id=\"book\">") && out.contains("<svg id=\"folder\">"));
+    }
 }

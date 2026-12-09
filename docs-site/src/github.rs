@@ -26,7 +26,6 @@ pub struct Data {
 
 pub struct Contributor {
     pub login: String,
-    pub avatar: String,
     pub url: String,
     pub commits: u64,
 }
@@ -81,7 +80,7 @@ pub fn fetch(out_file: &Path) -> Result<String, String> {
     let contributors: Vec<Value> = arr(&contributors)
         .iter()
         .filter(|c| s(c, "type") != "Bot")
-        .map(|c| json!({"login": s(c, "login"), "avatar": s(c, "avatar_url"), "url": s(c, "html_url"), "commits": c.get("contributions").and_then(Value::as_u64).unwrap_or(0)}))
+        .map(|c| json!({"login": s(c, "login"), "url": s(c, "html_url"), "commits": c.get("contributions").and_then(Value::as_u64).unwrap_or(0)}))
         .collect();
     let releases: Vec<Value> = arr(&releases)
         .iter()
@@ -134,9 +133,10 @@ pub fn fetch(out_file: &Path) -> Result<String, String> {
     ))
 }
 
-/// Only GitHub links and avatars are allowed onto the page.
+/// Only GitHub links are allowed onto the page. Avatars are not used: the site makes no web
+/// requests when it is read, so a contributor shows as a letter.
 fn safe_url(u: &str) -> bool {
-    u.starts_with("https://github.com/") || u.starts_with("https://avatars.githubusercontent.com/")
+    u.starts_with("https://github.com/")
 }
 
 /// Read `github.json`. Missing or bad file gives empty data (the page shows empty states).
@@ -155,7 +155,6 @@ pub fn parse(text: &str) -> Data {
         .iter()
         .map(|c| Contributor {
             login: s(c, "login"),
-            avatar: s(c, "avatar"),
             url: s(c, "url"),
             commits: c.get("commits").and_then(Value::as_u64).unwrap_or(0),
         })

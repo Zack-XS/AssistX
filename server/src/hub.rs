@@ -42,6 +42,44 @@ pub struct Hub {
     sac_ok: Mutex<Option<(String, String)>>,
     /// account id -> when a request last reached it (unix seconds), for the idle lock.
     seen: Mutex<HashMap<String, i64>>,
+    /// `<account>:<SHA-256 of the token secret>` -> when that device's `last_seen` was last written (unix seconds),
+    /// so a busy device costs one database write a minute, not one per request.
+    presence: Mutex<HashMap<String, i64>>,
+}
+
+/// The device kinds a client may name when it signs in. Anything else is refused; none given means `browser`.
+pub const DEVICE_KINDS: [&str; 3] = ["android", "desktop", "browser"];
+/// A device's `last_seen` is written at most this often (seconds).
+pub const PRESENCE_SECS: i64 = 60;
+/// Sessions kept per account that were not remembered (no device key): the newest ones, none older than the sign-in lifetime.
+const SESSIONS_KEPT: i64 = 20;
+/// Start of the message a locked-out caller gets. The HTTP layer turns it into 429.
+pub(crate) const THROTTLED: &str = "too many wrong tries";
+/// One answer for an unknown name and a wrong passphrase, so the answer never says which names exist.
+const WRONG_LOGIN: &str = "wrong username or passphrase";
+
+/// The `kind` field of a sign-in body: absent or empty is `browser`; a name outside `DEVICE_KINDS` is an error.
+pub fn device_kind(body: &Value) -> Result<String, String> {
+    match body.get("kind") {
+        None | Some(Value::Null) => Ok("browser".into()),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok("browser".into()),
+        Some(Value::String(s)) if DEVICE_KINDS.contains(&s.trim().to_ascii_lowercase().as_str()) => Ok(s.trim().to_ascii_lowercase()),
+        _ => Err(format!("kind must be one of: {}", DEVICE_KINDS.join(", "))),
+    }
+}
+
+/// Why a signed-in person could not sign a device out.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeviceError {
+    /// No such device on this account (another account's device looks the same).
+    NotFound,
+    /// It is the device making the call.
+    Current,
+}
+
+/// The seconds in a lock-out answer (`too many wrong tries; wait 30 seconds`), or none when `msg` is some other error.
+pub(crate) fn throttled_wait(msg: &str) -> Option<i64> {
+    msg.starts_with(THROTTLED).then(|| msg.rsplit_once("wait ").and_then(|(_, r)| r.split_whitespace().next()).and_then(|n| n.parse().ok()).unwrap_or(30))
 }
 
 /// The server token kept as Argon2id (`salt:hash`, hex), never as a fast hash (security review #16).
@@ -76,8 +114,13 @@ thread_local! {
     pub(crate) static CALLER: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
+/// The name as kept in the failure counters: capped, so a caller who has no account cannot fill memory with long names.
+fn short(username: &str) -> String {
+    username.chars().take(64).collect()
+}
+
 fn fail_key(username: &str) -> String {
-    format!("{username}@{}", CALLER.with(|c| c.borrow().clone()))
+    format!("{}@{}", short(username), CALLER.with(|c| c.borrow().clone()))
 }
 
 /// How long an invite code works.
@@ -99,8 +142,17 @@ CREATE TABLE IF NOT EXISTS admin_log (
 );
 "#;
 
-/// Columns added after the first release: (table, column, definition).
-const COLUMNS: [(&str, &str, &str); 3] = [("accounts", "invite_hash", "TEXT"), ("accounts", "invite_expires", "INTEGER"), ("admin_log", "name", "TEXT")];
+/// Columns added after the first release. `ALTER TABLE` fails when the column is there already; that is fine.
+/// `devices.kind` is `android`, `desktop` or `browser` (older rows have none: only the Android app remembered phones then).
+/// `devices.token_id` is the account sign-in token this device uses, so a request can be tied to its device.
+/// A device row with an empty `wrapped` is a signed-in session that was not remembered: it has no device key.
+const COLUMNS: [(&str, &str, &str); 5] = [
+    ("accounts", "invite_hash", "TEXT"),
+    ("accounts", "invite_expires", "INTEGER"),
+    ("admin_log", "name", "TEXT"),
+    ("devices", "kind", "TEXT"),
+    ("devices", "token_id", "TEXT"),
+];
 
 pub(crate) fn open_schema(c: &Connection) -> Result<(), String> {
     c.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
@@ -154,7 +206,7 @@ impl Hub {
         open_schema(&c)?;
         let mut cfg = cfg;
         cfg.server_dir = cfg.data_dir.clone();
-        Ok(Arc::new(Hub { cfg, sdb: Mutex::new(c), apps: Default::default(), routers: Default::default(), fails: Default::default(), models, guesses: Default::default(), started: util::unix_now(), admin_sessions: Default::default(), admin_setup: Default::default(), sac_ok: Default::default(), seen: Default::default() }))
+        Ok(Arc::new(Hub { cfg, sdb: Mutex::new(c), apps: Default::default(), routers: Default::default(), fails: Default::default(), models, guesses: Default::default(), started: util::unix_now(), admin_sessions: Default::default(), admin_setup: Default::default(), sac_ok: Default::default(), seen: Default::default(), presence: Default::default() }))
     }
 
     /// The server token: made once. It keeps the old owner token's text when there was one (so a phone that
@@ -357,13 +409,30 @@ impl Hub {
         Ok(json!({ "id": id, "status": to }))
     }
 
-    /// The remembered phones of one account, newest first.
+    /// The signed-in devices of one account (remembered phones and plain sessions), newest first. For the admin.
     pub fn devices(&self, account: &str) -> Vec<Value> {
         let c = self.sdb.lock().unwrap();
-        let Ok(mut st) = c.prepare("SELECT id, label, created, last_seen, revoked FROM devices WHERE account_id = ?1 ORDER BY created DESC") else { return vec![] };
+        let Ok(mut st) = c.prepare("SELECT id, label, created, last_seen, revoked, COALESCE(kind, 'android'), wrapped != '' FROM devices WHERE account_id = ?1 ORDER BY created DESC, rowid DESC") else { return vec![] };
         st.query_map([account], |r| Ok(json!({ "id": r.get::<_, String>(0)?, "label": r.get::<_, Option<String>>(1)?, "created": r.get::<_, String>(2)?,
-            "last_seen": r.get::<_, Option<String>>(3)?, "revoked": r.get::<_, i64>(4)? != 0 })))
+            "last_seen": r.get::<_, Option<String>>(3)?, "revoked": r.get::<_, i64>(4)? != 0, "kind": r.get::<_, String>(5)?, "remembered": r.get::<_, i64>(6)? != 0 })))
             .map(|x| x.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The devices an account is signed in on, for the person who owns it (`GET /v1/devices`). Only this account's rows,
+    /// never a revoked one. `current` is the device whose token is `current_token`. A plain session whose sign-in token
+    /// has ended is left out; a remembered phone stays (it can still unlock the account).
+    pub fn account_devices(&self, app: &App, account: &str, current_token: &str) -> Vec<Value> {
+        let live: std::collections::HashSet<String> = {
+            let db = app.db.lock();
+            let Ok(mut st) = db.prepare("SELECT id FROM tokens WHERE revoked = 0 AND (expires IS NULL OR expires > ?1)") else { return vec![] };
+            st.query_map([util::unix_now()], |r| r.get::<_, String>(0)).map(|x| x.flatten().collect()).unwrap_or_default()
+        };
+        let c = self.sdb.lock().unwrap();
+        let Ok(mut st) = c.prepare("SELECT id, COALESCE(label, ''), COALESCE(kind, 'android'), COALESCE(last_seen, created), token_id, wrapped != '' FROM devices WHERE account_id = ?1 AND revoked = 0 ORDER BY COALESCE(last_seen, created) DESC, rowid DESC") else { return vec![] };
+        st.query_map([account], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)? != 0)))
+            .map(|rows| rows.flatten().filter(|(.., tok, remembered)| *remembered || tok.as_ref().is_none_or(|t| live.contains(t)))
+                .map(|(id, label, kind, seen, tok, _)| json!({ "id": id, "label": label, "kind": kind, "last_seen": seen, "current": !current_token.is_empty() && tok.as_deref() == Some(current_token) }))
+                .collect()).unwrap_or_default()
     }
 
     /// Forget one remembered phone of an account.
@@ -374,6 +443,48 @@ impl Hub {
         }
         self.log_admin("revoke_device", account, device);
         Ok(json!({ "revoked": device }))
+    }
+
+    /// A person signs one of their own devices out (`DELETE /v1/devices/{id}`): its remembered key stops working and its
+    /// sign-in token ends. Not the device making the call, and never another account's device.
+    pub fn sign_out_device(&self, app: &App, account: &str, device: &str, current_token: &str) -> Result<Value, DeviceError> {
+        let token: Option<Option<String>> = self.sdb.lock().unwrap()
+            .query_row("SELECT token_id FROM devices WHERE id = ?1 AND account_id = ?2 AND revoked = 0", params![device, account], |r| r.get(0)).optional().ok().flatten();
+        let Some(token) = token else {
+            eprintln!("devices: sign-out of {device} refused for account {account}: no such device");
+            return Err(DeviceError::NotFound);
+        };
+        if !current_token.is_empty() && token.as_deref() == Some(current_token) {
+            eprintln!("devices: sign-out of {device} refused for account {account}: it is the calling device");
+            return Err(DeviceError::Current);
+        }
+        self.revoke_device(account, device).map_err(|_| DeviceError::NotFound)?;
+        let ended = token.as_deref().is_some_and(|t| crate::auth::revoke_token(&app.db, t));
+        eprintln!("devices: account {account} signed out device {device} (token ended: {ended})");
+        Ok(json!({ "revoked": device, "signed_out": ended }))
+    }
+
+    /// A request with this sign-in token reached the account: write its device's `last_seen`, at most once a minute
+    /// per device. A token that is not valid writes nothing.
+    pub(crate) fn note_seen(&self, app: &App, account: &str, secret: &str) {
+        self.note_seen_at(app, account, secret, util::unix_now());
+    }
+
+    fn note_seen_at(&self, app: &App, account: &str, secret: &str, now: i64) {
+        let key = format!("{account}:{}", util::sha256_hex(secret.as_bytes()));
+        if self.presence.lock().unwrap().get(&key).is_some_and(|t| now - *t < PRESENCE_SECS) {
+            return; // written lately
+        }
+        let Some(caller) = crate::auth::check_token(&app.db, secret) else { return };
+        match self.sdb.lock().unwrap().execute("UPDATE devices SET last_seen = ?1 WHERE account_id = ?2 AND token_id = ?3 AND revoked = 0", params![util::iso(now), account, caller.token_id]) {
+            Ok(_) => {}
+            Err(e) => eprintln!("devices: could not write last_seen for account {account}: {e}"),
+        }
+        let mut seen = self.presence.lock().unwrap();
+        if seen.len() > 5000 {
+            seen.retain(|_, t| now - *t < PRESENCE_SECS); // forget the ones that are due anyway
+        }
+        seen.insert(key, now);
     }
 
     /// `active`, `invited`, `pending`, `disabled`, or none for an unknown id.
@@ -394,7 +505,7 @@ impl Hub {
             Ok(json!({ "id": id, "username": r.get::<_, String>(1)?, "status": status, "created": r.get::<_, String>(3)?,
                 "last_login": r.get::<_, Option<String>>(4)?, "unlocked": unlocked.contains(&id),
                 "invite_expires": if waiting { expires } else { None }, "invite_expired": waiting && expires.is_none_or(|e| e <= now),
-                "phones": c.query_row("SELECT COUNT(*) FROM devices WHERE account_id = ?1 AND revoked = 0", [&id], |x| x.get::<_, i64>(0)).unwrap_or(0),
+                "phones": c.query_row("SELECT COUNT(*) FROM devices WHERE account_id = ?1 AND revoked = 0 AND wrapped != ''", [&id], |x| x.get::<_, i64>(0)).unwrap_or(0),
                 "last_seen": c.query_row("SELECT MAX(last_seen) FROM devices WHERE account_id = ?1", [&id], |x| x.get::<_, Option<String>>(0)).ok().flatten(),
                 "disk_bytes": if id.chars().all(|c| c.is_ascii_hexdigit()) { dir_size(&self.cfg.data_dir.join("accounts").join(&id)) } else { 0 } }))
         }).map(|x| x.flatten().collect()).unwrap_or_default()
@@ -406,29 +517,35 @@ impl Hub {
     pub(crate) fn throttle(&self, username: &str) -> Result<(), String> {
         let now = util::unix_now();
         let f = self.fails.lock().unwrap();
-        for (k, limit) in [(fail_key(username), 5), (username.to_string(), NAME_WIDE)] {
+        for (k, limit) in [(fail_key(username), 5), (short(username), NAME_WIDE)] {
             if let Some((n, until)) = f.get(&k)
                 && *n >= limit
                 && *until > now
             {
-                return Err(format!("too many wrong tries; wait {} seconds", until - now));
+                eprintln!("security: sign-in for '{}' refused for {} more seconds", short(username).escape_debug(), until - now);
+                return Err(format!("{THROTTLED}; wait {} seconds", until - now));
             }
         }
         Ok(())
     }
 
+    /// A wrong sign-in, sign-up code, confirmation or recovery key. Counted against the name from this address, the name
+    /// from everywhere, and this address on its own (`token_missed`), so guessing many different names does not help either.
     pub(crate) fn failed(&self, username: &str) {
         let now = util::unix_now();
         let mut f = self.fails.lock().unwrap();
         if f.len() > 5000 {
             f.retain(|_, v| v.1 > now - 3600); // forget names that have been quiet for an hour (wrong names never get removed otherwise)
         }
-        for (k, limit) in [(fail_key(username), 5u32), (username.to_string(), NAME_WIDE)] {
+        for (k, limit) in [(fail_key(username), 5u32), (short(username), NAME_WIDE)] {
             let e = f.entry(k).or_insert((0, 0));
             e.0 += 1;
             e.1 = now + 60 * (e.0 as i64 - (limit as i64 - 1)).clamp(1, 30); // the limit-th miss: a minute, then longer
         }
-        eprintln!("security: wrong sign-in for '{username}' from {}", CALLER.with(|c| c.borrow().clone()));
+        drop(f);
+        let who = CALLER.with(|c| c.borrow().clone());
+        eprintln!("security: wrong sign-in for '{}' from {who}", short(username).escape_debug());
+        self.token_missed(&who);
     }
 
     /// A right answer clears this address's count for the name (the name-wide count runs down by itself).
@@ -437,20 +554,19 @@ impl Hub {
     }
 
     /// Step 1 of sign-up. Makes the keys and returns the recovery key, once. Nothing is active until `confirm`.
+    /// No server password is needed, so every wrong answer is the same: an unknown name, a name that is already set up
+    /// and a wrong or old code all say `NO`, and each counts as a wrong try.
     pub fn signup(&self, username: &str, passphrase: &str, code: &str) -> Result<Value, String> {
-        const NO: &str = "wrong username or invite code; ask the server's admin";
+        const NO: &str = "wrong username or invite code, or the code has expired; ask the server's admin";
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
         let Some((id, status, ..)) = self.row(&username) else {
             self.failed(&username);
             return Err(NO.into());
         };
-        if status == "active" || status == "disabled" {
-            return Err("that account is already set up".into());
-        }
-        if !self.invite_ok(&id, code) {
+        if status == "active" || status == "disabled" || !self.invite_ok(&id, code) {
             self.failed(&username);
-            return Err("wrong or expired invite code; ask the server's admin for a new one".into());
+            return Err(NO.into());
         }
         if passphrase.chars().count() < 10 {
             return Err("use a passphrase of at least 10 characters; a few random words is best".into());
@@ -463,74 +579,110 @@ impl Hub {
             "UPDATE accounts SET status = 'pending', salt = ?1, wrapped_pass = ?2, wrapped_recovery = ?3, tail_hash = ?4 WHERE id = ?5",
             params![salt, vault::wrap(&pass_key, &data_key, &id)?, vault::wrap(&recovery, &data_key, &id)?, util::sha256_hex(vault::recovery_tail(&text).as_bytes()), id],
         ).map_err(|e| e.to_string())?;
+        eprintln!("accounts: sign-up started for account {id}");
         Ok(json!({ "recovery_key": text, "warning": "Copy this key and keep it safe. If you forget your passphrase and lose this key, your data is gone for good: nobody, not even the server's admin, can recover it." }))
     }
 
     /// Step 2: the person types the last 8 characters of the recovery key back. Then the account is real.
     pub fn confirm(&self, username: &str, passphrase: &str, tail: &str, label: &str, enroll: bool) -> Result<Value, String> {
+        self.confirm_kind(username, passphrase, tail, label, enroll, "browser")
+    }
+
+    /// `confirm` that also says what kind of device is signing in (`DEVICE_KINDS`).
+    pub fn confirm_kind(&self, username: &str, passphrase: &str, tail: &str, label: &str, enroll: bool, kind: &str) -> Result<Value, String> {
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
-        let (id, status, salt, wp, _, th) = self.row(&username).ok_or("no such account")?;
+        let Some((id, status, salt, wp, _, th)) = self.row(&username) else {
+            self.failed(&username);
+            let _ = vault::kdf(passphrase, b"0123456789abcdef"); // takes as long whether or not the name exists
+            return Err(WRONG_LOGIN.into());
+        };
+        // The passphrase first: only a person who knows it learns what state the account is in.
+        let key = self.open_with_passphrase(&id, passphrase, salt.as_deref(), wp.as_deref()).inspect_err(|_| self.failed(&username))?;
         if status != "pending" {
             return Err("this account is not waiting for confirmation".into());
         }
-        let key = self.open_with_passphrase(&id, passphrase, salt.as_deref(), wp.as_deref()).inspect_err(|_| self.failed(&username))?;
         if th.as_deref() != Some(util::sha256_hex(vault::recovery_tail(tail).as_bytes()).as_str()) {
             self.failed(&username);
             return Err("those are not the last 8 characters of the recovery key; check you copied it".into());
         }
         self.sdb.lock().unwrap().execute("UPDATE accounts SET status = 'active', invite_hash = NULL, invite_expires = NULL WHERE id = ?1", [&id]).map_err(|e| e.to_string())?;
         self.log_admin("signup", &id, &username);
-        self.finish_login(&id, &username, &key, label, enroll)
+        self.finish_login(&id, &username, &key, label, enroll, kind)
     }
 
     fn open_with_passphrase(&self, id: &str, passphrase: &str, salt: Option<&str>, wrapped: Option<&str>) -> Result<[u8; 32], String> {
-        const WRONG: &str = "wrong username or passphrase";
-        let (salt, wrapped) = (salt.ok_or(WRONG)?, wrapped.ok_or(WRONG)?);
+        let (Some(salt), Some(wrapped)) = (salt, wrapped) else {
+            let _ = vault::kdf(passphrase, b"0123456789abcdef"); // an account not set up yet costs the same time as one that is
+            return Err(WRONG_LOGIN.into());
+        };
         let pk = vault::kdf(passphrase, salt.as_bytes())?;
-        vault::unwrap(&pk, wrapped, id).map_err(|_| WRONG.to_string())?.try_into().map_err(|_| WRONG.to_string())
+        vault::unwrap(&pk, wrapped, id).map_err(|_| WRONG_LOGIN.to_string())?.try_into().map_err(|_| WRONG_LOGIN.to_string())
     }
 
     pub fn login(&self, username: &str, passphrase: &str, label: &str, enroll: bool) -> Result<Value, String> {
+        self.login_kind(username, passphrase, label, enroll, "browser")
+    }
+
+    /// Sign in. No server password is needed. An unknown name, a wrong passphrase and an account that is not set up all
+    /// give the same answer; a switched-off or half-made account is named only to someone who knows its passphrase.
+    pub fn login_kind(&self, username: &str, passphrase: &str, label: &str, enroll: bool, kind: &str) -> Result<Value, String> {
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
         let Some((id, status, salt, wp, ..)) = self.row(&username) else {
             self.failed(&username);
             let _ = vault::kdf(passphrase, b"0123456789abcdef"); // takes as long whether or not the name exists
-            return Err("wrong username or passphrase".into());
+            return Err(WRONG_LOGIN.into());
         };
+        let key = self.open_with_passphrase(&id, passphrase, salt.as_deref(), wp.as_deref()).inspect_err(|_| self.failed(&username))?;
         if status != "active" {
             return Err(if status == "disabled" { "this account is switched off".into() } else { "this account is not set up yet; finish sign-up first".to_string() });
         }
-        let key = self.open_with_passphrase(&id, passphrase, salt.as_deref(), wp.as_deref()).inspect_err(|_| self.failed(&username))?;
         self.cleared(&username);
-        self.finish_login(&id, &username, &key, label, enroll)
+        self.finish_login(&id, &username, &key, label, enroll, kind)
     }
 
-    fn finish_login(&self, id: &str, username: &str, key: &[u8; 32], label: &str, enroll: bool) -> Result<Value, String> {
+    fn finish_login(&self, id: &str, username: &str, key: &[u8; 32], label: &str, enroll: bool, kind: &str) -> Result<Value, String> {
         let app = self.unlock(id, key)?;
-        let device = if enroll { Some(self.enroll_device(id, key, label)?) } else { None };
         let (tid, secret) = crate::auth::create_token_ttl(&app.db, crate::auth::Scope::Owner, if label.is_empty() { "app" } else { label }, Some(crate::auth::SIGN_IN_TTL_SECS));
+        let (device_id, device) = self.register_device(id, key, label, kind, &tid, enroll)?;
         let _ = self.sdb.lock().unwrap().execute("UPDATE accounts SET last_login = ?1 WHERE id = ?2", params![util::now_iso(), id]);
-        Ok(json!({ "account": id, "username": username, "token": format!("{id}.{secret}"), "token_id": tid, "device": device }))
+        eprintln!("accounts: account {id} signed in on device {device_id} ({kind}, remembered: {enroll})");
+        Ok(json!({ "account": id, "username": username, "token": format!("{id}.{secret}"), "token_id": tid, "device": device, "device_id": device_id, "kind": kind }))
     }
 
-    // ---------------- remembered phones ----------------
-    // A signed-in phone can be remembered: the data key is wrapped once more, by a random device key that only the
+    // ---------------- signed-in devices and remembered phones ----------------
+    // Every sign-in is written down as a device (id, label, kind, last seen) so the person can see where they are signed in.
+    // A signed-in phone can also be remembered: the data key is wrapped once more, by a random device key that only the
     // phone keeps (never stored here). After a server restart the phone sends that key and the account unlocks by
     // itself, so nobody types a passphrase again. A copy of the server's disk is still useless without the phone's key.
 
-    fn enroll_device(&self, account: &str, key: &[u8; 32], label: &str) -> Result<Value, String> {
-        let (did, dkey) = (util::random_hex(8), vault::random_key());
-        let wrapped = vault::wrap(&dkey, key, &format!("{did}:{account}"))?;
-        self.sdb.lock().unwrap().execute("INSERT INTO devices (id, account_id, label, wrapped, created) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![did, account, util::clean_line(label, 4), wrapped, util::now_iso()]).map_err(|e| e.to_string())?;
-        Ok(json!({ "id": did, "key": vault::to_hex(&dkey) }))
+    /// Write the device row for a sign-in. With `enroll`, also make its device key (returned once, never stored).
+    /// Returns the device id and, when remembered, `{id, key}`.
+    fn register_device(&self, account: &str, key: &[u8; 32], label: &str, kind: &str, token_id: &str, enroll: bool) -> Result<(String, Option<Value>), String> {
+        let did = util::random_hex(8);
+        let dkey = enroll.then(vault::random_key);
+        let wrapped = match &dkey {
+            Some(k) => vault::wrap(k, key, &format!("{did}:{account}"))?,
+            None => String::new(), // a session only: no key, it cannot unlock anything after a restart
+        };
+        let label: String = util::clean_line(label, 4).chars().take(60).collect();
+        let now = util::now_iso();
+        let c = self.sdb.lock().unwrap();
+        c.execute("INSERT INTO devices (id, account_id, label, wrapped, created, last_seen, kind, token_id) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
+            params![did, account, label, wrapped, now, kind, token_id]).map_err(|e| e.to_string())?;
+        // Sessions that were not remembered pile up with every sign-in: keep the newest few, none older than a sign-in lasts.
+        let old = c.execute("DELETE FROM devices WHERE account_id = ?1 AND wrapped = '' AND (revoked = 1 OR COALESCE(last_seen, created) < ?2 OR id NOT IN (SELECT id FROM devices WHERE account_id = ?1 AND wrapped = '' ORDER BY COALESCE(last_seen, created) DESC, rowid DESC LIMIT ?3))",
+            params![account, util::iso(util::unix_now() - crate::auth::SIGN_IN_TTL_SECS), SESSIONS_KEPT]).unwrap_or(0);
+        if old > 0 {
+            eprintln!("devices: account {account}: dropped {old} old session(s)");
+        }
+        Ok((did.clone(), dkey.map(|k| json!({ "id": did, "key": vault::to_hex(&k) }))))
     }
 
     fn device_key(&self, device_id: &str, key_hex: &str) -> Result<(String, [u8; 32]), String> {
         const NO: &str = "this phone is not remembered; sign in again";
-        let (account, wrapped): (String, String) = self.sdb.lock().unwrap().query_row("SELECT account_id, wrapped FROM devices WHERE id = ?1 AND revoked = 0", [device_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| NO.to_string())?;
+        let (account, wrapped): (String, String) = self.sdb.lock().unwrap().query_row("SELECT account_id, wrapped FROM devices WHERE id = ?1 AND revoked = 0 AND wrapped != ''", [device_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| NO.to_string())?;
         let dkey: [u8; 32] = vault::from_hex(key_hex).and_then(|v| v.try_into().ok()).ok_or(NO)?;
         let raw = vault::unwrap(&dkey, &wrapped, &format!("{device_id}:{account}")).map_err(|_| NO.to_string())?;
         Ok((account, raw.try_into().map_err(|_| NO.to_string())?))
@@ -559,21 +711,24 @@ impl Hub {
         self.sdb.lock().unwrap().execute("UPDATE devices SET revoked = 1 WHERE account_id = ?1 AND revoked = 0", [account]).unwrap_or(0)
     }
 
-    /// Lost passphrase: the recovery key opens the data key, and a new passphrase wraps it again.
+    /// Lost passphrase: the recovery key opens the data key, and a new passphrase wraps it again. No server password is
+    /// needed, so an unknown name, a name that is not set up and a wrong key all give the same answer and count as wrong tries.
     pub fn recover(&self, username: &str, recovery_key: &str, new_passphrase: &str) -> Result<Value, String> {
+        const NO: &str = "wrong username or recovery key";
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
-        let (id, status, _, _, wr, _) = self.row(&username).ok_or("wrong username or recovery key")?;
-        if status != "active" {
-            return Err("this account is not set up".into());
-        }
+        // What does not depend on the name is checked first, so it says nothing about which names exist.
         if new_passphrase.chars().count() < 10 {
             return Err("use a passphrase of at least 10 characters".into());
         }
         let rk = vault::recovery_parse(recovery_key).ok_or("that is not a recovery key")?;
+        let Some((id, _, _, _, wr, _)) = self.row(&username).filter(|r| r.1 == "active") else {
+            self.failed(&username);
+            return Err(NO.into());
+        };
         let data = vault::unwrap(&rk, wr.as_deref().unwrap_or(""), &id).map_err(|_| {
             self.failed(&username);
-            "wrong username or recovery key".to_string()
+            NO.to_string()
         })?;
         let key: [u8; 32] = data.try_into().map_err(|_| "damaged key".to_string())?;
         self.rewrap(&id, &key, new_passphrase)?;
@@ -587,11 +742,18 @@ impl Hub {
     pub fn change_passphrase(&self, username: &str, old: &str, new: &str) -> Result<Value, String> {
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
-        let (id, status, salt, wp, ..) = self.row(&username).ok_or("wrong username or passphrase")?;
-        if status != "active" || new.chars().count() < 10 {
+        if new.chars().count() < 10 {
             return Err("use a new passphrase of at least 10 characters".into());
         }
+        let Some((id, status, salt, wp, ..)) = self.row(&username) else {
+            self.failed(&username);
+            let _ = vault::kdf(old, b"0123456789abcdef"); // takes as long whether or not the name exists
+            return Err(WRONG_LOGIN.into());
+        };
         let key = self.open_with_passphrase(&id, old, salt.as_deref(), wp.as_deref()).inspect_err(|_| self.failed(&username))?;
+        if status != "active" {
+            return Err("this account is not set up".into());
+        }
         self.rewrap(&id, &key, new)?;
         let ended = self.end_sign_ins(&id);
         Ok(json!({ "ok": true, "signed_out": ended }))
@@ -821,6 +983,91 @@ mod lockout_tests {
         }
         from("192.0.2.1");
         assert!(hub.throttle("dana").is_err(), "guessing spread over many addresses still locks the name");
+        let _ = std::fs::remove_dir_all(&hub.cfg.data_dir);
+    }
+}
+
+#[cfg(test)]
+mod device_tests {
+    use super::*;
+
+    fn hub(name: &str) -> Arc<Hub> {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let mut cfg = Config::from_env();
+        cfg.data_dir = std::env::temp_dir().join(format!("dev-{name}-{}", util::random_hex(4)));
+        cfg.plugins_dir = root.join("plugins");
+        cfg.prompts_dir = root.join("prompts");
+        cfg.model.kind = "mock".into();
+        cfg.sandbox = "off".into();
+        Hub::open(cfg, Box::new(|_| Ok(Arc::new(model::Mock::new(&[]))))).unwrap()
+    }
+
+    #[test]
+    fn the_kind_of_a_device_is_one_of_three_and_defaults_to_browser() {
+        assert_eq!(device_kind(&json!({})).unwrap(), "browser");
+        assert_eq!(device_kind(&json!({ "kind": null })).unwrap(), "browser");
+        assert_eq!(device_kind(&json!({ "kind": "  " })).unwrap(), "browser");
+        assert_eq!(device_kind(&json!({ "kind": "Android" })).unwrap(), "android");
+        assert_eq!(device_kind(&json!({ "kind": "desktop" })).unwrap(), "desktop");
+        for bad in [json!("tablet"), json!(3), json!(["android"]), json!(true)] {
+            assert!(device_kind(&json!({ "kind": bad })).unwrap_err().contains("android, desktop, browser"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_lock_out_message_carries_its_wait() {
+        assert_eq!(throttled_wait("too many wrong tries; wait 42 seconds"), Some(42));
+        assert_eq!(throttled_wait("wrong username or passphrase"), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn last_seen_is_written_at_most_once_a_minute_per_device() {
+        let hub = hub("seen");
+        let inv = hub.invite("pat").unwrap();
+        let pass = "pat has a long phrase";
+        let key = hub.signup("pat", pass, inv["invite_code"].as_str().unwrap()).unwrap()["recovery_key"].as_str().unwrap().to_string();
+        let tail: String = key.chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+        let v = hub.confirm_kind("pat", pass, &tail, "Pixel", false, "android").unwrap();
+        let (id, secret) = v["token"].as_str().unwrap().split_once('.').map(|(a, b)| (a.to_string(), b.to_string())).unwrap();
+        let app = hub.app_of(&id).unwrap();
+        let seen = || -> String { hub.sdb.lock().unwrap().query_row("SELECT last_seen FROM devices WHERE account_id = ?1", [&id], |r| r.get(0)).unwrap() };
+        let old = |hub: &Hub| hub.sdb.lock().unwrap().execute("UPDATE devices SET last_seen = '2000-01-01T00:00:00Z'", []).unwrap();
+        let now = util::unix_now();
+
+        old(&hub);
+        hub.note_seen_at(&app, &id, &secret, now);
+        assert_eq!(seen(), util::iso(now), "the first request writes it");
+        old(&hub);
+        hub.note_seen_at(&app, &id, &secret, now + PRESENCE_SECS - 1);
+        assert_eq!(seen(), "2000-01-01T00:00:00Z", "inside the minute nothing is written");
+        hub.note_seen_at(&app, &id, &secret, now + PRESENCE_SECS);
+        assert_eq!(seen(), util::iso(now + PRESENCE_SECS), "a minute later it is written again");
+        // A token that is not valid writes nothing.
+        old(&hub);
+        hub.note_seen_at(&app, &id, "tok_wrong", now + 10 * PRESENCE_SECS);
+        assert_eq!(seen(), "2000-01-01T00:00:00Z");
+        let _ = std::fs::remove_dir_all(&hub.cfg.data_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plain_sessions_do_not_pile_up() {
+        let hub = hub("prune");
+        let inv = hub.invite("quin").unwrap();
+        let pass = "quin has a long phrase";
+        let key = hub.signup("quin", pass, inv["invite_code"].as_str().unwrap()).unwrap()["recovery_key"].as_str().unwrap().to_string();
+        let tail: String = key.chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+        let v = hub.confirm_kind("quin", pass, &tail, "", false, "browser").unwrap();
+        let id = v["account"].as_str().unwrap().to_string();
+        let remembered = hub.login_kind("quin", pass, "Pixel", true, "android").unwrap()["device_id"].as_str().unwrap().to_string();
+        for n in 0..(SESSIONS_KEPT + 4) {
+            let when = util::iso(util::unix_now() - 100 - n); // older sessions, made without the slow sign-in
+            hub.sdb.lock().unwrap().execute("INSERT INTO devices (id, account_id, label, wrapped, created, last_seen, kind) VALUES (?1, ?2, '', '', ?3, ?3, 'browser')", params![format!("old{n}"), id, when]).unwrap();
+        }
+        hub.login_kind("quin", pass, "", false, "browser").unwrap();
+        let rows: Vec<Value> = hub.devices(&id);
+        let plain = rows.iter().filter(|d| d["remembered"] == false).count() as i64;
+        assert_eq!(plain, SESSIONS_KEPT, "only the newest plain sessions are kept");
+        assert!(rows.iter().any(|d| d["id"] == remembered.as_str()), "a remembered phone is never pruned");
         let _ = std::fs::remove_dir_all(&hub.cfg.data_dir);
     }
 }

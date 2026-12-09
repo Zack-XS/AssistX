@@ -21,13 +21,23 @@ Relative `.md` links inside `docs/` are rewritten to `.html`. Links that escape
 
 The theme uses the design tokens from `../docs/design/tokens.md`: light/dark
 (follows the system, with a manual switch), compact spacing, phone layout.
-Inter and Lucide icons are bundled, so there are no web requests at runtime.
+Inter and Lucide icons are bundled, so there are no web requests at runtime. The build enforces it: it scans every built page and style sheet and fails if one loads a script, image, font, style sheet or `url()` from another host (plain links to GitHub are fine). Contributors show as a letter, not a GitHub avatar.
 
 Each `docs/design/` page gets a live showcase appended by the builder: colour
 swatches in light and dark, the type scale, spacing and corners, motion demos
 (with a play button, and still under reduced motion), the icon grid, and live
 buttons, bubbles, cards, a sheet and a toast. The `.md` pages stay plain.
 
+## The reader
+
+- **Sidebar.** Sections fold; the one holding the current page starts open. Without scripts every section is open. Press `/` to search.
+- **Page furniture.** A breadcrumb above the title, "On this page" at the right on wide screens (h2 and h3), and previous/next links at the bottom, in section order.
+- **Code.** Every block has a copy button (always visible on touch). Wide code scrolls and can be focused by keyboard.
+- **Tables.** On a phone, tables with four or more columns turn into stacked rows (the first cell is the title, the others carry their column name).
+- **Docs home.** Each folder is a block with an icon. On a phone its page list folds.
+- **Home page.** Two real screens on one flat stage in the hero (the stage crops them on purpose), the app strip (eight screens), "One account on every device" (phone, server and computer, plus a sample Your devices list), what it does, how to run it, and GitHub activity.
+
+The "One account on every device" section says only what exists: sign-in with a server address, then username and password (or an invite code to make an account), `GET /v1/devices`, and `agent-node` computers. The Server Access Code is for the admin dashboard and never appears as a sign-in step.
 ## Skill browser
 
 `build` also writes `out/market/` (`index.html`, `market.css`, `market.js`) from `docs-site/market/`, plus `out/market/data/`, a copy of the repo-root `market/` folder (the source of truth: `catalog.json` and `skills/<id>/SKILL.md`). `check` and `build` refuse a catalog that fails validation or whose hashes do not match the files. The page tries the GitHub raw catalog first (one constant in `market.js`), then `data/catalog.json`, and shows which one loaded. It has no form and cannot install anything. Usernames are claims, not verified. See `market/README.md` and `docs/skills/marketplace.md`.
@@ -35,17 +45,39 @@ buttons, bubbles, cards, a sheet and a toast. The `.md` pages stay plain.
 ## Tests
 
 `cargo test -j1` runs golden tests for each check, plus the front matter and
-secret scanners.
+secret scanners, and a test that the home page loads nothing from another
+host (the build runs the same scan over every page).
 
 ## Screenshots
 
 The home page and the design pages show real screenshots of the app page
-(`android/app/src/main/assets/index.html`). They live in
-`assets/screens/light/` and `assets/screens/dark/` with the same names:
-`home`, `chat`, `calendar`, `list`, `alarms` (`.png`, 390×844 at 2x).
+(`server/examples/dummy-client/index.html`, the same file the Android app
+ships). They live in `assets/screens/light/` and `assets/screens/dark/` with
+the same names, 390×844 at 2x (780×1688):
 
-To retake them: run the server with `AGENT_MODEL_KIND=mock`,
-`AGENT_SINGLE_USER=1` and `AGENT_ALLOWED_ORIGINS` set to where you serve the
-page, add sample events, lists and alarms through the API, then open the page
-at a 390×844 phone size in light and dark and screenshot each tab. Use sample
-data only, never real chats.
+| File | Screen |
+|---|---|
+| `server.png` | Choose your server (a recent server and two found nearby) |
+| `home.png` | Today |
+| `devices.png` | Today, scrolled to the Your devices card |
+| `calendar.png`, `alarms.png`, `list.png` | Plan: Calendar, Alarms, and the Shopping list |
+| `chat.png` | Assistant |
+| `settings.png` | Settings |
+
+A missing file is skipped, so the page never shows a broken image.
+
+To retake them (sample data only, never real chats):
+
+1. Start the mock server on a spare port with a clean data folder, as in the
+   README quick start: `AGENT_MODEL_KIND=mock AGENT_SINGLE_USER=1 AGENT_PORT=8850
+   AGENT_DATA_DIR=/tmp/ax-docs-shots/data AGENT_MOCK_SCRIPT=script.json
+   AGENT_ALLOWED_ORIGINS=http://127.0.0.1:8851 cargo run -j1`.
+2. Add the sample events, alarms, lists and notes with
+   `reviews/design-audit-2026-12-06/docs-site/seed-screens.sh`.
+3. Run `node reviews/design-audit-2026-12-06/docs-site/retake-screens.mjs`
+   (headless Chromium through `playwright-core`). It serves the page itself,
+   answers `GET /v1/devices` with three sample devices, shows the server as
+   `192.168.1.20:8790`, and writes all sixteen files. The mock script it
+   expects is `screens-script.json` in the same folder. Use a fresh server
+   each time; the mock plays each script step once.
+4. Stop the server, then `cargo run -j1 -- build`.

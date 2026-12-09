@@ -22,6 +22,7 @@ order: 9
 ## On the phone
 
 - `AssistActivity` is the voice card. It opens when you hold the home or power button (with the app set as the phone's assistant), when you say the wake word, or from the app. It listens, sends the words, shows the answer and reads it out.
+  The window is see-through for half a second, then a dark veil, the edge glow and the words fade in (no slide, no panel). It shows what you said and the answer. With Developer settings on, a line says whose turn it is (your turn listening, the assistant thinking or speaking). Tap the screen to talk or interrupt; Back closes it. Settings > Voice can turn spoken answers off.
 - `WakeService` listens for the wake word while it is on. Speech becomes text on the phone, is checked for the word, and is thrown away. It shows a notification the whole time and costs battery.
 - `Speech.kt` turns speech into text on the phone. Audio is never sent to the server.
 - The live prompt is [live-mode.md](../../server/prompts/live-mode.md).

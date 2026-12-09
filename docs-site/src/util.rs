@@ -27,6 +27,68 @@ pub fn resolve(base: &str, rel: &str) -> Vec<String> {
     out
 }
 
+/// Things a page would load from another host when it is opened: `src`, `srcset`, `poster`,
+/// `<link href>`, `<form action>`, CSS `url()` and `@import`. Plain `<a href>` links are not
+/// loads and are fine. Returns each offending reference. The site promises no web requests
+/// when it is read, so the build fails if this finds anything.
+pub fn external_loads(text: &str) -> Vec<String> {
+    fn remote(v: &str) -> bool {
+        let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
+        let l = v.to_ascii_lowercase();
+        l.starts_with("http://") || l.starts_with("https://") || l.starts_with("//") || l.starts_with("ftp://")
+    }
+    let mut out = Vec::new();
+    let lower = text.to_ascii_lowercase();
+    // Attributes that load something.
+    for attr in ["src=", "srcset=", "poster=", "action=", "data="] {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(attr) {
+            let at = from + i;
+            from = at + attr.len();
+            // Whole attribute names only (not `data-x=` or `xsrc=`).
+            if at > 0 && !lower.as_bytes()[at - 1].is_ascii_whitespace() {
+                continue;
+            }
+            let rest = &text[from..];
+            let q = rest.chars().next().filter(|c| *c == '"' || *c == '\'');
+            let val: String = match q {
+                Some(q) => rest[1..].chars().take_while(|c| *c != q).collect(),
+                None => rest.chars().take_while(|c| !c.is_whitespace() && *c != '>').collect(),
+            };
+            if val.split(',').any(|part| remote(part.trim().split_whitespace().next().unwrap_or(""))) {
+                out.push(format!("{attr}{val}"));
+            }
+        }
+    }
+    // <link ... href="http..."> (stylesheets, icons, preloads). Anchors are left alone.
+    let mut from = 0;
+    while let Some(i) = lower[from..].find("<link") {
+        let start = from + i;
+        let end = lower[start..].find('>').map(|e| start + e).unwrap_or(lower.len());
+        let tag = &text[start..end];
+        if let Some(h) = tag.to_ascii_lowercase().find("href=") {
+            let v: String = tag[h + 5..].trim_start_matches(|c| c == '"' || c == '\'').chars().take_while(|c| *c != '"' && *c != '\'').collect();
+            if remote(&v) {
+                out.push(format!("<link href={v}"));
+            }
+        }
+        from = end.max(start + 5);
+    }
+    // CSS.
+    for key in ["url(", "@import"] {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(key) {
+            let at = from + i + key.len();
+            from = at;
+            let v: String = text[at..].trim_start().chars().take_while(|c| *c != ')' && *c != ';').collect();
+            if remote(&v) {
+                out.push(format!("{key}{v}"));
+            }
+        }
+    }
+    out
+}
+
 /// True if a resolved path stays inside `docs/`.
 pub fn inside_docs(segs: &[String]) -> bool {
     segs.first().map(|s| s == "docs").unwrap_or(false)
@@ -112,4 +174,22 @@ pub fn slugify(text: &str) -> String {
         out.pop();
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_loads_finds_remote_loads_and_ignores_links() {
+        assert!(external_loads(r#"<a href="https://github.com/x">x</a><img src="assets/a.png"><link rel="stylesheet" href="assets/main.css">"#).is_empty());
+        assert!(external_loads("a{background:url(data:image/png;base64,AAA)}.b{background:url(../x.png)}").is_empty());
+        assert_eq!(external_loads(r#"<img src="https://avatars.githubusercontent.com/u/1">"#).len(), 1);
+        assert_eq!(external_loads(r#"<script src='//cdn.example.com/x.js'></script>"#).len(), 1);
+        assert_eq!(external_loads(r#"<link rel="stylesheet" href="https://fonts.googleapis.com/css">"#).len(), 1);
+        assert_eq!(external_loads(r#"<img srcset="a.png 1x, https://x.example/b.png 2x">"#).len(), 1);
+        assert_eq!(external_loads("@import url(https://x.example/a.css);").len(), 1);
+        assert_eq!(external_loads("@import \"https://x.example/a.css\";").len(), 1);
+        assert_eq!(external_loads(r#"<div data-src="https://x.example/a.png">"#).len(), 0, "data attributes load nothing");
+    }
 }

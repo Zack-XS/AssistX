@@ -113,6 +113,33 @@ impl Feed {
         .unwrap_or_default()
     }
 
+    /// Events for one turn, oldest first (the phone's developer view of a reply).
+    pub fn for_turn(&self, turn_id: &str, limit: i64) -> Vec<Event> {
+        let c = self.db.lock();
+        let mut st = c
+            .prepare(
+                "SELECT n, seq, type, ts, thread_id, turn_id, data FROM events
+                 WHERE turn_id = ?1 ORDER BY n LIMIT ?2",
+            )
+            .expect("prepare");
+        st.query_map(params![turn_id, limit], |r| {
+            let n: i64 = r.get(0)?;
+            let data: String = r.get(6)?;
+            Ok(Event {
+                id: event_id(n),
+                seq: r.get(1)?,
+                kind: r.get(2)?,
+                ts: util::iso(r.get(3)?),
+                thread_id: r.get(4)?,
+                turn_id: r.get(5)?,
+                data: serde_json::from_str(&data).unwrap_or(Value::Null),
+                n,
+            })
+        })
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+    }
+
     /// Drop events older than the replay window.
     pub fn prune(&self, retention_secs: i64) {
         let cutoff = util::unix_now() - retention_secs;

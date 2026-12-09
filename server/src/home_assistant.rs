@@ -7,28 +7,188 @@
 
 use crate::store;
 use crate::App;
+use rusqlite::params;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 const URL_KEY: &str = "HA_URL";
 const TOKEN_KEY: &str = "HA_TOKEN";
+const ACCESS_KEY: &str = "home_assistant.access";
+/// Delay between state checks after a service call (tests lower it).
+pub static STATE_GAP_MS: AtomicU64 = AtomicU64::new(400);
+
+pub const COMMAND_SUGGESTIONS: &[&str] = &[
+    "light.turn_on", "light.turn_off", "light.toggle", "switch.turn_on", "switch.turn_off",
+    "fan.turn_on", "fan.turn_off", "climate.set_temperature", "media_player.media_play",
+    "media_player.media_pause", "media_player.volume_set", "cover.open_cover", "cover.close_cover",
+    "scene.turn_on", "script.turn_on", "lock.lock", "lock.unlock", "vacuum.start", "vacuum.return_to_base",
+];
+
+/// Owner-set access rules for devices and service commands. `off` keeps the old behaviour.
+/// `allow` means only listed entries may be used; `block` means listed entries are refused.
+pub fn access_settings(app: &App) -> Value {
+    let stored: Value = app.db.lock().query_row("SELECT value FROM settings WHERE key = ?1", [ACCESS_KEY], |r| r.get::<_, String>(0))
+        .ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}));
+    json!({
+        "command_mode": stored["command_mode"].as_str().unwrap_or("off"),
+        "commands": stored["commands"].as_array().cloned().unwrap_or_default(),
+        "device_mode": stored["device_mode"].as_str().unwrap_or("off"),
+        "devices": stored["devices"].as_array().cloned().unwrap_or_default(),
+    })
+}
+
+pub fn save_access_settings(app: &App, body: &Value) -> Result<Value, String> {
+    let old = access_settings(app);
+    let mode = |v: &Value, key: &str| -> Result<String, String> {
+        let m = v[key].as_str().unwrap_or_else(|| old[key].as_str().unwrap_or("off"));
+        if !["off", "allow", "block"].contains(&m) {
+            return Err(format!("{key} must be off, allow or block"));
+        }
+        Ok(m.to_string())
+    };
+    let list = |v: &Value, key: &str, devices: bool| -> Result<Vec<String>, String> {
+        let Some(a) = v[key].as_array() else { return Ok(old[key].as_array().cloned().unwrap_or_default().iter().filter_map(|x| x.as_str().map(String::from)).collect()) };
+        if a.len() > 500 {
+            return Err(format!("{key} may hold at most 500 entries"));
+        }
+        let mut out = vec![];
+        for x in a {
+            let s = x.as_str().unwrap_or("").trim().to_ascii_lowercase();
+            let ok = if devices { entity_ok(&s) } else { !s.is_empty() && s.len() <= 80 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._*".contains(c)) };
+            if !ok {
+                return Err(format!("{key} has an invalid entry: {}", x.as_str().unwrap_or("")));
+            }
+            if !out.contains(&s) { out.push(s); }
+        }
+        Ok(out)
+    };
+    let settings = json!({
+        "command_mode": mode(body, "command_mode")?,
+        "commands": list(body, "commands", false)?,
+        "device_mode": mode(body, "device_mode")?,
+        "devices": list(body, "devices", true)?,
+    });
+    app.db.lock().execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![ACCESS_KEY, settings.to_string()]).map_err(|e| e.to_string())?;
+    crate::audit::event(app, "home_assistant.access", json!({
+        "command_mode": settings["command_mode"], "commands": settings["commands"].as_array().map_or(0, Vec::len),
+        "device_mode": settings["device_mode"], "devices": settings["devices"].as_array().map_or(0, Vec::len),
+    }));
+    Ok(settings)
+}
+
+fn rule_hit(rule: &str, domain: &str, service: &str) -> bool {
+    rule == "*" || rule == service || rule == domain || rule == format!("{domain}.{service}") || rule == format!("{domain}.*")
+}
+
+fn command_allowed(app: &App, domain: &str, service: &str) -> bool {
+    let s = access_settings(app);
+    let mode = s["command_mode"].as_str().unwrap_or("off");
+    if mode == "off" { return true; }
+    let hit = s["commands"].as_array().into_iter().flatten().filter_map(|r| r.as_str()).any(|r| rule_hit(r, domain, service));
+    mode == "block" && !hit || mode == "allow" && hit
+}
+
+fn device_allowed(app: &App, entity_id: &str) -> bool {
+    let s = access_settings(app);
+    let mode = s["device_mode"].as_str().unwrap_or("off");
+    if mode == "off" { return true; }
+    let hit = s["devices"].as_array().into_iter().flatten().any(|d| d.as_str() == Some(entity_id));
+    mode == "block" && !hit || mode == "allow" && hit
+}
+
+fn access_error(what: &str) -> String {
+    format!("{what} is not allowed by your Home Assistant access settings. The owner can change them in Settings, Skills, Home Assistant.")
+}
+
+fn check_access(app: &App, domain: &str, service: &str, entity: Option<&str>) -> Result<(), String> {
+    if !command_allowed(app, domain, service) {
+        return Err(access_error(&format!("{domain}.{service}")));
+    }
+    if let Some(e) = entity
+        && !device_allowed(app, e)
+    {
+        return Err(access_error(e));
+    }
+    Ok(())
+}
+
+fn filter_entities(app: &App, mut r: Value) -> Value {
+    if let Some(list) = r["entities"].as_array() {
+        let keep: Vec<Value> = list.iter().filter(|e| e["entity_id"].as_str().is_some_and(|id| device_allowed(app, id))).cloned().collect();
+        r["matched"] = json!(keep.len());
+        r["truncated"] = json!(false);
+        r["entities"] = json!(keep);
+    }
+    r
+}
+
+/// Every device Home Assistant reports, for the settings picker. Deliberately unfiltered:
+/// the owner must be able to see what they are allowing or blocking.
+pub async fn devices(app: &Arc<App>) -> Result<Value, String> {
+    let r = call_raw(app, "entities", &json!({ "all": true })).await?;
+    Ok(json!({ "devices": r["entities"], "commands": COMMAND_SUGGESTIONS }))
+}
 
 /// Services the model may never run, even when the user asks (docs/security/safety-rules.md).
 const REFUSED: &[(&str, &str)] = &[("homeassistant", "restart"), ("homeassistant", "stop")];
 const REFUSED_DOMAINS: &[&str] = &["shell_command", "python_script", "hassio", "rest_command"];
 
 pub async fn call(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, String> {
-    // The easy tools for small models: one call by plain name, no entity ids to look up first.
+    call_with_context(app, tool, args, false).await
+}
+
+/// Same, with whether the turn has read outside content. Automations created from such a turn are
+/// refused: a web page or mail must not be able to schedule a device action.
+pub async fn call_with_context(app: &Arc<App>, tool: &str, args: &Value, outside: bool) -> Result<Value, String> {
     match tool {
         "control" => return control(app, args).await,
         "status" => return status(app, args).await,
+        "automate" => return automate(app, args, outside).await,
+        "automations" => return automations(app),
+        "cancel_automation" => return cancel_automation(app, args),
         _ => {}
     }
-    call_raw(app, tool, args).await
+    let r = call_raw(app, tool, args).await?;
+    Ok(if tool == "entities" { filter_entities(app, r) } else { r })
 }
 
 async fn call_raw(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, String> {
+    // Enforce the owner's device/command rules before either the integration or direct address path.
+    if tool == "call" {
+        let (domain, service) = check_call(args)?;
+        // When device rules are on, a call must name its entities directly. Area, label and
+        // device targets could otherwise reach devices the owner did not select.
+        let access = access_settings(app);
+        if access["device_mode"].as_str().unwrap_or("off") != "off" {
+            let data = &args["data"];
+            for k in ["area_id", "device_id", "floor_id", "label_id"] {
+                if !data[k].is_null() {
+                    return Err(access_error("an area, label or device target"));
+                }
+            }
+            let ids: Vec<&str> = match &args["entity_id"] {
+                Value::String(s) => vec![s.as_str()],
+                Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect(),
+                _ => match &data["entity_id"] {
+                    Value::String(s) => vec![s.as_str()],
+                    Value::Array(a) => a.iter().filter_map(|x| x.as_str()).collect(),
+                    _ => vec![],
+                },
+            };
+            if ids.is_empty() || ids.iter().any(|e| !entity_ok(e) || !device_allowed(app, e)) {
+                return Err(access_error("a call without a directly named, allowed entity_id"));
+            }
+        }
+        let target = args["entity_id"].as_str().or_else(|| args["data"]["entity_id"].as_str());
+        check_access(app, domain, service, target)?;
+    } else if tool == "state" {
+        let id = s(args, "entity_id").ok_or("entity_id is required (from entities)")?;
+        if !device_allowed(app, id) {
+            return Err(access_error(id));
+        }
+    }
     // Two ways in. The Home Assistant integration dials out to this server (works behind any router);
     // otherwise the core calls the saved HA_URL itself. The integration wins when it is online.
     if crate::nodes::ha_online(app) {
@@ -49,7 +209,7 @@ async fn call_raw(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, Str
         let url = store::secret_get(&app, URL_KEY).filter(|k| !k.trim().is_empty());
         let token = store::secret_get(&app, TOKEN_KEY).filter(|k| !k.trim().is_empty());
         let (Some(url), Some(token)) = (url, token) else {
-            return Err("Home Assistant is not connected. Install the AssistX integration in Home Assistant (Settings, Integrations, home-assistant), or save its address as the secret HA_URL (like http://homeassistant.local:8123) and a long-lived access token as the secret HA_TOKEN.".to_string());
+            return Err("Home Assistant is not connected. Install the AssistX integration in Home Assistant (Settings, Skills, home-assistant), or save its address as the secret HA_URL (like http://homeassistant.local:8123) and a long-lived access token as the secret HA_TOKEN.".to_string());
         };
         let base = base_url(&url)?;
         // The engine already logs every tool call and its result (docs/quality/logging.md).
@@ -81,6 +241,9 @@ fn action_domains(action: &str) -> &'static [&'static str] {
 async fn resolve(app: &Arc<App>, name: &str, action: &str) -> Result<(String, String), String> {
     let name = name.trim();
     if entity_ok(name) {
+        if !device_allowed(app, name) {
+            return Err(access_error(name));
+        }
         let st = call_raw(app, "state", &json!({ "entity_id": name })).await?;
         let fr = st["attributes"]["friendly_name"].as_str().unwrap_or(name).to_string();
         return Ok((name.to_string(), fr));
@@ -138,17 +301,52 @@ async fn resolve(app: &Arc<App>, name: &str, action: &str) -> Result<(String, St
     }
 }
 
+fn normalize_action(action: &str) -> String {
+    match action.trim().to_lowercase().as_str() {
+        "turn_on" | "turn on" | "start" => "on".into(),
+        "turn_off" | "turn off" | "stop" => "off".into(),
+        "run" | "trigger" => "activate".into(),
+        a => a.into(),
+    }
+}
+
+fn state_available(state: &str) -> bool {
+    !matches!(state, "" | "unknown" | "unavailable")
+}
+
+/// What the device should report after this action, when it has such a state.
+fn expected_state(action: &str, domain: &str, before: &str) -> Option<&'static str> {
+    match action {
+        "on" => Some("on"),
+        "off" => Some("off"),
+        "lock" => Some("locked"),
+        "unlock" => Some("unlocked"),
+        "open" => Some("open"),
+        "close" => Some("closed"),
+        "set" if domain == "light" => Some("on"),
+        "toggle" => match before {
+            "on" => Some("off"),
+            "off" => Some("on"),
+            "locked" => Some("unlocked"),
+            "unlocked" => Some("locked"),
+            "open" => Some("closed"),
+            "closed" => Some("open"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Read the current Home Assistant state. Control verifies by polling this rather than
+/// assuming the service call's first response is the device's final state.
+async fn fresh_state(app: &Arc<App>, id: &str) -> Result<Value, String> {
+    call_raw(app, "state", &json!({ "entity_id": id })).await
+}
+
 /// `control {name, action, value?}`: the one-step way to run a device.
 async fn control(app: &Arc<App>, args: &Value) -> Result<Value, String> {
     let name = s(args, "name").or_else(|| s(args, "entity_id")).ok_or("name is required, like kitchen light")?;
-    let action = s(args, "action").ok_or("action is required: on, off, toggle, open, close, lock, unlock, set or activate")?.to_lowercase();
-    let action = match action.as_str() {
-        "turn_on" | "turn on" | "start" => "on",
-        "turn_off" | "turn off" | "stop" => "off",
-        "run" | "trigger" => "activate",
-        a => a,
-    }
-    .to_string();
+    let action = normalize_action(s(args, "action").ok_or("action is required: on, off, toggle, open, close, lock, unlock, set or activate")?);
     if !["on", "off", "toggle", "open", "close", "lock", "unlock", "set", "activate"].contains(&action.as_str()) {
         return Err("action must be one of: on, off, toggle, open, close, lock, unlock, set, activate".into());
     }
@@ -181,23 +379,173 @@ async fn control(app: &Arc<App>, args: &Value) -> Result<Value, String> {
     if matches!(before["state"].as_str(), Some("unavailable")) {
         return Err(format!("{friendly} ({id}) is unavailable right now, so nothing was changed. Tell the user it looks offline; do not retry."));
     }
+    let before_state = before["state"].as_str().unwrap_or("").to_string();
     call_raw(app, "call", &json!({ "domain": domain, "service": service, "entity_id": id, "data": data })).await?;
-    let now = call_raw(app, "state", &json!({ "entity_id": id })).await.ok().and_then(|v| v["state"].as_str().map(String::from));
-    Ok(json!({ "ok": true, "device": friendly, "entity_id": id, "did": format!("{domain}.{service}"), "state_now": now }))
+    let want = expected_state(&action, &domain, &before_state);
+    let mut st = fresh_state(app, &id).await?;
+    let mut now = st["state"].as_str().unwrap_or("").to_string();
+    if want.is_some_and(|w| w != now) {
+        for _ in 0..5 {
+            tokio::time::sleep(Duration::from_millis(STATE_GAP_MS.load(Ordering::Relaxed))).await;
+            st = fresh_state(app, &id).await?;
+            now = st["state"].as_str().unwrap_or("").to_string();
+            if want == Some(now.as_str()) {
+                break;
+            }
+        }
+    }
+    let confirmed = want.map(|w| w == now);
+    let mut note = String::new();
+    if !state_available(&now) {
+        note = "Home Assistant accepted the command, but the device is unavailable or has no state. That is not the same as off. Check the device and Home Assistant before saying it changed.".into();
+    } else if confirmed == Some(false) {
+        note = format!("Home Assistant accepted the command, but the device still reports \"{now}\" rather than \"{}\". Do not say it definitely changed; check status again.", want.unwrap_or(""));
+    } else if confirmed.is_none() {
+        note = "Home Assistant accepted the command. This device has no simple on/off state to confirm it.".into();
+    }
+    Ok(json!({
+        "ok": true,
+        "command_accepted": true,
+        "device": friendly,
+        "entity_id": id,
+        "did": format!("{domain}.{service}"),
+        "state_now": now,
+        "state_verified": confirmed,
+        "state_available": state_available(&now),
+        "last_changed": st["last_changed"],
+        "last_updated": st["last_updated"],
+        "note": note,
+    }))
 }
 
 /// `status {name}`: what a device is doing right now, by plain name.
 async fn status(app: &Arc<App>, args: &Value) -> Result<Value, String> {
     let name = s(args, "name").or_else(|| s(args, "entity_id")).ok_or("name is required, like porch light")?;
     let (id, friendly) = resolve(app, name, "status").await?;
-    let st = call_raw(app, "state", &json!({ "entity_id": id })).await?;
-    Ok(json!({ "device": friendly, "entity_id": id, "state": st["state"], "attributes": st["attributes"] }))
+    let st = fresh_state(app, &id).await?;
+    let now = st["state"].as_str().unwrap_or("");
+    let available = state_available(now);
+    Ok(json!({
+        "device": friendly,
+        "entity_id": id,
+        "state": st["state"],
+        "available": available,
+        "last_changed": st["last_changed"],
+        "last_updated": st["last_updated"],
+        "attributes": st["attributes"],
+        "note": if available { "" } else { "Home Assistant says this entity is unavailable or unknown. That is not proof that it is off; the device or its integration may be down." },
+    }))
 }
 
 /// "Test connection" in Settings: reads Home Assistant's config and says who answered. Never changes anything.
 pub async fn check(app: &Arc<App>) -> Result<Value, String> {
     let r = call(app, "check", &Value::Null).await?;
     Ok(r)
+}
+
+// ---------------- scheduled device actions ----------------
+
+/// Actions that can run unattended. Locks, alarms and garage doors stay manual: an automation
+/// may only be approved for the safe domains and actions below.
+fn automatable(domain: &str, action: &str) -> bool {
+    let domain_ok = matches!(domain, "light" | "switch" | "fan" | "climate" | "media_player" | "scene" | "script" | "input_boolean" | "humidifier" | "vacuum");
+    let action_ok = matches!(action, "on" | "off" | "toggle" | "set" | "activate");
+    domain_ok && action_ok
+}
+
+fn service_for(action: &str, domain: &str) -> Option<&'static str> {
+    match action {
+        "on" | "activate" => Some("turn_on"),
+        "off" => Some("turn_off"),
+        "toggle" => Some("toggle"),
+        "set" => match domain {
+            "light" => Some("turn_on"),
+            "climate" => Some("set_temperature"),
+            "fan" => Some("set_percentage"),
+            "media_player" => Some("volume_set"),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Create an automation. The user sees the exact action and trigger on the approval card; that
+/// one approval is what lets the action run later without another card.
+async fn automate(app: &Arc<App>, args: &Value, outside: bool) -> Result<Value, String> {
+    if outside {
+        return Err("An automation cannot be created from a turn that read outside content (mail, web, files). Ask the user to say it themselves.".into());
+    }
+    let name = s(args, "name").or_else(|| s(args, "device")).or_else(|| s(args, "entity_id"))
+        .ok_or("device is required: the plain name of a light, switch, fan, scene or other device")?;
+    let action = normalize_action(s(args, "action").ok_or("action is required: on, off, toggle, set or activate")?);
+    if !matches!(action.as_str(), "on" | "off" | "toggle" | "set" | "activate") {
+        return Err("scheduled action must be on, off, toggle, set or activate".into());
+    }
+    let value = args["value"].as_f64().or_else(|| args["value"].as_str().and_then(|v| v.trim().trim_end_matches('%').parse().ok()));
+    if action == "set" && value.is_none() {
+        return Err("value is required with set (brightness %, temperature, volume %)".into());
+    }
+    let (id, friendly) = resolve(app, name, &action).await?;
+    let domain = id.split('.').next().unwrap_or("");
+    if !automatable(domain, &action) {
+        return Err(format!("{friendly} ({id}) cannot be automated with {action}. Locks, alarms and garage doors stay manual; use a light, switch, fan, climate, media player, scene, script or vacuum."));
+    }
+    let service = service_for(&action, domain).ok_or_else(|| format!("cannot automate {action} for {friendly}"))?;
+    check_access(app, domain, service, Some(&id))?;
+    let action = json!({ "device": friendly, "entity_id": id, "action": action, "value": value });
+    let job = crate::scheduler::create_home_action(app, args, action.clone(), None)?;
+    Ok(json!({
+        "automation": job,
+        "action": action,
+        "note": "Automation created. The exact device action you approved runs at the trigger, without another card. Cancel it with scheduler cancel_job or home-assistant cancel_automation.",
+    }))
+}
+
+fn automations(app: &App) -> Result<Value, String> {
+    let jobs: Vec<Value> = crate::scheduler::list_jobs(app, false).into_iter()
+        .filter(|j| j["kind"] == "ha_action")
+        .map(|j| json!({
+            "id": j["id"], "name": j["name"], "status": j["status"], "action": j["action"],
+            "next_run": j["next_run"], "next_run_local": j["next_run_local"], "when_text": j["when_text"],
+            "last_run": j["last_run"], "last_result": j["last_result"], "runs": j["runs"],
+            "trigger": j["trigger"],
+        })).collect();
+    Ok(json!({ "automations": jobs }))
+}
+
+fn cancel_automation(app: &App, args: &Value) -> Result<Value, String> {
+    let id = s(args, "id").ok_or("id is required (from automations)")?;
+    let job = crate::scheduler::get_job(app, id).ok_or("no such automation")?;
+    if job["kind"] != "ha_action" {
+        return Err("that job is not a Home Assistant automation".into());
+    }
+    if crate::scheduler::cancel_job(app, id) {
+        crate::audit::event(app, "home_assistant.automation", json!({ "job": id, "cancelled": true }));
+        Ok(json!({ "cancelled": id }))
+    } else {
+        Err("that automation is not active".into())
+    }
+}
+
+/// Called by the scheduler for a pre-approved job. Only a small action shape is accepted, so a
+/// tampered job cannot smuggle a raw service call into the home.
+pub async fn run_automation(app: &Arc<App>, action: &Value) -> Result<Value, String> {
+    let id = action["entity_id"].as_str().filter(|i| entity_ok(i)).ok_or("the saved automation has no valid device")?;
+    let what = action["action"].as_str().unwrap_or("");
+    if !matches!(what, "on" | "off" | "toggle" | "set" | "activate") {
+        return Err("the saved automation has an invalid action".into());
+    }
+    let domain = id.split('.').next().unwrap_or("");
+    if !automatable(domain, what) {
+        return Err("the saved automation targets a device that cannot run unattended".into());
+    }
+    let service = service_for(what, domain).ok_or("the saved automation has no service")?;
+    check_access(app, domain, service, Some(id))?;
+    let mut args = json!({ "entity_id": id, "action": what });
+    if let Some(v) = action["value"].as_f64() {
+        args["value"] = json!(v);
+    }
+    control(app, &args).await
 }
 
 /// A clean base like `http://host:8123`: http or https only, no path, query or login in it.
@@ -275,6 +623,7 @@ fn run(base: &str, token: &str, tool: &str, args: &Value) -> Result<Value, Strin
             let all = api(base, token, "/api/states", None)?;
             let domain = s(args, "domain").map(str::to_lowercase);
             let search = s(args, "search").map(str::to_lowercase);
+            let cap = if args["all"].as_bool() == Some(true) { 2000 } else { 100 };
             let mut out = Vec::new();
             let mut total = 0;
             for e in all.as_array().into_iter().flatten() {
@@ -287,7 +636,7 @@ fn run(base: &str, token: &str, tool: &str, args: &Value) -> Result<Value, Strin
                     continue;
                 }
                 total += 1;
-                if out.len() < 100 {
+                if out.len() < cap {
                     out.push(json!({ "entity_id": id, "name": name, "state": e["state"] }));
                 }
             }

@@ -52,7 +52,15 @@ pub struct Config {
     pub google_token_url: String,
     pub google_health_base: String,
     pub gmail_base: String,
+    /// Microsoft sign-in and Graph addresses for Outlook mail. Only tests and mocks change them.
+    pub microsoft_auth_url: String,
+    pub microsoft_token_url: String,
+    pub outlook_base: String,
     pub hevy_base: String,
+    /// Opt-in playback history for the Spotify DJ: `AGENT_SPOTIFY_TRACKING=on`.
+    pub spotify_tracking: bool,
+    /// How often the core samples Spotify while tracking (seconds, 15-300).
+    pub spotify_poll_secs: u64,
     /// A text-to-speech service on this same computer (`AGENT_TTS_URL`, for example http://127.0.0.1:5002). Empty = off. Only a loopback address is ever used.
     pub tts_url: String,
 }
@@ -105,8 +113,10 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Limits {
-            max_steps_per_turn: 25,
-            max_tool_calls_per_turn: 20,
+            // Complex requests (triage, several devices, a long mail search) need room to work.
+            // Both can be raised or lowered with env vars; the token and time budgets still apply.
+            max_steps_per_turn: 100,
+            max_tool_calls_per_turn: 200,
             max_tokens_per_turn: 200_000,
             max_tokens_per_day: 2_000_000,
             max_tokens_per_dreaming: 300_000,
@@ -168,6 +178,13 @@ impl Config {
         if let Some(v) = env("AGENT_MAX_TOKENS_PER_DAY").and_then(|v| v.parse().ok()) {
             limits.max_tokens_per_day = v;
         }
+        // Long tasks may need many tool calls. Keep a finite ceiling so a loop cannot run forever.
+        if let Some(v) = env("AGENT_MAX_STEPS_PER_TURN").and_then(|v| v.parse::<u32>().ok()).filter(|v| *v > 0) {
+            limits.max_steps_per_turn = v.min(1_000);
+        }
+        if let Some(v) = env("AGENT_MAX_TOOL_CALLS_PER_TURN").and_then(|v| v.parse::<u32>().ok()).filter(|v| *v > 0) {
+            limits.max_tool_calls_per_turn = v.min(2_000);
+        }
         if let Some(v) = env("AGENT_AUTH_FAILS_PER_MINUTE").and_then(|v| v.parse().ok()) {
             limits.auth_fails_per_minute = v;
         }
@@ -218,7 +235,12 @@ impl Config {
             google_token_url: env("AGENT_GOOGLE_TOKEN_URL").unwrap_or_else(|| "https://oauth2.googleapis.com/token".into()),
             google_health_base: env("AGENT_GOOGLE_HEALTH_API").unwrap_or_else(|| "https://health.googleapis.com".into()),
             gmail_base: env("AGENT_GMAIL_API").unwrap_or_else(|| "https://gmail.googleapis.com".into()),
+            microsoft_auth_url: env("AGENT_MICROSOFT_AUTH_URL").unwrap_or_else(|| "https://login.microsoftonline.com/common/oauth2/v2.0/authorize".into()),
+            microsoft_token_url: env("AGENT_MICROSOFT_TOKEN_URL").unwrap_or_else(|| "https://login.microsoftonline.com/common/oauth2/v2.0/token".into()),
+            outlook_base: env("AGENT_OUTLOOK_API").unwrap_or_else(|| "https://graph.microsoft.com".into()),
             hevy_base: env("AGENT_HEVY_API").unwrap_or_else(|| "https://api.hevyapp.com".into()),
+            spotify_tracking: env("AGENT_SPOTIFY_TRACKING").is_some_and(|v| v.eq_ignore_ascii_case("on") || v == "1"),
+            spotify_poll_secs: env("AGENT_SPOTIFY_POLL_SECS").and_then(|v| v.parse().ok()).unwrap_or(30).clamp(15, 300),
             tts_url: env("AGENT_TTS_URL").unwrap_or_default(),
         }
     }
@@ -260,5 +282,12 @@ mod tests {
         assert!(c.host_ok("phone-mac.tail1234.ts.net:8787") && c.host_ok("phone-mac.tail1234.ts.net"));
         assert!(c.host_ok("100.64.0.7:8787"));
         assert!(!c.host_ok("evil.example:8787") && !c.host_ok("phone-mac.tail1234.ts.net:9999") && !c.host_ok("localhost:8787"));
+    }
+
+    #[test]
+    fn ordinary_turns_have_room_for_real_work() {
+        let l = Limits::default();
+        assert!(l.max_tool_calls_per_turn >= 200, "the old cap of 20 stopped multi-step jobs");
+        assert!(l.max_steps_per_turn >= 100);
     }
 }

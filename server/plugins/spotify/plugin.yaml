@@ -1,12 +1,12 @@
 id: spotify
-version: 0.6.0
+version: 0.7.0
 requires_core: ">=0.1"
-summary: Music. Any music word (play, pause, resume, skip, louder, shuffle, like this song, what is playing) means this. Plays songs, artists, albums, playlists and liked songs on the user's Spotify devices.
+summary: Music. Any music word (play, pause, resume, skip, louder, shuffle, like this song, what is playing) means this. Plays songs, artists, albums, playlists and liked songs on the user's Spotify devices. Learns plays, skips and listen-through for a DJ.
 words: ["music", "song", "songs", "spotify", "play", "playing", "pause", "unpause", "resume", "skip", "next song", "previous song", "louder", "quieter", "volume", "shuffle", "playlist", "album"]  # the user's own words that load this plugin at once (quick commands)
 needs:
   network: [api.spotify.com]
   secrets: []
-  oauth: spotify                    # sign-in kept by the core; Settings, Integrations has the Connect button
+  oauth: spotify                    # sign-in kept by the core; Settings, Skills has the Connect button
 tools:
   - name: now
     tags: [reads]
@@ -20,6 +20,22 @@ tools:
   - name: info
     tags: [reads]
     autonomy: auto
+  - name: taste
+    tags: [reads]
+    autonomy: auto
+  - name: history
+    tags: [reads]
+    autonomy: auto
+  - name: tracking_status
+    tags: [reads]
+    autonomy: auto
+  - name: set_tracking
+    tags: [writes]
+    autonomy: ask
+  - name: dj
+    tags: [writes]
+    autonomy: ask
+    undo: restore_playback
   - name: play_liked
     tags: [writes]
     autonomy: auto

@@ -63,10 +63,7 @@ pub fn entities(entries: &[Entry]) -> Vec<Ent> {
         let ent = by.entry(id.clone()).or_insert_with(|| Ent {
             id: id.clone(), name: pretty(&slug), relation: None, owner: None, is_user: false, text: String::new(), facts: Vec::new(),
         });
-        ent.text.push('\n');
-        ent.text.push_str(&e.detail.to_lowercase());
-        ent.text.push('\n');
-        ent.text.push_str(&e.summary.to_lowercase());
+        ent.text.push_str(&mention_text(&e.detail, &e.summary));
         if let Some(name) = e.title.strip_suffix(" profile") {
             ent.name = name.to_string();
             ent.relation = header(&e.detail, "Relation").map(String::from);
@@ -103,7 +100,21 @@ fn pretty(slug: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// Does `hay` (lower case) hold `name` as whole words?
+const MONTHS: &[&str] = &["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/// True when the whole-word hit at `s..e` is a month used as a date ("August 9", "9 August").
+/// A person called August or May must not be linked just because somebody has a birthday then.
+fn date_word(hay: &str, s: usize, e: usize) -> bool {
+    let line_start = hay[..s].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let line_end = hay[e..].find('\n').map(|i| e + i).unwrap_or(hay.len());
+    let before = hay[line_start..s].trim_end();
+    let after = hay[e..line_end].trim_start();
+    let digit_before = before.chars().next_back().is_some_and(|c| c.is_ascii_digit());
+    let digit_after = after.chars().next().is_some_and(|c| c.is_ascii_digit());
+    digit_before || digit_after
+}
+
+/// Does `hay` (lower case) hold `name` as whole words? Month names used as dates do not count.
 fn names(hay: &str, name: &str) -> bool {
     let n = name.to_lowercase();
     if n.chars().filter(|c| c.is_alphanumeric()).count() < 3 {
@@ -115,7 +126,7 @@ fn names(hay: &str, name: &str) -> bool {
         let e = s + n.len();
         let ok_l = hay[..s].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
         let ok_r = hay[e..].chars().next().is_none_or(|c| !c.is_alphanumeric());
-        if ok_l && ok_r {
+        if ok_l && ok_r && !(MONTHS.contains(&n.as_str()) && date_word(hay, s, e)) {
             return true;
         }
         from = s + n.len().max(1);
@@ -124,6 +135,24 @@ fn names(hay: &str, name: &str) -> bool {
         }
     }
     false
+}
+
+/// Profile metadata is used by its own rules (relation, owner) or is a date, not evidence that
+/// one person mentioned another. Free facts and timelines stay in the text for mention links.
+fn mention_text(detail: &str, summary: &str) -> String {
+    const SKIP: &[&str] = &["Relation:", "Birthday:", "Owner:", "Likes:", "Dislikes:", "Groups:"];
+    let mut out = String::new();
+    for line in detail.lines() {
+        let t = line.trim_start();
+        if SKIP.iter().any(|k| t.starts_with(k)) {
+            continue;
+        }
+        out.push('\n');
+        out.push_str(&line.to_lowercase());
+    }
+    out.push('\n');
+    out.push_str(&summary.to_lowercase());
+    out
 }
 
 /// "my dog" -> "dog"; "Zack's sister" -> "sister" (when Zack is the user); else the relation as is.
@@ -286,5 +315,34 @@ mod tests {
         assert!(names("hang out with mia sometime", "Mia"));
         assert!(!names("a miami trip", "Mia"));
         assert!(!names("we ate", "Al"), "names under 3 letters never match");
+    }
+
+    #[test]
+    fn a_birthday_month_does_not_link_a_person_with_that_name() {
+        let es = vec![
+            prof("People/zack", "Zack", "Relation: me, the user"),
+            prof("People/anna", "Anna", "Relation: mom\nBirthday: August 9"),
+            prof("People/august", "August", "Relation: friend"),
+        ];
+        let (_, l) = compute(&es);
+        assert!(has(&l, "People/anna", "People/august").is_none(), "a birthday date is not a mention: {l:?}");
+        // A real mention in a fact still links.
+        let es = vec![
+            prof("People/zack", "Zack", "Relation: me, the user"),
+            prof("People/anna", "Anna", "Relation: mom\nFacts:\n- Had lunch with August"),
+            prof("People/august", "August", "Relation: friend"),
+        ];
+        let (_, l) = compute(&es);
+        assert!(has(&l, "People/anna", "People/august").is_some(), "a fact naming August still links");
+    }
+
+    #[test]
+    fn month_names_are_dates_only_next_to_a_day_number() {
+        assert!(!names("birthday: august 9", "August"));
+        assert!(!names("born on 9 august 1990", "August"));
+        assert!(names("had lunch with august", "August"));
+        assert!(names("august came over", "August"));
+        assert!(!names("may 3", "May"));
+        assert!(names("may came over", "May"));
     }
 }

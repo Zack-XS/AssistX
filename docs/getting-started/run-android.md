@@ -17,10 +17,12 @@ The page comes from `server/examples/dummy-client/index.html`. The Gradle task `
 
 ## Connect
 
-1. Open the app. Enter the server address (for example `http://<server-ip>:8790`) and the server token.
-2. Sign in to your account with its name and passphrase, or make one. A new account shows a recovery key once: keep it.
+1. Open the app and enter the server address (for example `http://<server-ip>:8790`).
+2. Sign in with your username and password, or create an account with an invite code from the admin. A new account shows a recovery key once: keep it.
 3. Allow "remember this phone", so a server restart does not ask you to sign in again ([Accounts](../architecture/accounts.md)).
 4. Allow the microphone and notifications when asked.
+
+Your account keeps a list of the devices that are signed in (a phone, a desktop or a browser). The app shows it as Your devices: each name, when it was last active, and a Sign out button for every device but this one. A device you sign out has to sign in again. The list comes from `GET /v1/devices` ([Accounts](../architecture/accounts.md#signed-in-devices)).
 
 The server must accept the app's page origin: `AGENT_ALLOWED_ORIGINS` must hold `https://appassets.androidplatform.net`. If the phone reaches the server by a name or address, list it in `AGENT_ALLOWED_HOSTS` and set `AGENT_BIND` ([Configuration](configuration.md)).
 

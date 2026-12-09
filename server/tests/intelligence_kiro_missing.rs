@@ -20,16 +20,16 @@ fn a_missing_kiro_is_reported_honestly() {
     let app = agent_core::build(c).unwrap().0;
     models::update(&app, &json!({ "source": "kiro" })).unwrap();
     let d = models::describe(&app);
-    assert_eq!(d["sources"][4]["ready"], false);
-    assert!(d["sources"][4]["note"].as_str().unwrap().contains("AGENT_KIRO_BIN"));
+    assert_eq!(d["sources"][0]["ready"], false);
+    assert!(d["sources"][0]["note"].as_str().unwrap().contains("AGENT_KIRO_BIN"));
     let p = d["profiles"].as_array().unwrap().iter().find(|p| p["id"] == "kiro").unwrap();
     assert_eq!(p["ready"], false);
     // The model list fails with words, and the default path still saves.
     let e = agent_core::kiro::list_models().unwrap_err();
     assert!(e.contains("not found"), "{e}");
-    models::update(&app, &json!({ "kiro": { "default": "auto" } })).unwrap();
+    models::update(&app, &json!({ "kiro": { "default": "amazon-ergo" } })).unwrap();
     // A reply fails with the adapter's own message.
-    let a = app.models.adapter_for(&app, "kiro", &["chat".into()]).unwrap();
+    let a = app.models.adapter(&app, "kiro").unwrap();
     let r = a.chat(&agent_core::model::Request { system: "s".into(), messages: vec![json!({"role":"user","content":"hi"})], ..Default::default() });
     assert!(r.unwrap_err().contains("not found"));
 }

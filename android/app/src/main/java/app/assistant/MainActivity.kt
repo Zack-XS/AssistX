@@ -372,6 +372,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         resumed = false
         Notices.pageOnScreen = false
+        LanScan.cancel() // a server scan is for the screen in front of the user
         super.onPause()
     }
 
@@ -391,6 +392,7 @@ class MainActivity : Activity() {
         CaptureService.listener = null
         PhoneActions.askContacts = null
         Updater.listener = null
+        LanScan.cancel(report = false)
         dictation?.destroy()
         web.destroy()
         super.onDestroy()
@@ -878,6 +880,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun saveConfig(base: String, tok: String) {
             prefs.edit().putString("base", base).putString("tok", Vault.seal(tok)).apply()
+            LanScan.remember(this@MainActivity, base) // the next scan tries this server first (Tailscale cannot be swept)
         }
 
         /** A short sound effect: send, error, approval. Off when the phone is silent or Sound effects is off. */
@@ -925,6 +928,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setHaptics(on: Boolean) { prefs.edit().putBoolean("haptics", on).apply() }
 
+        /** Developer settings in the page, mirrored so the assistant shortcut can show its working. */
+        @JavascriptInterface
+        fun setDevMode(on: Boolean) { prefs.edit().putBoolean(KEY_DEV_MODE, on).apply() }
+
         @JavascriptInterface
         fun haptic(kind: String) {
             runOnUiThread { this@MainActivity.haptic(kind) }
@@ -966,7 +973,10 @@ class MainActivity : Activity() {
             runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))) }
         }
 
-        /** Look for AssistX servers on the local network. Each one found calls `__lanFound(json)`; the end calls `__lanDone()`. */
+        /**
+         * Look for AssistX servers on the Wi-Fi and on Tailscale. Each one found calls `__lanFound(json)` with
+         * `base`, `host`, `name`, `via` ("wifi" or "tailscale"), `version`, `setup`; the end calls `__lanDone()`.
+         */
         @JavascriptInterface
         fun scanLan() {
             LanScan.start(this@MainActivity,
@@ -1060,7 +1070,8 @@ class MainActivity : Activity() {
             val rm = getSystemService(android.app.role.RoleManager::class.java)
             val isAssistant = try { rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) } catch (e: Exception) { false }
             return JSONObject().put("assistant", isAssistant).put("wake", WakeService.active)
-                .put("overlay", android.provider.Settings.canDrawOverlays(this@MainActivity)).toString()
+                .put("overlay", android.provider.Settings.canDrawOverlays(this@MainActivity))
+                .put("speech", prefs.getBoolean(KEY_VOICE_SPEECH, true)).toString()
         }
 
         /** Open the phone's "Digital assistant app" choice. */
@@ -1081,6 +1092,10 @@ class MainActivity : Activity() {
         fun setWake(on: Boolean) {
             runOnUiThread { this@MainActivity.setWake(on) }
         }
+
+        /** Speak answers out loud on the voice screen (Settings > Voice). */
+        @JavascriptInterface
+        fun setSpeech(on: Boolean) { prefs.edit().putBoolean(KEY_VOICE_SPEECH, on).apply() }
 
         /** Open the voice card now (the same one the assistant button opens). */
         @JavascriptInterface
@@ -1145,6 +1160,8 @@ class MainActivity : Activity() {
         private const val REQ_PHOTO = 28
         const val EXTRA_THREAD = "thread_id"
         const val EXTRA_OPEN = "open"
+        const val KEY_DEV_MODE = "dev_mode"
+        const val KEY_VOICE_SPEECH = "voice_speech"
         val OPEN_VIEWS = setOf("calendar", "alarms", "new-event", "new-alarm", "new-chat")
     }
 }

@@ -5,7 +5,7 @@ summary: Your Fitbit and Pixel Watch data via Google - steps, heart rate, sleep,
 needs:
   network: [health.googleapis.com]
   secrets: []
-  oauth: google-health              # sign-in kept by the core; Settings, Integrations has the Connect button
+  oauth: google-health              # sign-in kept by the core; Settings, Skills has the Connect button
 tools:
   - name: data
     tags: [reads]

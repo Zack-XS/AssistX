@@ -8,7 +8,7 @@
 <script id="theme-boot">try{var t=localStorage.getItem("theme")||"system",d=document.documentElement;d.dataset.theme=t;d.dataset.resolved=t=="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t}catch(e){}</script>
 <!-- The page reads the account token. Only its own inline script may run; no outside code, frames or form posts.
      The Android app adds a stricter hash-based policy for its bundled copy. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http: https:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http: https: ipc: tauri:; img-src data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <style>
 /* Colours: this light set, the dark set below, and the no-JS dark copy in the round 2 block must stay in step. */
 :root{--page:#fafafa;--card:#fff;--raised:#fff;--line:#e4e4e4;--text:#0a0a0a;--mute:#666;--ink:#0a0a0a;--on-ink:#fff;--bubble:#ededed;--field:#f1f1f1;--ok:#157a42;--warn:#8a5d00;--bad:#b8291f;--code:#f4f4f4;--scrim:rgba(10,10,10,.32);--shadow:0 0 0 1px var(--line);--shadow-raised:0 0 0 1px var(--line),0 12px 32px rgba(0,0,0,.08)}
@@ -106,7 +106,7 @@ body.has-chat #hello{display:none}
 .turn.running .st{color:var(--text)}.turn.done .st{color:var(--ok)}.turn.error .st,.turn.cancelled .st{color:var(--warn)}
 .steps{padding:var(--space-2) var(--space-4) var(--space-3);display:grid;gap:var(--space-3);border-top:1px solid var(--line)}
 .step{display:grid;grid-template-columns:48px 1fr;gap:var(--space-2);font-size:var(--fs-cap)}
-.step .t{color:var(--mute);font-family:var(--font-mono)}.step .k{font-weight:600}
+.step .t{color:var(--mute);font-family:var(--font-mono)}.step .k{font-weight:600}.step.plain{grid-template-columns:1fr}
 .step pre{margin:var(--space-1) 0 0;background:var(--code);border-radius:var(--radius-sm);padding:var(--space-2) var(--space-2);overflow:auto;max-height:160px;font-size:var(--fs-cap);white-space:pre-wrap;word-break:break-word}
 .step.bad .k{color:var(--warn)}.step.good .k{color:var(--ok)}
 body.hide-process .turn{display:none}
@@ -155,6 +155,52 @@ input.bigtime{font-size:var(--fs-hero);font-weight:600;background:none;border:0;
 .setrow .grow{flex:1;min-width:0}.setrow b{display:block;font-weight:600}.setrow small{color:var(--mute);font-size:var(--fs-sm)}
 #searchbar{padding:0 var(--space-5) var(--space-3)}
 #searchbar input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4)}
+/* Skills: search and filters stay at the top; each skill is one roomy card. */
+.skill-head{position:sticky;top:0;z-index:var(--z-above);background:var(--page);padding:var(--space-1) 0 var(--space-3)}
+.skill-search{position:relative;display:flex;align-items:center}
+.skill-search>svg{position:absolute;left:var(--space-4);color:var(--mute);pointer-events:none}
+.skill-search input{width:100%;min-height:var(--touch);background:var(--card);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow);padding:var(--space-3) 52px;font:inherit}
+.skill-search input::-webkit-search-cancel-button{display:none}
+.skill-search input::placeholder{color:var(--mute)}
+.skill-search .iconbtn{position:absolute;right:var(--space-1);width:var(--touch);height:var(--touch)}
+.skill-search [hidden]{display:none}
+.skill-filters{margin-top:var(--space-3)}
+.skill-filters button{min-width:0}
+.skill-count{margin:var(--space-3) var(--space-2) 0;color:var(--mute);font-size:var(--fs-sm)}
+.skill-list{display:grid;gap:var(--space-3);margin-top:var(--space-3)}
+.skill-list[hidden]{display:none}
+.skill-card{padding:0;margin:0;overflow:hidden}
+.skill-card>summary{list-style:none;cursor:pointer;display:flex;align-items:flex-start;gap:var(--space-4);padding:var(--space-5);min-height:88px}
+.skill-card>summary::-webkit-details-marker{display:none}
+.skill-card>summary:focus-visible{outline:2px solid var(--ink);outline-offset:-3px;border-radius:var(--radius-lg)}
+.skill-icon{width:46px;height:46px;border-radius:var(--radius-md);background:var(--field);display:grid;place-items:center;flex:none;color:var(--text)}
+.skill-card[data-state=setup] .skill-icon{background:color-mix(in srgb,var(--warn) 12%,var(--field));color:var(--warn)}
+.skill-card[data-state=ready] .skill-icon{background:color-mix(in srgb,var(--ok) 10%,var(--field));color:var(--ok)}
+.skill-main{flex:1;min-width:0}
+.skill-title{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
+.skill-title b{font-size:var(--fs-title);font-weight:600;line-height:var(--lh-snug)}
+.skill-badge{display:inline-flex;align-items:center;min-height:24px;padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--field);color:var(--mute);font-size:var(--fs-cap);font-weight:600;white-space:nowrap}
+.skill-badge.ok{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok)}
+.skill-badge.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.skill-summary{display:block;color:var(--mute);font-size:var(--fs-sm);line-height:var(--lh-body);margin-top:var(--space-1)}
+.skill-meta{display:block;color:var(--mute);font-size:var(--fs-cap);margin-top:var(--space-2)}
+.skill-card>summary>.chev{color:var(--mute);flex:none;margin-top:var(--space-3);transition:transform var(--dur-base) var(--ease)}
+.skill-card[open]>summary>.chev{transform:rotate(90deg)}
+.skill-body{border-top:1px solid var(--line);padding:var(--space-4) var(--space-5) var(--space-5)}
+.skill-body>.sect:first-child{margin-top:0}
+.skill-tools{display:grid}
+.skill-tool{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-4) 0;border-top:1px solid var(--line)}
+.skill-tool:first-child{border-top:0}
+.skill-tool .sub{margin-top:var(--space-1)}
+.skill-tool select{min-height:var(--touch);max-width:112px}
+.skill-empty{text-align:center;padding:var(--space-8) var(--space-5)}
+.skill-empty[hidden]{display:none}
+.skill-empty .chip{width:48px;height:48px;margin:0 auto var(--space-3)}
+.skill-empty .pill{margin-top:var(--space-4)}
+.skill-help{display:flex;align-items:center;gap:var(--space-4);margin-top:var(--space-5)}
+.skill-help .grow{flex:1;min-width:0}
+@media (max-width:360px){.skill-card>summary{padding:var(--space-4);gap:var(--space-3)}.skill-icon{width:42px;height:42px}.skill-body{padding:var(--space-4)}.skill-tool{grid-template-columns:minmax(0,1fr)}.skill-tool select{max-width:none;width:100%}}
+@media (prefers-reduced-motion:reduce){.skill-card>summary>.chev{transition:none}}
 /* sub pages */
 #subpage{position:absolute;inset:var(--sat,0px) var(--sar,0px) var(--sab,0px) var(--sal,0px);background:var(--page);display:flex;flex-direction:column;z-index:var(--z-sub);transform:none}
 #subpage[hidden]{display:none}
@@ -614,8 +660,8 @@ html[data-resolved=dark]{color-scheme:dark;--on-bad:#0a0a0a;--on-ok:#0a0a0a;--li
 .switch::after{background:var(--mute);box-shadow:none}
 .switch:has(input:checked)::after{background:var(--on-ink)}
 .switch::before{content:"";position:absolute;inset:-9px 0}
-/* Segments: the chosen one is ink. */
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink);box-shadow:none}
+/* Segments: the chosen one is a card on the field track (components.md); weight and an edge say it without colour. */
+.seg button[aria-pressed=true]{color:var(--text);box-shadow:var(--shadow-low),0 0 0 1px var(--line-strong)}
 .seg button,.pill,.link,.iconbtn,.round,.ladd-btn,.lx,select,#searchbar input{min-height:var(--touch)}
 .seg button{display:flex;align-items:center;justify-content:center}
 .pill{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2)}
@@ -732,8 +778,10 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 /* Progress meters: one look. */
 .lbar,.setupbar,.hbar,.bar{background:color-mix(in srgb,var(--mute) 35%,var(--card))}
 /* Rows with actions wrap on small phones. */
-.rowact{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
-.rowact>.main{flex:1 1 200px;min-width:0}
+.rowact{display:block}
+.rowact>.main{min-width:0}.rowact .main>.item{border-top:0}
+.rowact>.pill{margin:calc(var(--space-2) * -1) 0 var(--space-3) calc(38px + var(--space-4))}
+.card>.rowact,.card>.item+.rowact,.card>.rowact+.item{border-top:1px solid var(--line)}.cardhead+.rowact{border-top:0}
 .safeline:first-of-type{border-top:0}
 .card>.item+.item,.card>div+div>.item{border-top:1px solid var(--line)}
 .card>.item:first-of-type,.cardhead+.item,.cardhead+div>.item{border-top:0}
@@ -741,9 +789,9 @@ h1,h2,h3,.greet,.t{text-wrap:balance}
 /* Connect page */
 #connect .cx-foot{flex-wrap:wrap;row-gap:var(--space-1)}
 .cx-err{display:flex;gap:var(--space-2);align-items:flex-start;color:var(--bad)}
-.rk{display:inline-block;margin-right:.35em}
+.rk{display:inline-block;margin-right:0}
 /* Windows high contrast and "more contrast" */
-@media (forced-colors:active){.card,.group,.setrow,#tabs,#f,.htile,.qa,.laddbar,#tour .tcard,#chatMenu,.toast,.apr,.me,.bot,.attach,.bot pre,.seg,.chip{border:1px solid CanvasText}.cal .dots i{forced-color-adjust:none;background:CanvasText;opacity:1}.switch input{border:2px solid ButtonText}.switch input:checked{background:Highlight}.seg button[aria-pressed=true],.cal button.sel,.tag.pick.on{outline:2px solid Highlight}.lbar i,.hbar i,.setupbar i{background:Highlight}.lbar,.hbar,.setupbar,.bar{background:GrayText}#msg::placeholder{color:GrayText}}
+@media (forced-colors:active){.card,.group,.setrow,#tabs,#f,.htile,.qa,.laddbar,#tour .tcard,#chatMenu,.toast,.apr,.me,.bot,.attach,.bot pre,.seg,.chip,.skill-card,.skill-search input{border:1px solid CanvasText}.cal .dots i{forced-color-adjust:none;background:CanvasText;opacity:1}.switch input{border:2px solid ButtonText}.switch input:checked{background:Highlight}.seg button[aria-pressed=true],.cal button.sel,.tag.pick.on{outline:2px solid Highlight}.lbar i,.hbar i,.setupbar i{background:Highlight}.lbar,.hbar,.setupbar,.bar{background:GrayText}#msg::placeholder{color:GrayText}}
 @media (prefers-contrast:more){:root{--line:#767676;--mute:#4a4a4a;--line-strong:#595959}html[data-resolved=dark]{--line:#8f8f8f;--mute:#b5b5b5;--line-strong:#a0a0a0}}
 @media (prefers-contrast:more) and (prefers-color-scheme:dark){html:not([data-resolved]){--line:#8f8f8f;--mute:#b5b5b5;--line-strong:#a0a0a0}}
 /* Reduced motion: no press scale, no spring, no skeleton shimmer, a still busy bar. */
@@ -866,6 +914,158 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
 .adays button:not(.on):active{background-color:color-mix(in srgb,var(--text) 14%,var(--field))}
 @media (prefers-reduced-motion:reduce){.switch:active::after,.switch:has(input:checked):active::after{transform:none}.switch:has(input:checked):active::after{transform:translateX(20px)}.switch:active input:not(:checked){background:color-mix(in srgb,var(--text) 14%,var(--field))}.switch:active input:checked{opacity:.78}}
 /* Forced colours (Windows high contrast): shadows vanish, so every floating surface keeps a real edge. */
+
+/* ===== Dec 2026 redesign: connect, settings, devices, tour, desktop. Same tokens; later rules win. ===== */
+/* Connect: choose a server, then sign in */
+#connect .cx-main{max-width:440px}
+#connect h1{margin-bottom:var(--space-2)}
+#connect .cx-main>.sub{margin:0 0 var(--space-4)}
+#connect .srvlist{margin:0 0 var(--space-2)}
+#connect .srvrow{position:relative;display:flex;align-items:center}
+#connect .srvrow+.srvrow::before{content:"";position:absolute;top:0;left:68px;right:0;height:1px;background:var(--line)}
+#connect .srvrow .srv{flex:1;min-width:0;padding-right:calc(var(--touch) + var(--space-3))}
+#connect .srvrow .srv-x{position:absolute;right:var(--space-1);top:50%;margin-top:calc(var(--touch) / -2);color:var(--mute)}
+#connect .srv .grow small{display:block;white-space:normal}
+#connect .srv .grow .srv-addr{overflow-wrap:anywhere}
+#connect .srv .grow b{overflow-wrap:break-word}
+#connect .srv-via{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1) var(--space-2);margin-top:var(--space-2)}
+#connect .srv-via small{margin:0}
+#connect .srv.loading{opacity:.6}
+.srv-badge{display:inline-flex;align-items:center;gap:var(--space-1);min-height:24px;padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--field);color:var(--mute);font-size:var(--fs-cap);font-weight:600;white-space:nowrap;flex:none}
+.cx-chip{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:var(--field);margin:0 0 var(--space-5)}
+.cx-chip .grow{flex:1;min-width:0}.cx-chip small{display:block;color:var(--mute);font-size:var(--fs-cap)}
+.cx-chip b{display:block;font-weight:500;overflow-wrap:anywhere}
+.cx-chip .srv-badge{margin-top:var(--space-1)}
+.cx-chip .setic{background:var(--card)}
+.cx-tabs{margin:0 0 var(--space-4)}
+.cx-status{min-height:1.4em;margin:var(--space-3) 0 0}.cx-status:empty{min-height:0;margin:0}
+.cx-hint{margin:var(--space-4) 0 0}
+.cx-forgot{margin-top:var(--space-3);min-height:var(--touch)}
+.cx-scan{min-height:var(--touch)}
+#connect .cx-scan{flex-wrap:wrap}
+#connect .cx-scan .grow{flex:1 1 12em;min-width:0}
+#connect .cx-scan .link{flex:none;white-space:nowrap}
+.cx-err{min-height:1.3em;margin:var(--space-2) 0}.cx-err:empty{min-height:0;margin:0}
+.cx-err.under{margin:calc(var(--space-3) - var(--space-5)) 0 var(--space-4)}
+.cx-err.note{color:var(--text)}
+.rkcard{font-family:var(--font-mono);font-size:var(--fs-title);line-height:1.7;letter-spacing:.04em;overflow-wrap:normal;user-select:all}
+.pwf{position:relative}.pwf input{padding-right:72px}
+.pw-show{position:absolute;right:var(--space-1);bottom:0;min-width:60px;height:var(--touch);background:none;border:0;border-radius:var(--radius-sm);color:var(--mute);font-size:var(--fs-sm);font-weight:600}
+#connect form .pill.wide{margin-top:var(--space-2)}
+#connect .cx-main .pill.wide{margin-top:var(--space-2)}
+/* Settings: search on top, account and power, four groups */
+#searchbar{position:relative;padding:0 var(--space-5) var(--space-3)}
+#searchbar>svg{position:absolute;left:calc(var(--space-5) + var(--space-4));top:calc((100% - var(--space-3)) / 2);transform:translateY(-50%);color:var(--mute);pointer-events:none}
+#searchbar input{padding-left:calc(var(--space-4) + 28px);border-radius:var(--radius-lg);min-height:var(--touch)}
+#searchbar input::-webkit-search-cancel-button{display:none}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--ink);color:var(--on-ink);display:grid;place-items:center;font-weight:600;font-size:var(--fs-title);flex:none}
+.avatar.big{width:56px;height:56px;font-size:var(--fs-head)}
+.setrow.acct{margin-bottom:var(--space-3)}
+.card.power{margin-bottom:var(--space-2)}
+.card.power .tog{padding:var(--space-1) 0}
+#setBody .sect{margin-top:var(--space-6)}
+#setBody .group .setrow small{display:block;margin-top:var(--space-0);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.setrow.sel{background:var(--field)}
+.acctcard{display:flex;align-items:center;gap:var(--space-4)}.acctcard .grow{min-width:0}.acctcard b{font-size:var(--fs-title)}
+.skill-letter{font-weight:700;font-size:var(--fs-title);line-height:1;letter-spacing:0}
+/* Today: your devices */
+.card.devices .devrow{display:flex;align-items:center;gap:var(--space-4);padding:var(--space-4) 0;border-top:1px solid var(--line)}
+.card.devices .devrow .grow{flex:1;min-width:0}
+.card.devices .devrow .t{font-weight:500;overflow-wrap:anywhere}
+.card.devices .chip.on{background:color-mix(in srgb,var(--ok) 14%,var(--field));color:var(--ok)}
+.card.devices>.devrow:first-child{border-top:0}
+.devrow.revoked :is(.t,.sub){color:var(--mute)}
+.pw-show:focus-visible{outline-offset:-4px}
+.here{display:inline-flex;align-items:center;min-height:22px;margin-left:var(--space-2);padding:0 var(--space-2);border-radius:var(--radius-pill);background:var(--field);color:var(--mute);font-size:var(--fs-cap);font-weight:600;vertical-align:middle}
+/* Tour: a few short visual steps */
+#tour .tcard.tvis{padding-top:var(--space-5)}
+#tour .tart{display:grid;place-items:center;width:64px;height:64px;border-radius:var(--radius-lg);background:var(--field);color:var(--text);margin:0 0 var(--space-1)}
+#tour .tdots{display:flex;gap:var(--space-2);align-items:center;margin:var(--space-1) 0 0}
+#tour .tdots i{width:8px;height:8px;border-radius:50%;background:var(--line-strong);opacity:.45}
+#tour .tdots i.on{opacity:1;background:var(--ink);width:22px;border-radius:var(--radius-pill)}
+#tour .tcard.tvis{left:50%;right:auto;width:min(calc(100% - 32px),440px);margin:0;top:50%;bottom:auto;translate:-50% -50%}
+/* The tour itself: a full screen, the drawing first. It covers the app, so it never hides something it describes. */
+#tour.full{background:var(--page);display:grid;place-items:center;overflow:auto;padding:calc(var(--sat,0px) + var(--space-5)) calc(var(--sar,0px) + var(--space-5)) calc(var(--sab,0px) + var(--space-5)) calc(var(--sal,0px) + var(--space-5))}
+#tour.full .tcard.tvis{position:static;translate:none;width:min(100%,440px);max-height:none;overflow:visible;margin:0;padding:0;background:none;box-shadow:none;gap:var(--space-4)}
+#tour.full .tcard h3{font-size:var(--fs-head);margin-top:var(--space-2)}
+#tour .tpic{display:flex;flex-direction:column;justify-content:center;gap:var(--space-4);min-height:208px;padding:var(--space-6);border-radius:var(--radius-xl);background:var(--card);box-shadow:var(--shadow);pointer-events:none}
+#tour .tp-row{display:flex;align-items:center;gap:var(--space-3)}
+#tour .tp-row .grow{min-width:0}#tour .tp-row b{display:block;font-weight:600}#tour .tp-row small{display:block;color:var(--mute);font-size:var(--fs-sm)}
+#tour .tp-me,#tour .tp-bot{max-width:82%;padding:var(--space-3) var(--space-4);line-height:var(--lh-snug)}
+#tour .tp-me{align-self:flex-end;background:var(--field);border-radius:var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);box-shadow:inset 0 0 0 1px var(--line-strong)}
+#tour .tp-bot{align-self:flex-start;background:var(--bubble);border-radius:var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-xs)}
+#tour .tp-week{display:flex;justify-content:space-between;gap:var(--space-1)}
+#tour .tp-week span{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--mute);font-size:var(--fs-sm)}
+#tour .tp-week span.on{color:var(--text);font-weight:600;box-shadow:inset 0 0 0 2px var(--ink)}
+#tour .tp-tags{display:flex;gap:var(--space-2)}
+#tour .tp-tags span{padding:var(--space-1) var(--space-3);border-radius:var(--radius-pill);background:var(--field);font-size:var(--fs-sm);font-weight:600}
+#tour .tp-find{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);background:var(--field);color:var(--mute)}
+
+/* Today: hierarchy. The next things come first; the tasks ring is the smaller card. */
+.card.main .cardhead h3{font-size:var(--fs-head);letter-spacing:-.01em}
+.card.side .big{font-size:var(--fs-num)}
+.greet{font-size:var(--fs-display);letter-spacing:-.02em;line-height:var(--lh-tight);margin:var(--space-0) var(--space-2) var(--space-5) var(--space-1)}
+.date{margin-top:var(--space-4);font-size:var(--fs-sm);font-weight:600;letter-spacing:.01em;text-transform:none}
+/* Desktop: a sidebar, wide panes, readable columns. Set by the page (html.desk) for a wide window or the desktop app. */
+#sidefoot{display:none}
+html.desk #app{max-width:none;width:100%;height:100dvh;margin:0;border-radius:0;box-shadow:none;flex-direction:row;padding:0}
+html.desk #tabs{order:-1;flex:none;width:236px;flex-direction:column;justify-content:flex-start;gap:var(--space-1);margin:0;padding:calc(var(--space-6) + var(--sat,0px)) var(--space-3) 84px;border-radius:0;box-shadow:inset -1px 0 0 var(--line);background:var(--card)}
+html.desk #tabs button{flex:none;flex-direction:row;justify-content:flex-start;gap:var(--space-3);min-height:var(--touch);padding:var(--space-2) var(--space-4);border-radius:var(--radius-md);font-size:var(--fs-body);color:var(--mute);text-align:left}
+html.desk #tabs button::before{display:none}
+html.desk #tabs button span{max-width:none}
+html.desk #tabs button[aria-current=page]{background:var(--field);color:var(--text);font-weight:600}
+html.desk #tabs button[aria-current=page] svg{stroke-width:2.2}
+@media (hover:hover){html.desk #tabs button:hover{background:var(--field)}}
+html.desk #sidefoot{display:flex;align-items:center;gap:var(--space-3);position:absolute;left:var(--space-3);bottom:var(--space-3);width:calc(236px - var(--space-6));padding:var(--space-2) var(--space-3);border:0;border-radius:var(--radius-md);background:none;text-align:left;z-index:var(--z-above)}
+html.desk #sidefoot .grow{min-width:0}
+html.desk #sidefoot b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.desk #sidefoot small{display:block;color:var(--mute);font-size:var(--fs-cap);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (hover:hover){html.desk #sidefoot:hover{background:var(--field)}}
+html.desk #views{min-width:0}
+/* The page title is the sidebar's selected item; the header keeps only its buttons. */
+html.desk .top h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+html.desk .top{justify-content:flex-end;padding:var(--space-4) var(--space-8) 0;min-height:var(--touch)}
+html.desk #v-settings .top,html.desk #v-chat .top{display:none}
+html.desk .view>.scroll{padding-inline:var(--space-8)}
+html.desk #homeBody{max-width:1120px;width:100%;margin-inline:auto;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);column-gap:var(--space-5);align-items:start}
+html.desk #homeBody>*{grid-column:1/-1}
+html.desk #homeBody>.card.main{grid-column:1;grid-row:span 3}
+html.desk #homeBody>.card.side{grid-column:2}
+html.desk #homeBody .quickacts{grid-template-columns:repeat(4,minmax(0,1fr))}
+html.desk #planSeg{width:min(calc(100% - 2 * var(--space-8)),760px);margin-inline:auto}
+html.desk #planBody{max-width:760px;width:100%;margin-inline:auto}
+/* Calendar: the month on the left, the open day on the right. */
+html.desk #planBody:has(>.calcard){max-width:1120px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);column-gap:var(--space-5);align-items:start;align-content:start}
+html.desk #planBody:has(>.calcard)>*{grid-column:2}
+html.desk #planBody:has(>.calcard)>.calcard{grid-column:1;grid-row:1 / span 6}
+html.desk #planSeg:has(~ #planBody>.calcard){width:min(calc(100% - 2 * var(--space-8)),1120px)}
+/* Chat: one readable column, the composer lines up with it. */
+html.desk #chatScroll{padding:0 var(--space-8)}
+html.desk #hello,html.desk #log{max-width:760px;width:100%;margin-inline:auto}
+html.desk #hello{padding-top:14vh}
+html.desk #cards,html.desk #net,html.desk #composer{max-width:calc(760px + 2 * var(--space-8));width:100%;margin-inline:auto}
+html.desk #cards,html.desk #net{padding-inline:var(--space-8);margin-inline:auto}
+html.desk #composer{padding:var(--space-2) var(--space-8) var(--space-6)}
+html.desk .msgwrap{max-width:min(88%,640px)}
+html.desk .mewrap{max-width:min(82%,560px)}
+/* Settings: list on the left, the open page on the right. */
+html.desk #v-settings{right:auto;width:400px;border-right:1px solid var(--line)}
+html.desk #v-settings>.scroll{padding-inline:var(--space-5)}
+html.desk #v-settings #searchbar{padding:var(--space-6) var(--space-5) var(--space-3)}
+html.desk #v-settings #searchbar>svg{top:calc((100% - var(--space-3) + var(--space-6)) / 2)}
+html.desk #views:has(#v-settings.on)::after{content:"Choose a setting";position:absolute;left:400px;right:0;top:0;bottom:0;display:grid;place-items:center;color:var(--mute);pointer-events:none}
+html.desk #app:has(#subpage:not([hidden])) #views::after{display:none}
+html.desk #subpage{left:236px;right:0}
+html.desk #subpage.pane{left:calc(236px + 400px)}
+html.desk #subpage.pane #subback{display:none}
+html.desk #subhead,html.desk #subBody{width:100%;max-width:800px;margin-inline:auto}
+html.desk #subBody{padding-inline:var(--space-8)}
+html.desk #subhead{padding-inline:var(--space-8)}
+html.desk #views.under,html.desk #views.back{animation:none}
+html.desk #connect{padding:var(--space-8)}
+html.desk #connect .cx-main{max-width:480px}
+html.desk #connect .cx-foot{max-width:480px}
+html.desk #toasts{left:calc(236px + var(--space-6))}
 </style></head>
 <body>
 <div id="app">
@@ -895,8 +1095,8 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
       </div>
     </section>
     <section id="v-settings" class="view" aria-label="Settings">
-      <div class="top"><h1>Settings</h1><button class="iconbtn" id="srch" type="button" aria-label="Search settings"></button></div>
-      <div id="searchbar" hidden><input id="q" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></div>
+      <div class="top"><h1>Settings</h1></div>
+      <div id="searchbar" role="search"><input id="q" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></div>
       <div class="scroll" id="setBody"></div>
     </section>
   </main>
@@ -906,12 +1106,17 @@ details.more>summary,.mfilters summary{min-height:var(--touch);align-items:cente
     <button type="button" data-view="chat"></button>
     <button type="button" data-view="settings"></button>
   </nav>
+  <button id="sidefoot" type="button" aria-label="Account"></button>
   <section id="subpage" hidden role="region" aria-labelledby="subTitle"><div id="subhead"><button class="iconbtn" id="subback" type="button" aria-label="Back"></button><h2 id="subTitle" tabindex="-1"></h2></div><div id="subBody"></div></section>
   <section id="connect" hidden></section>
   <div id="toasts" role="status" aria-live="polite"></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
+// Desktop layout (sidebar and panes): a wide window, or the desktop app once it is at least 720 wide. The page works the same without it.
+const isDesk = () => innerWidth >= (window.__desktopShell ? 720 : 1024);
+const syncDesk = () => { document.documentElement.classList.toggle("desk", isDesk()); };
+syncDesk(); addEventListener("resize", syncDesk);
 /* ---------- tiny helpers: DOM builders only, no innerHTML with data ---------- */
 function h(tag, a = {}, ...kids) {
   const e = document.createElement(tag);
@@ -990,9 +1195,9 @@ const ICONS = {
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>', camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>', up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',
   mic: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
   sliders: '<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 12h5"/><path d="M16 5h5"/><path d="M16 19h5"/><path d="M8 10v4"/><path d="M8 12H3"/>',
-  puzzle: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
-  brain: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
   bolt: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -1004,8 +1209,30 @@ const ICONS = {
   monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
   repeat: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  dumbbell: '<path d="M6.5 6.5 17.5 17.5"/><path d="m3 9 3-3"/><path d="m6 3 3 3"/><path d="m15 15 3 3"/><path d="m18 12 3 3"/><path d="m12 18 3 3"/><path d="m4 12-2 2 2 2"/><path d="m2 14 4 4"/><path d="m18 4 4 4"/><path d="m16 2 2 2"/>',
+  pin: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  cloudsun: '<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  watch: '<circle cx="12" cy="12" r="6"/><path d="M12 10v2l1 1"/><path d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"/><path d="m7.88 16.36.8 4a2 2 0 0 0 2 1.64h2.72a2 2 0 0 0 2-1.61l.81-4.05"/>',
+  archive: '<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
+  network: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>',
+  pulse: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+  key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
+  logout: '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
+  tailnet: '<circle cx="6" cy="6" r="1.7" fill="currentColor"/><circle cx="12" cy="6" r="1.7" fill="currentColor"/><circle cx="18" cy="6" r="1.7" fill="currentColor"/><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18" cy="12" r="1.7"/><circle cx="6" cy="18" r="1.7" fill="currentColor"/><circle cx="12" cy="18" r="1.7"/><circle cx="18" cy="18" r="1.7" fill="currentColor"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>',
   tick: '<path d="M20 6 9 17l-5-5"/>',
+  checkcircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  device: '<rect width="10" height="14" x="3" y="8" rx="2"/><path d="M5 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-2.4"/><path d="M8 18h.01"/>',
   minus: '<path d="M5 12h14"/>',
   fit: '<path d="M3 9V5a2 2 0 0 1 2-2h4"/><path d="M15 3h4a2 2 0 0 1 2 2v4"/><path d="M21 15v4a2 2 0 0 1-2 2h-4"/><path d="M9 21H5a2 2 0 0 1-2-2v-4"/>',
 };
@@ -1077,7 +1304,7 @@ window.addEventListener("online", () => flushOutbox());
 setTimeout(netBar, 0);
 
 /* ---------- vibration ---------- */
-// Short sound effects (message sent, error, approval asked) come from the phone app; one switch in Settings, General.
+// Short sound effects (message sent, error, approval asked) come from the phone app; one switch in Settings, Appearance.
 const sfx = n => { try { if (NA && NA.sfx && opt("sfx", true)) NA.sfx(n); } catch (e) { /* not in the app */ } };
 // One buzz per action, at most 10 a second. Nothing buzzes for streamed text, background sync or plain taps.
 let lastBuzz = 0;
@@ -1178,7 +1405,13 @@ for (const b of document.querySelectorAll("#tabs button")) {
 }
 const ORDER = ["home", "plan", "chat", "settings"];
 let showSeq = 0;
+function renderSideFoot() {
+  const f = $("sidefoot"); if (!f) return; const user = acctName();
+  f.replaceChildren(h("span", { class: "avatar", "aria-hidden": "true", text: user.slice(0, 1).toUpperCase() }), h("span", { class: "grow" }, h("b", { text: user }), h("small", { text: hostOf(cfg.base) })));
+  f.onclick = () => { if (cfg.tok) { show("settings"); openSub("Account", subAccount); } };
+}
 function show(v) {
+  renderSideFoot();
   closeSub(); const dir = ORDER.indexOf(v) - ORDER.indexOf(view);
   $("app").style.setProperty("--dx", (dir >= 0 ? 36 : -36) + "px"); view = v;
   for (const s of document.querySelectorAll(".view")) s.classList.toggle("on", s.id === "v-" + v);
@@ -1188,7 +1421,7 @@ function show(v) {
   for (const o of document.querySelectorAll(".view")) if (o !== nv) { o.classList.remove("pending", "fresh"); clearTimeout(o._t); }
   clearTimeout(nv._t); nv.classList.remove("fresh"); if (body) body.classList.remove("quiet", "enter");
   nv.classList.add("pending"); // hidden for a moment, so old content never shows and then blinks away
-  const r = v === "home" ? renderHome() : v === "plan" ? renderPlan() : (v === "settings" ? renderSettings() : null);
+  const r = v === "home" ? renderHome() : v === "plan" ? renderPlan() : (v === "settings" ? (loadPower(), renderSettings()) : null);
   const go = () => { if (my !== showSeq || view !== v || !nv.classList.contains("pending")) return; nv.classList.remove("pending"); void nv.offsetWidth; nv.classList.add("fresh");
     clearTimeout(nv._t); nv._t = setTimeout(() => nv.classList.remove("fresh"), 700); };
   Promise.race([Promise.resolve(r).catch(() => {}), new Promise(z => setTimeout(z, 300))]).then(go);
@@ -1199,7 +1432,7 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 // transform", done with the browser's View Transitions). Without that support it slides in instead.
 function openSub(title, build, from) {
   const sp = $("subpage");
-  if (from && sp.hidden && document.startViewTransition && !calm()) {
+  if (from && sp.hidden && document.startViewTransition && !calm() && !isDesk()) {
     const t = from.querySelector("b") || from;
     from.style.viewTransitionName = "sub-card"; t.style.viewTransitionName = "sub-title"; sp.classList.add("vt");
     const tr = document.startViewTransition(() => {
@@ -1230,20 +1463,23 @@ function vtShape(open) {
 }
 function openSubNow(title, build) {
   $("subTitle").textContent = title; const sp = $("subpage"); const was = sp.hidden; sp.hidden = false;
-  if (was) { const v = $("views"); v.classList.remove("back"); v.classList.add("under");
+  // On a wide screen Settings keeps its list beside the open page, so the list stays in reach. Everything else covers the content.
+  const pane = isDesk() && view === "settings"; sp.classList.toggle("pane", pane);
+  if (was) { const v = $("views"); v.classList.remove("back"); if (!isDesk()) v.classList.add("under");
     // The page behind stays out of reach of keyboards and screen readers; focus starts on the title.
-    sp._from = document.activeElement; v.inert = true; $("tabs").inert = true; sp.classList.add("on-sub"); $("subTitle").focus({ preventScroll: true }); }
+    sp._from = document.activeElement; v.inert = !pane; $("tabs").inert = !isDesk(); sp.classList.add("on-sub"); $("subTitle").focus({ preventScroll: true }); }
   sp.classList.add("fresh"); clearTimeout(sp._t); sp._t = setTimeout(() => sp.classList.remove("fresh"), 700);
   subRebuild = () => { const b = $("subBody"); b.replaceChildren(); build(b); };
   subRebuild(); $("subBody").scrollTop = 0;
 }
-function closeSub() { const sp0 = $("subpage"), wasOpen = !sp0.hidden, from = sp0._from; sp0._from = null; $("views").inert = false; $("tabs").inert = false; sp0.classList.remove("on-sub");
+function closeSub() { const sp0 = $("subpage"), wasOpen = !sp0.hidden, from = sp0._from; sp0._from = null;
+  for (const r of document.querySelectorAll("#setBody .setrow.sel")) r.classList.remove("sel"); { const away = !$("connect").hidden; $("views").inert = away; $("tabs").inert = away; } sp0.classList.remove("on-sub");
   if (wasOpen) requestAnimationFrame(() => { if (from && from.isConnected && from.offsetParent !== null) from.focus({ preventScroll: true }); else { const h1 = document.querySelector(".view.on h1"); if (h1) h1.focus({ preventScroll: true }); } });
   $("subpage").classList.remove("noanim"); const v = $("views"); if ($("subpage").classList.contains("vt")) v.classList.remove("under"); if (v.classList.contains("under")) { v.classList.remove("under"); v.classList.add("back"); setTimeout(() => v.classList.remove("back"), 400); } $("subpage").hidden = true; subRebuild = null; if (view === "home") renderHome(); if (view === "plan") renderPlan(); }
 $("subback").append(icon("back", 24)); $("subback").onclick = closeSubSoft;
 function closeSubSoft() {
   const sp = $("subpage");
-  if (sp.hidden || sp.classList.contains("out") || calm()) return closeSub();
+  if (sp.hidden || sp.classList.contains("out") || calm() || isDesk()) return closeSub();
   // Back to the row it came from: the page shrinks into it.
   const title = $("subTitle").textContent;
   const row = [...document.querySelectorAll(".view.on .setrow")].find(r => { const b = r.querySelector("b"); return b && b.textContent === title; });
@@ -1272,9 +1508,8 @@ window.__back = () => {
     const c = $("connect");
     if (!c.hidden) {
       const t = (c.querySelector("h1") || {}).textContent || "";
-      if (/recovery key/i.test(t) || cxStep >= 4) { toast(/recovery key/i.test(t) ? "Save your recovery key first." : "Finish this step first, or tap Skip for now."); return "connect"; } // the key is shown once; permissions come before the app
-      if (/How to set up|^Recover$/.test(t)) { showAccount("in"); return "connect"; }
-      if (cxStep === 3) { showSac(); return "connect"; }
+      if (/recovery key/i.test(t) || cxStep >= 3) { toast(/recovery key/i.test(t) ? "Save your recovery key first." : "Finish this step first, or tap Skip for now."); return "connect"; } // the key is shown once; permissions come before the app
+      if (/How accounts work|^Recover$/.test(t)) { showAccount("in"); return "connect"; }
       if (cxStep === 2) { showConnect(); return "connect"; }
       return "exit";
     }
@@ -1304,9 +1539,9 @@ async function gather() {
   try { await fetch(cfg.base + "/v1/health", { cache: "no-store" }); } catch (e) { down = true; }
   if (down) return { down };
   const d0 = new Date(), d2 = new Date(Date.now() + 2 * 86400000), dd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  const [jobs, cap, picks, apr, mem, cal, pw] = await Promise.all([safe("/v1/jobs"), safe("/v1/ambient/status"), safe("/v1/ambient/picks?status=pending&limit=50"), safe("/v1/approvals?status=pending"), safe("/v1/memory?limit=200"), safe("/v1/calendar/events?from=" + dd(d0) + "&to=" + dd(d2)), safe("/v1/power")]);
+  const [jobs, cap, picks, apr, mem, cal, pw, dev] = await Promise.all([safe("/v1/jobs"), safe("/v1/ambient/status"), safe("/v1/ambient/picks?status=pending&limit=50"), safe("/v1/approvals?status=pending"), safe("/v1/memory?limit=200"), safe("/v1/calendar/events?from=" + dd(d0) + "&to=" + dd(d2)), safe("/v1/power"), safe("/v1/devices")]);
   if (failed.has("/v1/jobs") && failed.has("/v1/calendar/events")) return { down: true };
-  return { pw: pw && pw.error ? null : pw, jobs: jobs.items || [], cap, picks: picks.items || [], apr: (apr.items || []).filter(a => a.status ? a.status === "pending" : true), mem: (mem.items || []), events: (cal.events || []) };
+  return { pw: pw && pw.error ? null : pw, jobs: jobs.items || [], cap, picks: picks.items || [], apr: (apr.items || []).filter(a => a.status ? a.status === "pending" : true), mem: (mem.items || []), events: (cal.events || []), devs: dev && Array.isArray(dev.items) ? dev.items : null }; // devs is null when the server has no /v1/devices
 }
 function insightsOf(d) {
   const out = [];
@@ -1318,6 +1553,36 @@ function insightsOf(d) {
   if (weak.length >= 3) out.push({ kind: "weak", text: weak.length + " fact" + (weak.length > 1 ? "s" : "") + " you may want to check", weak });
   return out;
 }
+// "5 min ago", "yesterday". A date the page cannot read says "a while ago".
+function agoText(iso) {
+  let t = new Date(iso).getTime(); if (isNaN(t)) t = new Date(String(iso).replace(" ", "T") + "Z").getTime();
+  if (isNaN(t)) return "a while ago";
+  const sec = Math.max(0, (Date.now() - t) / 1000);
+  if (sec < 90) return "just now"; if (sec < 3600) return Math.round(sec / 60) + " min ago"; if (sec < 86400) return Math.round(sec / 3600) + " h ago";
+  return sec < 172800 ? "yesterday" : Math.round(sec / 86400) + " days ago";
+}
+const DEV_ICON = { android: "phone", desktop: "monitor", browser: "globe" };
+// Jobs the server runs for itself (Mind, the daily and nightly reports, dreaming). They live in Settings, Automation; Today and the calendar show only what you made.
+const builtInJob = j => j.kind === "system" || j.created_by === "core";
+// One signed-in device: an icon for its kind (a neutral one when the kind is unknown), its name, "This device", when it was last active, and
+// "Sign out" on the others. Today's card and Settings, Access use the same row, so the same action has the same word. `again` redraws the page after.
+function deviceRow(d, again) {
+  const name = d.label || { android: "Phone", desktop: "Desktop app", browser: "Browser" }[d.kind] || "Device";
+  const out = d.current ? null : h("button", { class: "pill bad", type: "button", "aria-label": "Sign out " + name, text: "Sign out", onclick: async () => {
+    if (!await askConfirm("Sign out " + name + "?\nThat device is signed out here. It has to sign in again to use your assistant.", { ok: "Sign out", danger: true })) return;
+    let r; try { r = await api("DELETE", "/v1/devices/" + encodeURIComponent(d.id)); } catch (e) { return; }
+    if (r && r.error) return toast(r.error.message || "Could not sign it out.", true);
+    toast("Signed out " + name + "."); again();
+  } });
+  return h("div", { class: "devrow" }, h("span", { class: "chip" + (d.current ? " on" : "") }, icon(DEV_ICON[d.kind] || "device", 18)),
+    h("span", { class: "grow" }, h("div", { class: "t" }, name, d.current ? h("span", { class: "here", text: "This device" }) : null),
+      h("div", { class: "sub", text: d.current ? "Active now" : "Last active " + agoText(d.last_seen) }), devOn() && d.id ? h("div", { class: "sub mono", text: d.id }) : null), out);
+}
+// Your devices: where you are signed in, which one is this one, and a way to sign another one out. Hidden if the server has no list.
+function devicesCard(list) {
+  if (!list || !list.length) return null;
+  return h("div", { class: "card side devices" }, h("div", { class: "cardhead" }, icon("phone", 22), h("h3", { class: "grow", text: "Your devices" })), list.slice(0, 6).map(d => deviceRow(d, renderHome)));
+}
 async function renderHome() {
   const body = $("homeBody"); if (!cfg.tok) return;
   if (!body.children.length) body.append(skel(), skel(2)); // something to look at while it loads
@@ -1326,11 +1591,11 @@ async function renderHome() {
   if (d.down) {
     settle(body, [h("div", { class: "card mt-lg" }, h("h3", { text: "Can\u2019t reach the server" }),
       h("p", { class: "sub", text: "Check that this phone is on the same network as " + cfg.base + ", or open the connection settings." }),
-      h("div", { class: "row" }, h("button", { class: "pill solid", type: "button", onclick: renderHome }, "Try again"), h("button", { class: "pill", type: "button", onclick: () => openSub("General", subGeneral) }, "Connection")))]);
+      h("div", { class: "row" }, h("button", { class: "pill solid", type: "button", onclick: renderHome }, "Try again"), h("button", { class: "pill", type: "button", onclick: () => openSub("Connection", subConnection) }, "Connection")))]);
     return;
   }
   const now = new Date(), hr = now.getHours();
-  const jobs = d.jobs.filter(j => j.kind !== "system" && j.status !== "cancelled");
+  const jobs = d.jobs.filter(j => !builtInJob(j) && j.status !== "cancelled");
   const today = now.toDateString();
   const done = jobs.filter(j => j.status === "done" || (j.last_run && new Date(j.last_run).toDateString() === today)).length;
   const due = jobs.filter(j => j.status === "active" && j.next_run && new Date(j.next_run).toDateString() === today).length;
@@ -1360,10 +1625,10 @@ async function renderHome() {
   const needs = ins.length ? h("div", { class: "card needs" },
     h("div", { class: "cardhead" }, icon("shield", 22), h("h3", { class: "grow", text: "Needs you" }), h("button", { class: "link", type: "button", onclick: () => openSub("Notifications", subInsights) }, ins.length > 2 ? "See all" : "Open", icon("chev", 16))),
     ins.slice(0, 2).map(i => h("button", { class: "item", type: "button", onclick: () => openSub("Notifications", subInsights) },
-      h("span", { class: "chip" }, icon(i.kind === "approval" ? "shield" : i.kind === "weak" ? "brain" : "bell", 18)),
+      h("span", { class: "chip" }, icon(i.kind === "approval" ? "shield" : i.kind === "weak" ? "folder" : "bell", 18)),
       h("span", { class: "grow" }, h("div", { class: "t", text: i.text }), h("div", { class: "sub", text: i.kind === "approval" ? "Nothing happens until you allow it." : "Review and decide" })), icon("chev", 18)))) : null;
   const setupSlot = h("div", { id: "setupSlot" });
-  const off = pw && pw.on === false ? h("div", { class: "card", id: "offcard" }, h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: "AssistX is off" })),
+  const off = pw && pw.on === false ? h("div", { class: "card", id: "offcard" }, h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: botName() + " is off" })),
     h("p", { class: "sub", text: "Nothing is running. Alarms already set on this phone still ring." }),
     h("button", { class: "pill solid", type: "button", onclick: async () => { await api("PUT", "/v1/power", { on: true }); renderHome(); } }, "Turn on")) : null;
   settle(body, [
@@ -1372,22 +1637,23 @@ async function renderHome() {
     off,
     updCard(upd()),
     needs,
-    h("div", { class: "card half" },
-      h("div", { class: "cardhead" }, icon("check", 22), h("h3", { class: "grow", text: "Overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "Open", icon("chev", 16))),
-      total ? h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: done + " of " + total }), h("div", { class: "sub", text: "Tasks completed" })), ring)
-        : h("div", {}, h("div", { class: "sub", text: "Nothing scheduled today." }), h("div", { class: "row" }, h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Add an alarm")))),
-    h("div", { class: "card half" },
+    h("div", { class: "card half main" },
       h("div", { class: "cardhead" }, icon("calendar", 22), h("h3", { class: "grow", text: "Upcoming" }), h("button", { class: "link", type: "button", onclick: () => window.__open("calendar") }, "Plan", icon("chev", 16))),
       up.length ? up.map(upRow) : h("div", { class: "empty", text: "Nothing coming up." }),
       h("div", { class: "row" },
         h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-event") }, icon("plus", 16), " Event"),
         h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Alarm"))),
+    h("div", { class: "card half side" },
+      h("div", { class: "cardhead" }, icon("check", 22), h("h3", { class: "grow", text: "Overview" }), h("button", { class: "link", type: "button", onclick: () => openSub("Automation", subAutomation) }, "Open", icon("chev", 16))),
+      total ? h("div", { class: "overview" }, h("div", {}, h("div", { class: "big", text: done + " of " + total }), h("div", { class: "sub", text: "Tasks completed" })), ring)
+        : h("div", {}, h("div", { class: "sub", text: "Nothing scheduled today." }), h("div", { class: "row" }, h("button", { class: "pill ic", type: "button", onclick: () => window.__open("new-alarm") }, icon("clock", 16), " Add an alarm")))),
+    devicesCard(d.devs),
     h("div", { class: "sect", text: "Quick actions" }),
     h("div", { class: "quickacts" },
       h("button", { class: "qa", type: "button", onclick: () => show("chat") }, h("span", { class: "chip" }, icon("chat", 20)), h("b", { text: "Ask" }), h("small", { text: "Ask or tell me" })),
       h("button", { class: "qa", type: "button", onclick: () => { show("chat"); const m = $("msg"); m.value = "Remind me "; m.oninput(); m.focus(); } }, h("span", { class: "chip" }, icon("clock", 20)), h("b", { text: "Remind me" }), h("small", { text: "Say what and when" })),
       h("button", { class: "qa", type: "button", onclick: () => window.__open("lists") }, h("span", { class: "chip" }, icon("list", 20)), h("b", { text: "Add to a list" }), h("small", { text: "Shopping or to-dos" })),
-      h("button", { class: "qa", type: "button", onclick: () => openSub("Memory", subMemory) }, h("span", { class: "chip" }, icon("brain", 20)), h("b", { text: "Memory" }), h("small", { text: "What I remember" }))),
+      h("button", { class: "qa", type: "button", onclick: () => openSub("Memory", subMemory) }, h("span", { class: "chip" }, icon("folder", 20)), h("b", { text: "Memory" }), h("small", { text: "What I remember" }))),
     setupSlot]);
   // Setup goes last and loads after the main content, so nothing moves under the user's finger.
   setupCard().then(c => { if (view === "home") setupSlot.replaceChildren(...(c ? [c] : [])); }).catch(() => {});
@@ -1396,59 +1662,72 @@ $("bell").onclick = () => openSub("Notifications", subInsights);
 
 /* ---------- SETTINGS ---------- */
 const goPlan = what => Object.assign(() => window.__open(what), { go: true });
-// Settings, in groups. Each group is one card; rows are split by thin lines.
-const GROUPS = [["", ["General", "Voice"]], ["Assistant", ["Chats", "Intelligence", "Memory", "Mind map", "Automation", "Recipes", "Integrations"]],
-  ["Phone", ["Location", "Health", "Computers", "Privacy"]], ["", ["Noticing", "Developer"]]];
-// Developer settings stay hidden until turned on (tap Version 7 times in General, like Android).
+// Settings, in four groups (Assistant, Memory, Devices, App). Each group is one card; rows are split by thin lines.
+// Every row has its own icon: no two rows share one.
+const GROUPS = [["Assistant", ["Chats", "Models", "Voice", "Skills", "Recipes", "Automation"]], ["Memory", ["Memory", "Mind map"]],
+  ["Devices", ["Privacy", "Location", "Health", "Computers"]], ["App", ["Set up", "Appearance", "Connection", "Status", "Access", "Account", "Noticing", "Developer"]]];
+// Developer settings stay hidden until turned on (tap Version 7 times in Connection, like Android).
 const devOn = () => localStorage.getItem("devMode") === "1";
+// The name on screen is one display name (default "Assistant"), read from one place. The product name (AssistX) is not on screen.
+const botName = () => localStorage.getItem("botName") || "Assistant";
+// Who is signed in: the username if known, else "You" (a one-owner server has no username).
+const acctName = () => localStorage.getItem("lastUser") || "You";
 // The Android assistant shortcut reads this so it can show the model and thought process.
 const syncDevMode = () => { try { NA && NA.setDevMode && NA.setDevMode(devOn()); } catch (e) { /* not in the app */ } };
 syncDevMode();
-// Old shortcuts to Plan and the technical pages live elsewhere now; they stay searchable here.
-const HIDDEN = new Set(["Setup steps", "Alarms", "Calendar", "Lists", "Status", "Devices"]);
+// Old shortcuts to Plan live elsewhere now; they stay searchable here.
+const HIDDEN = new Set(["Alarms", "Calendar", "Lists"]);
 const SECTIONS = [
-  ["check", "Setup steps", "In General: permissions, battery, Home", subSetup],
-  ["sliders", "General", "Appearance, connection, and more", subGeneral],
-  ["bolt", "Status", "Is everything working?", subStatus],
-  ["mic", "Voice", "Dictation and speech", subVoice],
-  ["puzzle", "Integrations", "Plugins and what they may do", subIntegrations],
-  ["shield", "Privacy", "Phone capture and your data", subPrivacy],
-  ["brain", "Intelligence", "Model and memory processing", subIntelligence],
   ["chat", "Chats", "Your conversations", subHistory],
-  ["folder", "Memory", "Folders, facts and how sure it is", subMemory],
-  ["share", "Mind map", "How people, places and groups connect", subMind],
-  ["repeat", "Automation", "Reminders and recent actions", subAutomation],
-  ["book", "Recipes", "Saved steps the assistant can run again", subRecipes],
+  ["sparkles", "Models", "Which model answers", subIntelligence],
+  ["mic", "Voice", "Dictation and speech", subVoice],
+  ["puzzle", "Skills", "Connect apps and tools", subIntegrations],
+  ["book", "Recipes", "Saved steps to reuse", subRecipes],
+  ["repeat", "Automation", "Reminders and routines", subAutomation],
+  ["folder", "Memory", "What it knows about you", subMemory],
+  ["network", "Mind map", "How people and places link", subMind],
+  ["shield", "Privacy", "Listening and your data", subPrivacy],
+  ["pin", "Location", "Visits and your places", subLocation],
+  ["heart", "Health", "Steps, sleep, heart rate", subHealth],
+  ["monitor", "Computers", "Mac, Windows or Linux", subComputers],
+  ["checkcircle", "Set up", "Permissions and battery", subSetup],
+  ["sliders", "Appearance", "Theme and feel", subAppearance],
+  ["server", "Connection", "Server and updates", subConnection],
+  ["pulse", "Status", "Is everything working?", subStatus],
+  ["key", "Access", "Devices signed in", subDevices],
+  ["user", "Account", "Sign out, switch server", subAccount],
   ["clock", "Alarms", "Opens Plan: alarms, sounds, ringing", goPlan("alarms")],
   ["calendar", "Calendar", "Opens Plan: events and reminders", goPlan("calendar")],
   ["list", "Lists", "Opens Plan: shopping, to-do and your own lists", goPlan("lists")],
-  ["home", "Location", "Where you go and your places", subLocation],
-  ["bell", "Noticing", "Leaving home, gym visits, parcels, bills, plans", subNoticing],
-  ["heart", "Health", "Steps, sleep and heart rate from this phone", subHealth],
-  ["monitor", "Computers", "Your Mac, Windows or Linux computers", subComputers],
-  ["phone", "Devices", "Phones and access tokens", subDevices],
-  ["terminal", "Developer", "Server, model, status and tokens", subDeveloper],
+  ["bulb", "Noticing", "What the phone noticed", subNoticing],
+  ["code", "Developer", "Server, model and tokens", subDeveloper],
 ];
-// The master switch. Off means off: nothing runs, nothing is sent, and the phone keeps its uploads for later.
-async function powerCard() {
-  let on = true; try { on = (await api("GET", "/v1/power")).on !== false; } catch (e) {}
-  return h("div", { class: "card", id: "powercard" },
-    toggle("AssistX is " + (on ? "on" : "off"), on ? "Off stops everything." : "Everything is stopped. Phone alarms still ring.", on, async v => {
-      if (!v && !await askConfirm("Turn AssistX off completely?\n\nNothing will think or run, and reminders and reports will not fire until you turn it on.")) { if (subRebuild) subRebuild(); return; }
+// The master switch, at the top of Settings. Off means off: nothing runs, nothing is sent, and the phone keeps its uploads for later.
+let powerOn = null;
+function powerRow() {
+  if (powerOn === null) return null;
+  return h("div", { class: "card power", id: "powercard" },
+    toggle("The assistant is " + (powerOn ? "on" : "off"), powerOn ? "Off stops everything." : "Everything is stopped. Phone alarms still ring.", powerOn, async v => {
+      if (!v && !await askConfirm("Turn the assistant off completely?\n\nNothing will think or run, and reminders and reports will not fire until you turn it on.")) { renderSettings(); return; }
       const r = await api("PUT", "/v1/power", { on: v });
-      if (r.error) toast(r.error.message, true);
-      if (subRebuild && $("subTitle").textContent === "General") subRebuild(); if (view === "home") renderHome();
+      if (r.error) toast(r.error.message, true); else powerOn = v;
+      renderSettings(); if (view === "home") renderHome();
     }));
+}
+async function loadPower() {
+  try { const r = await api("GET", "/v1/power"); if (r && r.error) return; const on = r.on !== false; if (on !== powerOn) { powerOn = on; if (view === "settings" && $("subpage").hidden && !$("q").value.trim()) renderSettings(); } } catch (e) { /* offline: no switch */ }
 }
 // What is inside each page, so search finds a page by the things on it, not just its name.
 const TAGS = {
-  "Setup steps": "permissions battery home screen checklist start",
-  General: "appearance theme dark light open app on feel vibration haptics sounds account sign out update version power off",
+  "Set up": "permissions battery home screen checklist start setup steps",
+  Appearance: "theme dark light open app on start screen feel vibration haptics sounds tour help",
+  Connection: "server address url host tailscale version update updates app model developer",
+  Account: "sign out log out switch server username password signed in",
   Status: "parts activity use today usage safety health check working errors",
   Voice: "phone assistant dictation button speech talk microphone mic wake connection",
-  Integrations: "plugins tools apps connect sign in login oauth tokens keys api autonomy auto ask never google spotify email gmail proton bridge calendar music",
+  Skills: "integrations plugins tools apps connect sign in login oauth tokens keys api autonomy auto ask never google spotify email gmail proton bridge calendar music",
   Privacy: "listen capture microphone keep text quiet places delete heard data",
-  Intelligence: "model ai llm brain each job recent runs speed thinking cloud local",
+  Models: "model ai llm intelligence each job recent runs speed thinking cloud local",
   Chats: "conversations history past messages",
   Memory: "facts folders remember forget notes confidence",
   "Mind map": "people places groups friends family relationships graph",
@@ -1461,10 +1740,10 @@ const TAGS = {
   Noticing: "places phone notifications noticed lately leaving home gym parcels packages bills plans",
   Health: "steps sleep heart rate fitness last days",
   Computers: "mac windows linux pc laptop desktop add a computer",
-  Devices: "phones access tokens sessions",
+  Access: "devices phones access tokens sessions revoke sign out other device",
   Developer: "server connection model status tokens chat show steps tools debug",
 };
-// Plugin names, summaries and tool names, fetched once when search opens. A hit here points to Integrations.
+// Plugin names, summaries and tool names, fetched once when search opens. A hit here points to Skills.
 let plugIdx = null;
 async function loadPlugIdx() {
   if (plugIdx) return; plugIdx = [];
@@ -1503,19 +1782,20 @@ function whyHit(s, qs) {
     const found = words(TAGS[s[1]]).filter(w => qs.some(q => wordHit(q, [w])));
     return "Has " + [...new Set(found)].slice(0, 3).join(", ");
   }
-  if (s[1] === "Integrations" && plugIdx) {
+  if (s[1] === "Skills" && plugIdx) {
     const ps = plugIdx.filter(p => allHit(qs, p.text)).map(p => p.id);
     if (ps.length) return "Plugin: " + ps.slice(0, 3).join(", ");
   }
   return null;
 }
+const hostOf = base => String(base || "").replace(/^https?:\/\//, "");
 function renderSettings() {
-  const raw = $("q").value.trim(), qs = words(raw);
+  const raw = $("q").value.trim(), qs = words(raw), out0 = [];
   if (raw) loadPlugIdx();
   // Searching shows why each page matched; the plain list is titles only.
   const why = new Map();
-  const row = ([ic, t, d, f]) => h("button", { class: "setrow", type: "button", onclick: ev => f.go ? f() : openSub(t, f, ev.currentTarget) },
-    h("span", { class: "setic" }, icon(ic, 20)), h("span", { class: "grow" }, h("b", { text: t }), raw ? h("small", { text: why.get(t) || d }) : null), icon("chev", 18));
+  const row = ([ic, t, d, f]) => h("button", { class: "setrow", type: "button", onclick: ev => { if (f.go) return f(); for (const r of document.querySelectorAll("#setBody .setrow.sel")) r.classList.remove("sel"); if (isDesk()) ev.currentTarget.classList.add("sel"); openSub(t, f, ev.currentTarget); } },
+    h("span", { class: "setic" }, icon(ic, 20)), h("span", { class: "grow" }, h("b", { text: t }), h("small", { text: (raw && why.get(t)) || d })), icon("chev", 18));
   const hit = s => {
     if ((s[1] === "Developer" || s[1] === "Noticing") && !devOn()) return false;
     if (!raw) return !HIDDEN.has(s[1]);
@@ -1526,20 +1806,26 @@ function renderSettings() {
   // Pages that match by name come first, then ones that match by what is on them.
   const rank = t => { const s = SECTIONS.find(x => x[1] === t); return allHit(qs, s[1] + " " + s[2]) ? 0 : 1; };
   const groups = raw ? [["Results", SECTIONS.map(s => s[1]).sort((a, b) => rank(a) - rank(b))]] : GROUPS;
+  if (!raw) {
+    // The top: who is signed in on which server (opens Account), then the master switch.
+    const user = acctName();
+    out0.push(h("button", { class: "setrow acct", type: "button", onclick: ev => openSub("Account", subAccount, ev.currentTarget) },
+      h("span", { class: "avatar", "aria-hidden": "true", text: user.slice(0, 1).toUpperCase() }), h("span", { class: "grow" }, h("b", { text: user }), h("small", { text: hostOf(cfg.base) })), icon("chev", 18)));
+    const pr = powerRow(); if (pr) out0.push(pr);
+  }
   const out = groups.flatMap(([name, titles]) => {
     const rows = titles.map(t => SECTIONS.find(s => s[1] === t)).filter(Boolean).filter(hit);
-    return rows.length ? [name ? h("div", { class: "sect", text: name }) : h("div", { class: "gap" }), h("div", { class: "group" }, rows.map(row))] : [];
+    return rows.length ? [h("div", { class: "sect", text: name }), h("div", { class: "group" }, rows.map(row))] : [];
   });
   // Nothing found: say so, and offer to ask the assistant instead.
   if (raw && !out.length) out.push(h("div", { class: "gap" }), h("div", { class: "card" },
     h("div", { class: "empty", text: "No setting matches “" + raw + "”." }),
     h("button", { class: "pill", type: "button", onclick: () => { show("chat"); $("msg").value = "Where do I change " + raw + "?"; $("msg").focus(); } }, "Ask the assistant")));
-  $("setBody").replaceChildren(...out);
+  $("setBody").replaceChildren(...out0, ...out);
 }
-const closeSearch = () => { $("searchbar").hidden = true; if ($("q").value) { $("q").value = ""; renderSettings(); } $("srch").setAttribute("aria-expanded", "false"); };
-$("srch").setAttribute("aria-controls", "searchbar"); $("srch").setAttribute("aria-expanded", "false");
-$("srch").onclick = () => { if (!$("searchbar").hidden) { closeSearch(); $("srch").focus(); return; } $("searchbar").hidden = false; $("srch").setAttribute("aria-expanded", "true"); $("q").focus(); loadPlugIdx(); };
-$("q").onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); closeSearch(); $("srch").focus(); } };
+$("q").onkeydown = e => { if (e.key === "Escape" && $("q").value) { e.preventDefault(); $("q").value = ""; renderSettings(); } };
+$("q").onfocus = loadPlugIdx;
+$("searchbar").prepend(icon("search", 18));
 $("q").oninput = renderSettings;
 
 const capAvail = () => !!(NA && NA.captureState);
@@ -1602,33 +1888,46 @@ function toggle(label, hint, on, change) {
   const input = h("input", { type: "checkbox", role: "switch", "aria-label": label }); input.checked = on; input.onchange = () => change(input.checked);
   return h("label", { class: "tog" }, h("div", {}, h("div", { text: label }), hint ? h("div", { class: "sub", text: hint }) : null), h("span", { class: "switch" }, input));
 }
-function subGeneral(b) { subGeneralMain(b); appUpdates(b); }
-function subGeneralMain(b) {
-  const slot = h("div", { class: "card", id: "powercard" }, h("div", { class: "sub", text: "Checking\u2026" }));
-  b.append(slot); powerCard().then(c => slot.replaceWith(c));
-  b.append(h("div", { class: "group", style: "margin-top:var(--space-3)" }, h("button", { class: "setrow", type: "button", onclick: ev => openSub("Setup steps", subSetup, ev.currentTarget) },
-    h("span", { class: "setic" }, icon("check", 20)), h("span", { class: "grow" }, h("b", { text: "Setup steps" }), h("small", { text: "Permissions, battery, Home" })), icon("chev", 18))));
+function subAppearance(b) {
   const pick = localStorage.getItem("theme") || "system";
-  b.append(h("div", { class: "sect", text: "Appearance" }), h("div", { class: "seg", role: "group", "aria-label": "Theme" },
+  b.append(h("div", { class: "sect", text: "Theme" }), h("div", { class: "seg", role: "group", "aria-label": "Theme" },
     ["light", "dark", "system"].map(t => h("button", { type: "button", "aria-pressed": String(pick === t), text: t[0].toUpperCase() + t.slice(1), onclick: () => { localStorage.setItem("theme", t); applyThemeSplit(); } }))));
   const sv = localStorage.getItem("startView") || "home";
   b.append(h("div", { class: "sect", text: "Open the app on" }), h("div", { class: "seg", role: "group", "aria-label": "Open the app on" },
     [["home", "Today"], ["plan", "Plan"], ["chat", "Assistant"]].map(([v, t]) => h("button", { type: "button", "aria-pressed": String(sv === v), text: t, onclick: () => { localStorage.setItem("startView", v); subRebuild(); } }))));
   b.append(h("div", { class: "sect", text: "Feel" }), h("div", { class: "card" },
-    toggle("Vibration", null, opt("haptics", true), v => { setOpt("haptics", v); nativeHaptics(v); hap("click"); }),
+    window.__desktopShell ? null : toggle("Vibration", null, opt("haptics", true), v => { setOpt("haptics", v); nativeHaptics(v); hap("click"); }),
     toggle("Sounds", null, opt("sfx", true), v => { setOpt("sfx", v); try { NA && NA.setSfx && NA.setSfx(v); } catch (e) {} if (v) sfx("send"); })));
   b.append(h("div", { class: "sect", text: "Help" }), h("div", { class: "card" },
-    h("div", { class: "kv" }, h("span", { text: "App tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Run tour"))));
-  b.append(h("div", { class: "sect", text: "Account" }), h("div", { class: "card" },
-    h("div", { class: "kv" }, h("span", { text: "Signed in as" }), h("b", { text: localStorage.getItem("lastUser") || "owner" })),
-    h("button", { class: "linkrow bad", type: "button", onclick: () => { sessionStorage.clear(); try { NA && NA.forgetDevice && NA.forgetDevice(); NA && NA.clearConfig(); } catch (e) { /* not in the app */ } cfg.tok = ""; closeSub(); showConnect(); } }, "Sign out")));
+    h("div", { class: "kv" }, h("span", { text: "Quick tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Show again"))));
+}
+function subConnection(b) {
+  const live = h("span", { class: "sub", text: "Checking\u2026" });
+  const model = h("span", { class: "mono", text: "" }), ver = h("span", { class: "mono", text: "" });
+  b.append(h("div", { class: "card" },
+    h("div", { class: "kv" }, h("span", { text: "Server" }), h("span", { class: "mono", text: hostOf(cfg.base) })),
+    h("div", { class: "kv" }, h("span", { text: "Link" }), live),
+    h("div", { class: "kv" }, h("span", { text: "Model" }), model), h("div", { class: "kv" }, h("span", { text: "Server version" }), ver)));
+  fetch(cfg.base + "/v1/health", { cache: "no-store" }).then(r => r.json()).then(j => { health = j; live.textContent = "Connected"; model.textContent = String(j.model || "").replace("openai-compatible:", "") || "unknown"; ver.textContent = j.version || "unknown"; })
+    .catch(() => { live.textContent = "Can\u2019t reach the server"; });
+  appUpdates(b);
+}
+// Who is signed in, on which server. Sign out keeps the server; Switch server goes back to the list.
+function subAccount(b) {
+  const user = acctName(), dev = deviceInfo();
+  b.append(h("div", { class: "card acctcard" }, h("span", { class: "avatar big", "aria-hidden": "true", text: user.slice(0, 1).toUpperCase() }),
+    h("div", { class: "grow" }, h("b", { text: user }), h("div", { class: "sub", text: "on " + hostOf(cfg.base) }), h("div", { class: "sub", text: "This device: " + dev.label }))));
+  const out = to => () => { sessionStorage.removeItem("tok"); try { NA && NA.forgetDevice && NA.forgetDevice(); NA && NA.clearConfig(); } catch (e) { /* not in the app */ } cfg.tok = ""; closeSub(); to(); };
+  b.append(h("div", { class: "group" },
+    h("button", { class: "setrow", type: "button", onclick: out(() => showAccount("in")) }, h("span", { class: "setic" }, icon("logout", 20)), h("span", { class: "grow" }, h("b", { text: "Sign out" }), h("small", { text: "Stays on this server" }))),
+    h("button", { class: "setrow", type: "button", onclick: out(() => showConnect()) }, h("span", { class: "setic" }, icon("server", 20)), h("span", { class: "grow" }, h("b", { text: "Switch server" }), h("small", { text: "Pick another server" })))));
 }
 // For developers: the server, the model, versions, status and access tokens. Hidden until turned on.
 function subDeveloper(b) {
   const u = upd();
   b.append(h("div", { class: "sect", text: "Connection" }), h("div", { class: "card" },
     h("div", { class: "kv" }, h("span", { text: "Server" }), h("span", { class: "mono", text: cfg.base })),
-    h("div", { class: "kv" }, h("span", { text: "Account" }), h("span", { class: "mono", text: localStorage.getItem("lastUser") || "owner" })),
+    h("div", { class: "kv" }, h("span", { text: "Account" }), h("span", { class: "mono", text: acctName() })),
     health ? h("div", { class: "kv" }, h("span", { text: "Model" }), h("span", { class: "mono", text: String(health.model || "").replace("openai-compatible:", "") || "?" })) : null,
     health && health.version ? h("div", { class: "kv" }, h("span", { text: "Server version" }), h("span", { class: "mono", text: health.version })) : null));
   if (u) {
@@ -1639,15 +1938,15 @@ function subDeveloper(b) {
       u.message ? h("div", { class: "kv" }, h("span", { text: "Message" }), h("span", { text: u.message })) : null));
   }
   b.append(h("div", { class: "sect", text: "Tour" }), h("div", { class: "card" },
-    h("div", { class: "kv" }, h("span", { text: "App tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Run tour")),
+    h("div", { class: "kv" }, h("span", { text: "Quick tour" }), h("button", { class: "pill", type: "button", onclick: () => { closeSubSoft(); startTour(); } }, "Show again")),
     h("div", { class: "kv" }, h("span", { text: "Change log" }), h("button", { class: "pill", type: "button", onclick: async () => { const u = upd(), code = (u && u.installed && u.installed.code) || 0; const items = await newsSince(0, code || 1e9); if (items.length) { closeSubSoft(); showNews(items.slice(0, 5)); } else toast("No change log yet."); } }, "Show"))));
   b.append(h("div", { class: "sect", text: "Chat" }), h("div", { class: "card" },
     toggle("Show the steps", null, opt("showProcess", true), v => { setOpt("showProcess", v); applyOpts(); }),
     toggle("Open steps by default", null, opt("expand", false), v => setOpt("expand", v)),
     h("div", { class: "kv" }, h("span", { text: "Send this chat's log" }), h("button", { class: "pill", type: "button", onclick: sendLog }, "Send log"))));
   b.append(h("div", { class: "sect", text: "Tools" }), h("div", { class: "group" },
-    h("button", { class: "setrow", type: "button", onclick: ev => openSub("Status", subStatus, ev.currentTarget) }, h("span", { class: "setic" }, icon("bolt", 20)), h("span", { class: "grow" }, h("b", { text: "Status" })), icon("chev", 18)),
-    h("button", { class: "setrow", type: "button", onclick: ev => openSub("Devices and tokens", subDevices, ev.currentTarget) }, h("span", { class: "setic" }, icon("phone", 20)), h("span", { class: "grow" }, h("b", { text: "Devices and tokens" })), icon("chev", 18))));
+    h("button", { class: "setrow", type: "button", onclick: ev => openSub("Status", subStatus, ev.currentTarget) }, h("span", { class: "setic" }, icon("pulse", 20)), h("span", { class: "grow" }, h("b", { text: "Status" })), icon("chev", 18)),
+    h("button", { class: "setrow", type: "button", onclick: ev => openSub("Access", subDevices, ev.currentTarget) }, h("span", { class: "setic" }, icon("key", 20)), h("span", { class: "grow" }, h("b", { text: "Access" })), icon("chev", 18))));
   b.append(h("div", { class: "card", style: "margin-top:var(--space-4)" }, toggle("Developer settings", null, true, v => { if (!v) { localStorage.removeItem("devMode"); syncDevMode(); closeSubSoft(); toast("Developer settings are off."); renderSettings(); } })));
 }
 function subVoice(b) {
@@ -1655,14 +1954,14 @@ function subVoice(b) {
   let vs = null; try { vs = NA && NA.voiceState ? JSON.parse(NA.voiceState()) : null; } catch (e) { vs = null; }
   if (vs) {
     b.append(h("div", { class: "sect", text: "Phone assistant" }), h("div", { class: "card" },
-      h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: vs.assistant ? "AssistX is your assistant" : "Make AssistX your assistant" }),
-        h("div", { class: "sub", text: vs.assistant ? "Hold home or power to talk." : "Hold home or power to open AssistX." })),
+      h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: vs.assistant ? botName() + " is your assistant" : "Make " + botName() + " your assistant" }),
+        h("div", { class: "sub", text: vs.assistant ? "Hold home or power to talk." : "Hold home or power to open " + botName() + "." })),
         h("button", { class: "pill" + (vs.assistant ? "" : " solid"), type: "button", onclick: () => NA.openAssistantSettings() }, vs.assistant ? "Change" : "Set up")),
       h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: "Say \u201cAssistX\u201d" }),
         h("div", { class: "sub", text: vs.wake ? "Listening. Uses more battery." : "Off. Listens for the word only." })),
         h("button", { class: "pill" + (vs.wake ? "" : " solid"), type: "button", onclick: () => NA.setWake(!vs.wake) }, vs.wake ? "Turn off" : "Turn on")),
       vs.wake && !vs.overlay ? h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: "Open right away" }),
-        h("div", { class: "sub", text: "Opens AssistX at once, not as a notification." })),
+        h("div", { class: "sub", text: "Opens " + botName() + " at once, not as a notification." })),
         h("button", { class: "pill solid", type: "button", onclick: () => NA.openOverlaySettings() }, "Allow")) : null,
       h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: "Assistant speech" }),
         h("div", { class: "sub", text: vs.speech ? "Answers are spoken on the voice screen." : "Answers are shown but not spoken." })),
@@ -1676,7 +1975,8 @@ function subVoice(b) {
 }
 const OAUTH = { spotify: { name: "Spotify", site: "developer.spotify.com/dashboard", note: "Controlling playback needs Spotify Premium." },
   "google-health": { name: "Google Health", site: "console.cloud.google.com", note: "Turn on the Google Health API, make an OAuth client, and paste its Client ID and Client Secret." },
-  gmail: { name: "Gmail", site: "console.cloud.google.com", note: "Turn on the Gmail API in the project, add the Gmail read, compose and send scopes to the consent screen, make an OAuth client (the Google Health one works too), and paste its Client ID and Client Secret. Sending mail always asks you first." } };
+  gmail: { name: "Gmail", site: "console.cloud.google.com", note: "Turn on the Gmail API in the project, add the Gmail read, compose and send scopes to the consent screen, make an OAuth client (the Google Health one works too), and paste its Client ID and Client Secret. Sending mail always asks you first." },
+  outlook: { name: "Outlook", site: "portal.azure.com → Microsoft Entra → App registrations", note: "Register an app for personal and work or school accounts, add the Redirect URI above, and allow Mail.Read, Mail.ReadWrite, Mail.Send, User.Read and offline_access. No Client Secret is needed. Sending mail always asks you first." } };
 function oauthBlock(prov, st) {
   const info = OAUTH[prov] || { name: prov, site: "the provider's developer site", note: "" };
   const redirect = NA && NA.openUrl ? "app.assistant://" + prov : location.origin + "/";
@@ -1700,17 +2000,40 @@ function oauthBlock(prov, st) {
     h("div", { class: "row" },
       h("button", { class: "pill solid", type: "button", onclick: connect }, st.connected ? "Connect again" : "Connect " + info.name),
       st.connected ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Disconnect " + info.name + "?")) return; await api("DELETE", "/v1/oauth/" + prov); subRebuild(); } }, "Disconnect") : null),
+    prov === "spotify" ? spotifyTrackingBlock() : null,
   ].filter(Boolean);
 }
-// Email: pick Gmail or Proton Mail. Proton goes through Proton Mail Bridge, so it takes a Bridge user name and password, not a sign-in.
-async function emailBlock() {
-  const st = await api("GET", "/v1/email");
+// Opt-in listening history for the DJ. Off unless the owner turns it on here or in chat.
+function spotifyTrackingBlock() {
+  const box = h("div", { class: "card", style: "margin-top:var(--space-4)", role: "group", "aria-label": "Spotify listening history" });
+  const draw = async () => {
+    const st = await api("GET", "/v1/spotify");
+    box.replaceChildren();
+    if (st.error) { box.append(h("div", { class: "sub", text: st.error.message })); return; }
+    box.append(
+      h("div", { class: "t", text: "Learn my listening" }),
+      h("div", { class: "sub", text: "Checks Spotify about every " + (st.poll_seconds || 30) + " seconds while music plays, and remembers plays, skips and how much of each song you hear. Used for your taste profile and DJ. Stored only on this server." }),
+      h("div", { class: "row", style: "margin-top:var(--space-3)" },
+        h("span", { class: "grow sub", text: st.enabled ? "On · " + (st.plays || 0) + " plays saved" : "Off" }),
+        h("button", { class: "pill" + (st.enabled ? "" : " solid"), type: "button", "aria-pressed": String(!!st.enabled), onclick: async () => {
+          const r = await api("PATCH", "/v1/spotify", { tracking: !st.enabled });
+          if (r.error) return toast(r.error.message, true);
+          draw();
+        } }, st.enabled ? "Turn off" : "Turn on")));
+  };
+  draw();
+  return box;
+}
+// Email: pick Gmail, Outlook or Proton Mail. Proton goes through Proton Mail Bridge, so it takes a Bridge user name and password, not a sign-in.
+async function emailBlock(st, gmailSt) {
+  st = st || await api("GET", "/v1/email");
   if (st.error) return [h("div", { class: "sub", style: "padding:var(--space-3) 0", text: st.error.message })];
   const px = st.proton || {};
   const pick = async which => { const r = await api("PUT", "/v1/email/provider", { provider: which }); if (r.error) return toast(r.error.message, true); subRebuild(); };
   const seg = h("div", { class: "row", style: "gap:var(--space-3);margin:var(--space-4) 0", role: "group", "aria-label": "Email account" },
-    [["gmail", "Gmail"], ["proton", "Proton Mail"]].map(([k, name]) => h("button", { class: "pill" + (st.provider === k ? " solid" : ""), type: "button", "aria-pressed": String(st.provider === k), onclick: () => pick(k) }, name)));
-  if (st.provider !== "proton") return [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Email account" }), seg, ...oauthBlock("gmail", await api("GET", "/v1/oauth/gmail"))];
+    [["gmail", "Gmail"], ["outlook", "Outlook"], ["proton", "Proton Mail"]].map(([k, name]) => h("button", { class: "pill" + (st.provider === k ? " solid" : ""), type: "button", "aria-pressed": String(st.provider === k), onclick: () => pick(k) }, name)));
+  if (st.provider === "gmail") return [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Email account" }), seg, ...oauthBlock("gmail", gmailSt || await api("GET", "/v1/oauth/gmail"))];
+  if (st.provider === "outlook") return [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Email account" }), seg, ...oauthBlock("outlook", await api("GET", "/v1/oauth/outlook"))];
   const user = h("input", { type: "email", placeholder: "you@example.com", value: px.user || "", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge user name" });
   const pass = h("input", { type: "password", placeholder: px.connected ? "Paste a new password to replace it" : "Bridge password", autocomplete: "off", "aria-label": "Bridge password" });
   const host = h("input", { type: "text", value: px.host || "127.0.0.1", autocomplete: "off", autocapitalize: "off", "aria-label": "Bridge address" });
@@ -1754,27 +2077,193 @@ async function oauthCheck() {
   if (link.error) { toast("The sign-in was cancelled (" + link.error + ").", true); return; }
   const r = await api("POST", "/v1/oauth/" + prov + "/finish", { code: link.code, state: link.state });
   toast(r.error ? r.error.message : "Connected.", !!r.error);
-  openSub("Integrations", subIntegrations);
+  openSub("Skills", subIntegrations);
 }
 window.__oauthCheck = oauthCheck;
+const SKILL_ICONS = {
+  calendar: "calendar", computers: "monitor", email: "mail", files: "file",
+  "google-health": "watch", health: "heart", hevy: "dumbbell",
+  "home-assistant": "home", lists: "list", location: "pin",
+  "memory-tools": "archive", phone: "phone", "plugin-maker": "wrench",
+  scheduler: "clock", spotify: "music", terminal: "terminal",
+  weather: "cloudsun", web: "globe",
+};
+// What each shipped skill does, in words for a person. A plugin's own `summary` is written for the model ("Load it when the user shares...") and is not shown.
+const SKILL_BLURBS = {
+  calendar: "See, add and move events, with reminders that can ring.",
+  computers: "Reach the files on your Mac, Windows or Linux computer.",
+  email: "Read and search Gmail, Outlook or Proton Mail. Sending always asks you first.",
+  files: "Browse and manage the files in one folder you allow.",
+  "google-health": "Steps, heart rate and sleep from your Fitbit or Pixel Watch.",
+  health: "Your steps, sleep and heart rate from this phone.",
+  hevy: "Look up your workouts and log a finished one.",
+  "home-assistant": "Control your smart home: lights, switches and scenes.",
+  lists: "Shopping, to-do and your own lists. Add, tick off and share.",
+  location: "Knows the places you visit often, like home and work.",
+  "memory-tools": "Keeps what matters about you and sorts it into folders.",
+  phone: "Open apps, set timers, start calls and directions.",
+  "plugin-maker": "Learns a new ability when it cannot do something yet. It asks you first.",
+  scheduler: "Reminders, alarms and jobs that run at a time or a place.",
+  spotify: "Play music and control Spotify on your devices.",
+  terminal: "Run commands in your work folder. Risky ones ask first.",
+  weather: "Today's weather and a three day outlook for any place.",
+  web: "Read public web pages for you.",
+};
+// A third-party skill has no written blurb: its first sentence, spoken to "you" instead of "the user".
+const skillBlurb = p => SKILL_BLURBS[p.id] || ((String(p.summary || "").match(/^.*?[.!?](?=\s|$)/) || [String(p.summary || "")])[0]).replace(/\bthe user's\b/gi, "your").replace(/\bthe user\b/gi, "you") || "No description";
+const SKILL_NAMES = {
+  "google-health": "Google Health", "home-assistant": "Home Assistant",
+  "memory-tools": "Memory", "plugin-maker": "Skill maker",
+};
+let skillQuery = "", skillFilter = "all";
+const skillOpen = new Set();
+const skillTitle = id => SKILL_NAMES[id] || id.split("-").map(w => w ? w[0].toUpperCase() + w.slice(1) : w).join(" ");
+const skillIcon = id => SKILL_ICONS[id] || "";
+// A skill with no drawn icon (a third-party one) gets a tile with its first letter, never a shared icon.
+const skillMark = (id, name) => skillIcon(id) ? icon(skillIcon(id), 24) : h("span", { class: "skill-letter", "aria-hidden": "true", text: (name || id || "?").trim().slice(0, 1).toUpperCase() });
+// Home Assistant access rules: choose devices and service commands to allow or block. The
+// core enforces these on every read, control and scheduled action.
+function homeAccessBlock() {
+  const box = h("div", { class: "card", style: "margin-top:var(--space-4)" });
+  const draw = async () => {
+    box.replaceChildren(h("div", { class: "sub", text: "Loading Home Assistant devices…" }));
+    const r = await api("GET", "/v1/home-assistant/settings");
+    if (r.error) { box.replaceChildren(h("div", { class: "sub", text: r.error.message })); return; }
+    const st = r.settings || {};
+    const devices = Array.isArray(r.devices) ? r.devices : [];
+    const loadWarning = r.device_error ? h("div", { class: "sub", role: "status", text: "Could not fetch the device list: " + r.device_error + " You can still edit the rules; reconnect to see device names." }) : null;
+    const suggestions = Array.isArray(r.commands) ? r.commands : [];
+    const pickedDevices = new Set(st.devices || []);
+    const pickedCommands = new Set(st.commands || []);
+    const mode = (label, value) => {
+      const sel = h("select", { "aria-label": label },
+        h("option", { value: "off", text: "Off — no restriction", selected: value === "off" }),
+        h("option", { value: "allow", text: "Allow only selected", selected: value === "allow" }),
+        h("option", { value: "block", text: "Block selected", selected: value === "block" }));
+      sel.value = value || "off";
+      return sel;
+    };
+    const deviceMode = mode("Device access", st.device_mode);
+    const commandMode = mode("Command access", st.command_mode);
+    const search = h("input", { type: "search", placeholder: "Filter devices", "aria-label": "Filter Home Assistant devices", autocomplete: "off" });
+    const list = h("div", { class: "skill-tools", style: "max-height:260px;overflow:auto;margin-top:var(--space-2)" });
+    const drawDevices = () => {
+      const q = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      const shown = devices.filter(d => !q || String(d.entity_id).includes(q) || String(d.name || "").toLowerCase().includes(q));
+      if (!shown.length) list.append(h("div", { class: "sub", text: devices.length ? "No devices match." : "No devices came back. Connect Home Assistant first." }));
+      for (const d of shown) {
+        const box = h("input", { type: "checkbox", checked: pickedDevices.has(d.entity_id), "aria-label": "Select " + d.entity_id });
+        box.onchange = () => { if (box.checked) pickedDevices.add(d.entity_id); else pickedDevices.delete(d.entity_id); };
+        list.append(h("label", { class: "skill-tool", style: "cursor:pointer" },
+          h("span", {}, h("b", { text: d.name || d.entity_id }), h("div", { class: "sub", text: d.entity_id + (d.state ? " · " + d.state : "") })), box));
+      }
+    };
+    search.oninput = drawDevices;
+    drawDevices();
+    const custom = h("input", { type: "text", value: [...pickedCommands].filter(c => !suggestions.includes(c)).join(", "), placeholder: "other.command, or turn_off", "aria-label": "Custom blocked or allowed commands", autocomplete: "off", autocapitalize: "none", spellcheck: "false" });
+    const cmds = h("div", { class: "skill-tools", style: "max-height:180px;overflow:auto;margin-top:var(--space-2)" });
+    for (const c of suggestions) {
+      const cb = h("input", { type: "checkbox", checked: pickedCommands.has(c), "aria-label": "Select command " + c });
+      cb.onchange = () => { if (cb.checked) pickedCommands.add(c); else pickedCommands.delete(c); };
+      cmds.append(h("label", { class: "skill-tool", style: "cursor:pointer" }, h("span", { text: c }), cb));
+    }
+    const status = h("div", { class: "sub", role: "status", style: "margin-top:var(--space-2)" });
+    const save = h("button", { class: "pill solid", type: "button", style: "margin-top:var(--space-3)", onclick: async () => {
+      const allCommands = new Set(pickedCommands);
+      for (const c of custom.value.split(",").map(x => x.trim().toLowerCase()).filter(Boolean)) allCommands.add(c);
+      const body = { device_mode: deviceMode.value, devices: [...pickedDevices], command_mode: commandMode.value, commands: [...allCommands] };
+      const x = await api("PATCH", "/v1/home-assistant/settings", body);
+      if (x.error) { status.textContent = x.error.message; return; }
+      status.textContent = "Saved. These rules apply to the assistant and its automations now.";
+      toast("Home Assistant access saved.");
+    } }, "Save access rules");
+    box.replaceChildren(
+      h("div", { class: "t", text: "Device and command access" }),
+      h("div", { class: "sub", text: "Choose what the assistant may see and control. Allow only selected means everything else is refused; block selected refuses just those entries." }),
+      loadWarning,
+      h("div", { class: "sect", style: "margin-top:var(--space-4)", text: "Devices" }), deviceMode, search, list,
+      h("div", { class: "sect", style: "margin-top:var(--space-4)", text: "Service commands" }), commandMode, cmds,
+      h("label", { class: "field", style: "margin-top:var(--space-3)" }, h("span", { text: "Other commands (comma separated)" }), custom),
+      h("div", { class: "sub", style: "margin-top:var(--space-2)", text: "Examples: light.turn_off blocks just that service; turn_off blocks it on every domain; light.* blocks all light commands. An empty allow list allows nothing." }),
+      save, status);
+  };
+  draw();
+  return box;
+}
 async function subIntegrations(b) {
   b.append(skel());
   const [r, sec] = await Promise.all([api("GET", "/v1/plugins"), api("GET", "/v1/secrets")]); b.replaceChildren();
+  if (r.error) {
+    b.append(h("div", { class: "card" }, h("div", { class: "empty", text: r.error.message }),
+      h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Try again")));
+    return;
+  }
+  const items = (r.items || []).slice();
   const have = new Map((sec.items || []).map(x => [x.name, x.updated]));
-  let any = false;
-  for (const p of r.items || []) {
-    const tools = (p.tools || []).map(t => h("div", { class: "kv" }, h("span", {}, h("b", { text: t.name }), h("div", { class: "sub", text: t.desc || (t.tags || []).join(", ") })),
-      (() => { const s = h("select", { "aria-label": "Autonomy for " + p.id + "." + t.name }, ["auto", "ask", "never"].map(l => h("option", { value: l, text: l, selected: l === t.effective }))); s.onchange = async () => { const x = await api("PATCH", "/v1/config", { autonomy: [{ plugin: p.id, tool: t.name, level: s.value }] }); if (x.error) { toast(x.error.message, true); subRebuild(); } }; return s; })()));
-    // Access tokens: only for a plugin that asks for them (needs.secrets in its plugin.yaml).
+  const providers = [...new Set(items.map(p => p.needs && p.needs.oauth).filter(Boolean))];
+  const [oauthPairs, emailSt] = await Promise.all([
+    Promise.all(providers.map(async prov => [prov, await api("GET", "/v1/oauth/" + prov)])),
+    items.some(p => p.id === "email") ? api("GET", "/v1/email") : Promise.resolve(null),
+  ]);
+  const oauth = Object.fromEntries(oauthPairs);
+  const records = items.map(p => {
+    const tools = p.tools || [];
     const prov = p.needs && p.needs.oauth;
-    const connection = p.id === "email" ? await emailBlock() : prov ? oauthBlock(prov, await api("GET", "/v1/oauth/" + prov)) : [];
     const wanted = ((p.needs && p.needs.secrets) || []).filter(n => !prov || !n.startsWith(prov.toUpperCase() + "_"));
-    if (wanted.length || prov) any = true;
+    const missing = wanted.filter(n => !have.has(n));
+    let connected = true;
+    if (p.id === "email") {
+      const st = emailSt || {};
+      connected = st.provider === "proton" ? !!(st.proton && st.proton.connected) : !!(st.gmail && st.gmail.connected);
+    } else if (prov) connected = !!(oauth[prov] && oauth[prov].connected);
+    const off = p.status === "disabled";
+    const needs = !off && (missing.length > 0 || ((prov || p.id === "email") && !connected));
+    const state = off ? "off" : needs ? "setup" : "ready";
+    const badge = off ? "Off" : needs ? "Needs setup" : (prov || p.id === "email") ? "Connected" : "Ready";
+    const name = skillTitle(p.id);
+    const search = [p.id, name, p.summary, SKILL_BLURBS[p.id], ...tools.flatMap(t => [t.name, t.desc, ...(t.tags || [])])].join(" ").toLowerCase();
+    return { p, tools, prov, wanted, missing, connected, needs, state, badge, name, search };
+  }).sort((a, b) => Number(b.needs) - Number(a.needs) || a.name.localeCompare(b.name));
+  const list = h("div", { class: "skill-list" });
+  const count = h("div", { class: "skill-count", role: "status", "aria-live": "polite" });
+  const search = h("input", { type: "search", placeholder: "Search skills or tools", "aria-label": "Search skills or tools", autocomplete: "off", autocapitalize: "none", spellcheck: "false", value: skillQuery });
+  const clear = h("button", { class: "iconbtn", type: "button", "aria-label": "Clear search", hidden: !skillQuery, onclick: () => clearSearch() }, icon("x", 18));
+  const filters = h("div", { class: "seg skill-filters", role: "group", "aria-label": "Filter skills" },
+    [["all", "All"], ["setup", "Needs setup"], ["ready", "Ready"]].map(([k, label]) =>
+      h("button", { type: "button", "data-f": k, "aria-pressed": String(skillFilter === k), text: label, onclick: () => { skillFilter = k; syncFilters(); draw(); } })));
+  const empty = h("div", { class: "card skill-empty", hidden: true },
+    h("span", { class: "chip" }, icon("search", 24)),
+    h("b", { text: "No skills match" }),
+    h("div", { class: "sub", text: "Try another name or tool." }),
+    h("button", { class: "pill", type: "button", onclick: () => clearSearch() }, "Clear search"));
+  function syncFilters() { for (const b of filters.children) b.setAttribute("aria-pressed", String(b.dataset.f === skillFilter)); }
+  function clearSearch() {
+    skillQuery = ""; skillFilter = "all"; search.value = ""; clear.hidden = true; syncFilters(); draw(); search.focus();
+  }
+  function draw() {
+    const qs = skillQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const rec of records) {
+      const matchQ = qs.every(q => rec.search.includes(q));
+      const matchF = skillFilter === "all" || (skillFilter === "setup" ? rec.needs : rec.state === "ready");
+      rec.el.hidden = !(matchQ && matchF);
+      if (matchQ && matchF) shown++;
+    }
+    count.textContent = shown === records.length ? records.length + (records.length === 1 ? " skill" : " skills") : shown + " of " + records.length + " skills";
+    empty.hidden = shown > 0;
+    list.hidden = shown === 0;
+  }
+  search.oninput = () => { skillQuery = search.value; clear.hidden = !search.value; draw(); };
+  search.onkeydown = e => { if (e.key === "Escape" && (search.value || skillFilter !== "all")) { e.preventDefault(); clearSearch(); } };
+  for (const rec of records) {
+    const { p, tools, prov, wanted, needs, state, badge, name } = rec;
+    const connection = p.id === "email" ? await emailBlock(emailSt, oauth.gmail) : prov ? oauthBlock(prov, oauth[prov] || {}) : [];
     const tokens = wanted.length ? [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Access tokens" }), ...wanted.map(name => {
       const isUrl = name.endsWith("_URL"); // an address, not a secret: show it as typed
       const input = h("input", { type: isUrl ? "url" : "password", placeholder: isUrl ? "http://homeassistant.local:8123" : have.has(name) ? "Paste a new value to replace it" : "Paste the value", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": name });
       return h("div", { class: "field" },
-        h("span", {}, h("b", { text: name }), "  ", have.has(name) ? "\u2713 set " + have.get(name).slice(0, 10) : "not set"),
+        h("span", {}, h("b", { text: name }), "  ", have.has(name) ? "✓ set " + (have.get(name) || "").slice(0, 10) : "not set"),
         h("div", { class: "row" }, input,
           h("button", { class: "pill solid", type: "button", onclick: async () => { if (!input.value) return; const x = await api("PUT", "/v1/secrets/" + encodeURIComponent(name), { value: input.value }); if (x.error) return toast(x.error.message, true); input.value = ""; subRebuild(); } }, "Save"),
           have.has(name) ? h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Remove " + name + "?")) return; await api("DELETE", "/v1/secrets/" + encodeURIComponent(name)); subRebuild(); } }, "Remove") : null));
@@ -1782,25 +2271,66 @@ async function subIntegrations(b) {
     const test = p.id === "home-assistant" ? [(() => {
       const out = h("div", { class: "sub", role: "status", style: "margin-top:var(--space-2)" });
       const btn = h("button", { class: "pill solid", type: "button", onclick: async () => {
-        btn.disabled = true; out.textContent = "Testing\u2026";
+        btn.disabled = true; out.textContent = "Testing…";
         const x = await api("POST", "/v1/home-assistant/check");
         btn.disabled = false;
-        out.textContent = x.error ? x.error.message : x.ok ? "\u2713 Connected" + (x.via === "integration" ? " through the integration" : "") + " to " + (x.name || "Home Assistant") + (x.version ? " " + x.version : "") + ", " + x.entities + " devices." : x.message;
+        out.textContent = x.error ? x.error.message : x.ok ? "✓ Connected" + (x.via === "integration" ? " through the integration" : "") + " to " + (x.name || "Home Assistant") + (x.version ? " " + x.version : "") + ", " + x.entities + " devices." : x.message;
       } }, "Test connection");
       const shown = h("div", {});
       const mk = h("button", { class: "pill", type: "button", style: "margin-left:var(--space-2)", onclick: async () => {
         const x = await api("POST", "/v1/nodes", { name: "home-assistant" });
-        if (x.error) return toast(x.error.message + " (Settings, Devices, remove the old home-assistant link first.)", true);
+        if (x.error) return toast(x.error.message + " (Settings, Access, remove the old home-assistant link first.)", true);
         shown.replaceChildren(h("p", { class: "sub", text: "In Home Assistant, add the AssistX integration and paste these two. The token is shown once." }),
           h("div", { class: "secret", text: cfg.base }), h("div", { class: "secret", style: "margin-top:var(--space-2)", text: x.token }),
           h("button", { class: "pill", type: "button", style: "margin-top:var(--space-3)", onclick: () => copyText(x.token) }, "Copy token"));
       } }, "Connect with the Home Assistant integration");
       return h("div", { style: "margin:var(--space-4) 0" }, btn, mk, out, shown);
-    })()] : [];
-    b.append(h("details", { class: "card", open: (wanted.length > 0 && wanted.some(n => !have.has(n))) }, h("summary", { style: "cursor:pointer;list-style:none" }, h("b", { text: p.id }), h("span", { class: "sub", text: " \u00b7 " + p.status + (wanted.length ? " \u00b7 needs " + wanted.length + " token" + (wanted.length > 1 ? "s" : "") : prov && p.id !== "email" ? " \u00b7 sign in needed" : "") }), h("div", { class: "sub", text: p.summary })), connection, tokens, test, tools));
+    })(), homeAccessBlock()] : [];
+    const toolRows = tools.map(t => {
+      const s = h("select", { "aria-label": "Autonomy for " + p.id + "." + t.name }, ["auto", "ask", "never"].map(l => h("option", { value: l, text: l, selected: l === t.effective })));
+      s.onchange = async () => {
+        const before = t.effective;
+        const x = await api("PATCH", "/v1/config", { autonomy: [{ plugin: p.id, tool: t.name, level: s.value }] });
+        if (x.error) { s.value = before; toast(x.error.message, true); return; }
+        t.effective = s.value; toast("Saved.");
+      };
+      return h("div", { class: "skill-tool" },
+        h("div", {}, h("b", { text: t.name }), h("div", { class: "sub", text: t.desc || (t.tags || []).join(", ") || "No description" })),
+        s);
+    });
+    const card = h("details", { class: "skill-card", "data-state": state, open: skillOpen.has(p.id),
+      ontoggle: e => { if (e.target.open) skillOpen.add(p.id); else skillOpen.delete(p.id); } },
+      h("summary", {},
+        h("span", { class: "skill-icon" }, skillMark(p.id, name)),
+        h("span", { class: "skill-main" },
+          h("span", { class: "skill-title" }, h("b", { text: name }), h("span", { class: "skill-badge " + (needs ? "warn" : state === "ready" ? "ok" : ""), text: badge })),
+          h("span", { class: "skill-summary", text: skillBlurb(p) }),
+          devOn() ? h("span", { class: "skill-meta", text: tools.length + (tools.length === 1 ? " tool" : " tools") + (p.version ? " · v" + p.version : "") + (needs ? " · setup needed" : "") }) : null
+        ),
+        h("span", { class: "chev" }, icon("chev", 20))
+      ),
+      h("div", { class: "skill-body" }, connection, tokens, test,
+        h("div", { class: "sect", text: "Tools and permissions" }),
+        tools.length ? h("div", { class: "skill-tools" }, toolRows) : h("div", { class: "empty", text: "This skill has no tools." }),
+        h("p", { class: "sub", text: "auto runs on its own, ask waits for your yes, never blocks the tool." })
+      )
+    );
+    rec.el = card;
+    list.append(card);
   }
-  b.append(h("p", { class: "sub", text: "auto runs on its own, ask waits for your yes, never blocks the tool." }));
-  b.append(h("p", { class: "sub", text: "Tokens and sign-ins are kept on the server and used only by that plugin. The assistant never sees them." }));
+  const help = h("div", { class: "card skill-help" },
+    h("span", { class: "chip" }, icon("chat", 20)),
+    h("div", { class: "grow" }, h("b", { text: "Need a hand?" }), h("div", { class: "sub", text: "Ask the assistant to set up or use a skill." })),
+    h("button", { class: "pill", type: "button", onclick: () => { closeSub(); show("chat"); const m = $("msg"); m.value = "Help me set up "; m.oninput(); m.focus(); } }, "Ask"));
+  b.append(
+    h("div", { class: "skill-head" },
+      h("div", { class: "skill-search" }, icon("search", 20), search, clear),
+      filters),
+    count, list, empty,
+    sec.error ? h("p", { class: "sub", text: "Could not read saved tokens: " + sec.error.message }) : null,
+    help,
+    h("p", { class: "sub", text: "Tokens and sign-ins are kept on the server and used only by that skill. The assistant never sees them." }));
+  draw();
 }
 // What the assistant notices by itself (docs/10, Noticing). Each switch is kept on the server; the phone reads them.
 async function subNoticing(b) {
@@ -1810,7 +2340,7 @@ async function subNoticing(b) {
   const set = async o => { const r = await api("PATCH", "/v1/detected/settings", o); if (r.error) toast(r.error.message, true); subRebuild(); };
   const row = k => toggle(({ leave_home: "Leaving home", gym: "Gym visits", parcel: "Parcels", bill: "Bills", plan: "Plans" })[k] || k, ((s.about || []).find(a => a.key === k) || {}).text, s[k] !== false, v => set({ [k]: v }));
   b.append(h("div", { class: "sect", text: "Places" }), h("div", { class: "card" }, row("leave_home"), row("gym")));
-  b.append(h("p", { class: "sub", text: "Leaving home uses the place named Home. Gym visits need Hevy connected (Integrations) and only ask after 25 minutes or more." }));
+  b.append(h("p", { class: "sub", text: "Leaving home uses the place named Home. Gym visits need Hevy connected (Skills) and only ask after 25 minutes or more." }));
   let ns = null; try { ns = NA && NA.notifyState ? JSON.parse(NA.notifyState()) : null; } catch (e) { ns = null; }
   b.append(h("div", { class: "sect", text: "Phone notifications" }), h("div", { class: "card" }, row("parcel"), row("bill"), row("plan"),
     ns && !ns.allowed ? h("div", { class: "item" }, h("span", { class: "grow sub", text: "The phone needs notification access for these." }), h("button", { class: "pill solid", type: "button", onclick: () => NA.openNotifySettings() }, "Allow")) : null));
@@ -1862,56 +2392,28 @@ async function subPrivacy(b) {
     h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("check", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "Risky actions ask first" }), h("div", { class: "sub", text: "Sending, spending, sharing and deleting need your tap. You can read the exact action first." }))),
     h("div", { class: "safeline" }, h("span", { class: "chip" }, icon("folder", 18)), h("div", { class: "grow" }, h("div", { class: "t", text: "You are in charge" }), h("div", { class: "sub", text: "Read, change or delete memories. Delete heard text here. Export or erase your data." })))));
 }
-// Intelligence: which model, and when it may use the cloud. Keys and per-job models fold away; runs and stats are for developers.
+// Intelligence: Kiro CLI is the only source, with the owner's two model picks.
 async function subIntelligence(b) {
   b.append(skel());
-  const [c, mdl, plug] = await Promise.all([api("GET", "/v1/config"), api("GET", "/v1/models"), api("GET", "/v1/plugins")]); b.replaceChildren();
-  if (mdl && mdl.profiles) {
-    const profs = mdl.profiles;
+  const [c, mdl] = await Promise.all([api("GET", "/v1/config"), api("GET", "/v1/models")]); b.replaceChildren();
+  if (mdl) {
     const save = async body => { const x = await api("PATCH", "/v1/models", body); if (x.error) toast(x.error.message, true); else hap("success"); subRebuild(); };
-    const opt = p => h("option", { value: p.id, text: p.label + (p.ready ? "" : " (needs a key)") + (p.warning ? " ⚠" : ""), selected: mdl.mode === p.id });
-    const mode = h("select", { "aria-label": "Model" }, (mdl.modes || []).map(m => h("option", { value: m.id, text: m.label.split(":")[0], selected: mdl.mode === m.id })), profs.map(opt));
-    mode.onchange = async () => {
-      const p = profs.find(x => x.id === mode.value);
-      if (p && p.warning && !await askConfirm(p.label + "\n\n" + p.warning + "\n\nUse it anyway?", { ok: "Use it" })) { mode.value = mdl.mode; return; }
-      save({ mode: mode.value });
-    };
-    const modeInfo = (mdl.modes || []).find(m => m.id === mdl.mode), cur = profs.find(p => p.id === mdl.mode);
-    const cloud = h("select", { "aria-label": "Cloud model" }, profs.filter(p => !p.local).map(p => h("option", { value: p.id, text: p.label + (p.ready ? "" : " (needs a key)"), selected: mdl.cloud === p.id })));
-    cloud.onchange = () => save({ cloud: cloud.value });
-    const up = h("select", { "aria-label": "Use the cloud" }, [["ask", "Ask me first"], ["auto", "Yes, without asking"], ["never", "Never"]].map(([v, t]) => h("option", { value: v, text: t, selected: mdl.cloud_upgrade === v })));
-    up.onchange = () => save({ cloud_upgrade: up.value });
+    const source = (mdl.sources || []).find(s => s.id === "kiro");
+    const kiro = mdl.kiro || { default: "amazon-ergo", models: [{ id: "amazon-ergo", label: "Amazon Ergo" }, { id: "claude-haiku-5.5", label: "Claude Haiku" }] };
+    const model = h("select", { "aria-label": "Kiro model" }, (kiro.models || []).map(m => h("option", { value: m.id, text: m.label, selected: kiro.default === m.id })));
+    model.onchange = () => save({ source: "kiro", kiro: { default: model.value } });
     b.append(h("div", { class: "card" },
-      h("label", { class: "field" }, h("span", { text: "Model" }), mode),
-      modeInfo ? h("div", { class: "sub", text: modeInfo.label.split(":").slice(1).join(":").trim() }) : null,
-      cur && cur.warning ? h("div", { class: "sub", style: "color:var(--bad)", text: "⚠ " + cur.warning }) : null,
-      toggle("Keep everything on my server", "Chats, memory and health never go to a cloud model. Only local models answer.", !!mdl.local_only, v => save({ local_only: v })),
-      mdl.local_only ? null : h("label", { class: "field", style: "margin-top:var(--space-5)" }, h("span", { text: "Use the cloud for hard things" }), up),
-      mdl.local_only || mdl.cloud_upgrade === "never" ? null : h("label", { class: "field" }, h("span", { text: "Cloud model" }), cloud)));
-    // Folded away: keys for cloud models, and a model for each job.
-    const keyed = profs.filter(p => !p.local && p.key_secret);
-    if (keyed.length) b.append(h("details", { class: "card more" }, h("summary", {}, h("span", { text: "Cloud keys" }), h("small", { text: keyed.filter(p => p.ready).length + " of " + keyed.length + " set" })),
-      h("div", { class: "sub", text: "Kept on your server only." }),
-      keyed.map(p => h("div", { class: "item" }, h("span", { class: "grow" }, h("div", { class: "t", text: p.label }), h("div", { class: "sub", text: p.ready ? (p.key_optional ? "Ready" : "Key set") : "No key yet" })),
-        h("button", { class: "pill", type: "button", onclick: async () => {
-          const k = await askText("Add a key", { body: "Paste the key for " + p.label + ". It is stored on your server only.", secret: true, ok: "Save" }); if (!k) return;
-          const x = await api("PUT", "/v1/secrets/" + p.key_secret, { value: k.trim() }); if (x.error) return toast(x.error.message, true); hap("success"); subRebuild(); } }, p.ready && !p.key_optional ? "Change" : "Add key")))));
-    const pick = (job, cur) => {
-      const s = h("select", { "aria-label": "Model for " + job }, h("option", { value: "", text: "Same as above", selected: !cur }), profs.map(p => h("option", { value: p.id, text: p.label.split(",")[0] + (p.local ? "" : " (cloud)"), selected: cur === p.id })));
-      s.onchange = () => save({ tasks: { [job]: s.value || null } });
-      return s;
-    };
-    const jobs = [...(mdl.tasks || []).map(t => [t.id, t.label, t.model]),
-      ...(plug.items || []).filter(p => p.status === "active" && !["plugin-maker", "memory-tools"].includes(p.id)).map(p => ["plugin:" + p.id, p.id, (mdl.plugin_models || {})[p.id]])];
-    const custom = jobs.filter(j => j[2]).length;
-    b.append(h("details", { class: "card more" }, h("summary", {}, h("span", { text: "Model for each job" }), h("small", { text: custom ? custom + " changed" : "All the same" })),
-      h("div", { class: "sub", text: "Pick a faster model for simple jobs." }),
-      jobs.map(([id, label, cur]) => h("label", { class: "field" }, h("span", { text: label }), pick(id, cur)))));
+      h("div", { class: "t", text: "Kiro CLI" }),
+      h("div", { class: "sub", text: "Answers your chats, memory sorting and jobs." }),
+      source && !source.ready ? h("div", { class: "sub", style: "color:var(--bad);margin-top:var(--space-3)", text: "⚠ " + source.note }) : null,
+      mdl.source === "kiro"
+        ? h("label", { class: "field", style: "margin-top:var(--space-4)" }, h("span", { text: "Model" }), model)
+        : h("button", { class: "pill solid", type: "button", style: "margin-top:var(--space-4)", onclick: () => save({ source: "kiro" }) }, "Use Kiro CLI")));
   }
   // Memory looks after itself. Just say so.
   const night = String(c.dreaming_hour ?? 3).padStart(2, "0") + ":00";
   b.append(h("div", { class: "card" }, h("div", { class: "item", style: "border:0;padding:0" },
-    h("span", { class: "chip" }, icon("brain", 18)),
+    h("span", { class: "chip" }, icon("sparkles", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: "Learns in the background" }),
       h("div", { class: "sub", text: "It sorts what it hears and sees by itself, and only keeps what matters. Tidies up each night at " + night + "." })))));
   if (!devOn()) return;
@@ -2175,7 +2677,8 @@ async function editAutomation(b, j) {
   const profs = ((mdl && mdl.profiles) || []).filter(p => p.ready || p.id === s.model);
   const model = h("select", { "aria-label": "Model" }, [h("option", { value: "", text: "Automatic (follows your main setting)", selected: !s.model }),
     ...profs.map(p => h("option", { value: p.id, text: (p.label || p.id).split(",")[0] + (p.local ? "" : " (cloud)"), selected: s.model === p.id }))]);
-  const quiet = h("select", { "aria-label": "Notifications" }, [["", "Quiet pointer to each report"], ["1", "Stay silent unless it decides to notify me"]].map(([v, t]) => h("option", { value: v, text: t, selected: (s.quiet ? "1" : "") === v })));
+  const curNotify = s.notify === "always" ? "always" : s.notify === "urgent" ? "urgent" : s.quiet ? "quiet" : "";
+  const quiet = h("select", { "aria-label": "Notifications" }, [["always", "Always notify me with the result"], ["urgent", "Notify me only if it is urgent"], ["", "Quiet pointer to each report"], ["quiet", "Stay silent unless it decides to notify me"]].map(([v, t]) => h("option", { value: v, text: t, selected: curNotify === v })));
   const box = h("div", {});
   const showPart = () => box.replaceChildren(parts[kind.value]);
   kind.onchange = showPart; showPart();
@@ -2189,7 +2692,7 @@ async function editAutomation(b, j) {
     h("label", { class: "field" }, h("span", { text: "Notifications" }), quiet),
     h("button", { class: "pill solid", type: "button", style: "margin-top:var(--space-3)", onclick: async () => {
       if (!text.value.trim()) return toast("Say what the assistant should do.", true);
-      const body = { name: name.value.trim() || null, text: text.value.trim(), model: model.value, quiet: quiet.value === "1" };
+      const body = { name: name.value.trim() || null, text: text.value.trim(), model: model.value, quiet: quiet.value === "quiet", notify: quiet.value === "always" || quiet.value === "urgent" ? quiet.value : "default" };
       if (kind.value === "minutes") body.every_minutes = +mins.value;
       else if (kind.value === "daily") { if (!sel.size) return toast("Pick at least one day.", true); body.at = at.value; body.days = [...sel].sort(); }
       else { body.app = appSel.value; body.contains = contains.value.trim(); }
@@ -2209,7 +2712,7 @@ async function subStatus(b) {
   const o = s.overview || {};
   const ago = x => !x ? "never" : x.minutes_ago < 2 ? "just now" : x.minutes_ago < 120 ? x.minutes_ago + " min ago" : x.minutes_ago < 2880 ? Math.round(x.minutes_ago / 60) + " h ago" : Math.round(x.minutes_ago / 1440) + " days ago";
   const row = (k, v, bad) => h("div", { class: "kv" }, h("span", { text: k }), h("b", { text: v, style: bad ? "color:var(--bad)" : "" }));
-  b.append(h("div", { class: "card" }, h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: s.ok && o.power ? "Everything is working" : !o.power ? "AssistX is off" : "Something needs a look" }), h("span", { class: "sub", text: "v" + (o.version || "") }))));
+  b.append(h("div", { class: "card" }, h("div", { class: "cardhead" }, icon("bolt", 22), h("h3", { class: "grow", text: s.ok && o.power ? "Everything is working" : !o.power ? botName() + " is off" : "Something needs a look" }), h("span", { class: "sub", text: "v" + (o.version || "") }))));
   b.append(h("div", { class: "sect", text: "Parts" }), h("div", { class: "card" }, (s.parts || []).map(p => row(String(p.label).split(",")[0], p.ok ? "OK" : p.problem || "Problem", !p.ok))));
   b.append(h("div", { class: "sect", text: "Activity" }), h("div", { class: "card" },
     row("Last location", ago(o.last_location), o.last_location && o.last_location.minutes_ago > 60),
@@ -2227,7 +2730,7 @@ async function subStatus(b) {
     row("Tool sandbox", String(o.sandbox || "?"), o.sandbox === "unavailable"),
     row("Server time", String(o.timezone || ""))));
   b.append(h("div", { class: "row", style: "margin-top:var(--space-3)" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
-    h("button", { class: "pill", type: "button", onclick: () => openSub("Setup steps", subSetup) }, "Setup steps")));
+    h("button", { class: "pill", type: "button", onclick: () => openSub("Set up", subSetup) }, "Set up")));
 }
 
 /* ---------- first-run checklist ---------- */
@@ -2243,8 +2746,8 @@ async function setupItems(light) {
   const named = ((places && places.items) || []).some(p => p.named_by === "user" && /home/i.test(p.name || ""));
   const localReady = models && (models.profiles || []).some(p => p.local && p.ready);
   const L = [];
-  L.push({ id: "server", label: "Connected to your server", hint: "The phone can reach it.", ok: !!(models && !models.error), fix: () => openSub("General", subGeneral), fixText: "Connection" });
-  L.push({ id: "power", label: "AssistX is switched on", hint: "The switch in Settings, General.", ok: !power || power.on !== false, fix: async () => { await api("PUT", "/v1/power", { on: true }); }, fixText: "Turn on" });
+  L.push({ id: "server", label: "Connected to your server", hint: "The phone can reach it.", ok: !!(models && !models.error), fix: () => openSub("Connection", subConnection), fixText: "Connection" });
+  L.push({ id: "power", label: botName() + " is switched on", hint: "The switch at the top of Settings.", ok: !power || power.on !== false, fix: async () => { await api("PUT", "/v1/power", { on: true }); }, fixText: "Turn on" });
   L.push({ id: "models", label: "A model is ready", hint: status && !status.ok ? "Open Status to see what is down." : "A model on your server answers.", ok: !!localReady && (!status || status.ok), fix: () => openSub("Status", subStatus), fixText: "Status" });
   if (nat) {
     L.push({ id: "notifications", label: "Notifications allowed", hint: whyOf("notifications"), ok: !!st.notifications, fix: need("notifications"), fixText: "Allow" });
@@ -2263,7 +2766,7 @@ async function setupItems(light) {
   if (nat) {
     L.push({ id: "listener", label: "Phone notifications (optional)", hint: whyOf("listener"), ok: !!st.listener, optional: true, fix: need("listener"), fixText: "Allow" });
     L.push({ id: "contacts", label: "Contacts (optional)", hint: whyOf("contacts"), ok: !!st.contacts, optional: true, fix: need("contacts"), fixText: "Allow" });
-    L.push({ id: "assistant", label: "Phone assistant (optional)", hint: "Hold home to talk to AssistX, or say a wake word.", ok: !!st.assistant, optional: true, fix: () => openSub("Voice", subVoice), fixText: "Voice" });
+    L.push({ id: "assistant", label: "Phone assistant (optional)", hint: "Hold home to talk to " + botName() + ", or say a wake word.", ok: !!st.assistant, optional: true, fix: () => openSub("Voice", subVoice), fixText: "Voice" });
   }
   const sk = setupSkipped();
   L.forEach(i => { i.skipped = !i.ok && i.optional && sk.has(i.id); i.done = i.ok || i.skipped; });
@@ -2277,7 +2780,7 @@ async function setupCard() {
   if (done === L.length) return null;
   return h("div", { class: "card" }, h("div", { class: "cardhead" }, icon("check", 24), h("h3", { class: "grow", text: "Finish setting up" }), h("span", { class: "sub", text: done + " of " + L.length })),
     h("p", { class: "sub flush", text: L.filter(i => !i.done && !i.optional).length ? "A few things need a tap so everything works properly." : "Only optional things are left." }),
-    h("button", { class: "pill solid", type: "button", onclick: () => openSub("Setup steps", subSetup) }, "Open setup steps"));
+    h("button", { class: "pill solid", type: "button", onclick: () => openSub("Set up", subSetup) }, "Open Set up"));
 }
 async function subSetup(b) {
   b.append(skel());
@@ -2292,11 +2795,11 @@ async function subSetup(b) {
       h("button", { class: "pill solid", type: "button", onclick: async () => { await i.fix(); setupLight.at = 0; setTimeout(() => subRebuild(), 600); } }, i.fixText || "Fix")));
   const isPerm = i => PERMS.some(p => p.id === i.id);
   const grp = (name, list) => list.length ? [h("div", { class: "sect", text: name }), h("div", { class: "card list" }, list.map(row))] : [];
-  b.append(...grp("Needed", L.filter(i => !i.optional && !isPerm(i))), ...grp("Allow permissions for AssistX to run", L.filter(i => !i.optional && isPerm(i))), ...grp("Optional", L.filter(i => i.optional)));
+  b.append(...grp("Needed", L.filter(i => !i.optional && !isPerm(i))), ...grp("Allow permissions for " + botName() + " to run", L.filter(i => !i.optional && isPerm(i))), ...grp("Optional", L.filter(i => i.optional)));
   b.append(h("div", { class: "row", style: "margin-top:var(--space-3)" }, h("button", { class: "pill", type: "button", onclick: () => subRebuild() }, "Check again"),
     h("button", { class: "pill", type: "button", onclick: () => openSub("Status", subStatus) }, "Status")));
 }
-window.__setupChanged = () => { setupLight.at = 0; if (window.__permsRefresh) window.__permsRefresh(); if (!$("subpage").hidden && $("subTitle").textContent === "Setup steps" && subRebuild) subRebuild(); };
+window.__setupChanged = () => { setupLight.at = 0; if (window.__permsRefresh) window.__permsRefresh(); if (!$("subpage").hidden && $("subTitle").textContent === "Set up" && subRebuild) subRebuild(); };
 
 /* ---------- alarms and sounds ---------- */
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -2373,7 +2876,7 @@ async function planCalendar(body, gen) {
   for (const e of evs) (byDay[e.start.slice(0, 10)] ||= []).push(e);
   // Reminders, alarms and clock-time tasks that are not part of an event. One-off ones sit on the day they go off; repeating
   // ones (every day, chosen days, every week) sit on every day they apply, so "every day" shows on every day of the month.
-  const remBy = repeatsByDay((jobs.items || []).filter(j => j.status === "active" && !j.event_id), start, later);
+  const remBy = repeatsByDay((jobs.items || []).filter(j => j.status === "active" && !j.event_id && !builtInJob(j)), start, later);
   const draw = () => {
     const today = ymd(new Date()), keep = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k;
     const grid = h("div", { class: "cal", role: "group", "aria-label": first.toLocaleDateString([], { month: "long", year: "numeric" }) },
@@ -2403,12 +2906,13 @@ async function planCalendar(body, gen) {
       h("span", { class: "chip" }, icon(j.kind === "alarm" ? "clock" : "bell", 18)),
       h("span", { class: "grow" }, h("div", { class: "t", text: j.kind === "task" ? (j.name || j.text) : j.text }),
         h("div", { class: "sub", text: hm12(j.next_run_local.slice(11, 16)) + " \u00b7 " + (j.kind === "alarm" ? "alarm" : j.kind === "task" ? "automation" : j.ring ? "rings" : "reminder") + (j.skipped ? " \u00b7 skipped today" : j.repeats ? " \u00b7 repeats" : "") })), icon("chev", 18));
+    // Events and the day's alarms, reminders and automations in one list, in time order (all-day first).
     const rows = [
-      ...dayEvs.map(e => e.repeat !== "none" ? (e.skipped ? withAction(evRow(e), "Restore", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel, undo: true }), true)
-        : withAction(evRow(e), "Skip this day", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel }))) : evRow(e)),
-      ...dayRem.map(j => j.repeats ? (j.skipped ? withAction(jobRow(j), "Restore", () => api("POST", "/v1/jobs/" + j.id + "/skip", { date: calSel, undo: true }), true)
-        : withAction(jobRow(j), "Skip this day", () => api("POST", "/v1/jobs/" + j.id + "/skip", { date: calSel }))) : jobRow(j)),
-    ];
+      ...dayEvs.map(e => ({ at: e.all_day ? "00:00" : e.start.slice(11, 16), row: e.repeat !== "none" ? (e.skipped ? withAction(evRow(e), "Restore", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel, undo: true }), true)
+        : withAction(evRow(e), "Skip this day", () => api("POST", "/v1/calendar/events/" + e.event_id + "/skip", { date: calSel }))) : evRow(e) })),
+      ...dayRem.map(j => ({ at: j.next_run_local.slice(11, 16), row: j.repeats ? (j.skipped ? withAction(jobRow(j), "Restore", () => api("POST", "/v1/jobs/" + j.id + "/skip", { date: calSel, undo: true }), true)
+        : withAction(jobRow(j), "Skip this day", () => api("POST", "/v1/jobs/" + j.id + "/skip", { date: calSel }))) : jobRow(j) })),
+    ].sort((a, b) => a.at.localeCompare(b.at)).map(x => x.row);
     const dayCard = h("div", { class: "card" },
       h("div", { class: "cardhead" }, h("h3", { class: "grow", text: dayName(calSel) }), h("button", { class: "link", type: "button", onclick: () => editEvent(null, calSel) }, icon("plus", 16), "Add")),
       rows.length ? rows : h("div", { class: "empty", text: "Nothing planned. Tap Add, or ask the assistant." }));
@@ -2822,35 +3326,49 @@ async function subComputers(b) {
 
 async function subDevices(b) {
   b.append(skel());
-  const r = await api("GET", "/v1/tokens"); b.replaceChildren();
+  const [r, dv] = await Promise.all([api("GET", "/v1/tokens"), api("GET", "/v1/devices").catch(() => ({}))]); b.replaceChildren();
+  const signedIn = dv && Array.isArray(dv.items) ? dv.items : null; // accounts: where you are signed in (the same list as Today)
+  const dev = devOn();
+  const scopeName = { owner: "Owner", client: "Full app", device: "Recorder only", trigger: "Trigger only", node: "Computer" };
+  const isApi = t => !["owner", "client"].includes(t.scope); // a key made for a script or a recorder, not a person's sign-in
+  const kindOf = ua => /okhttp|Android|wv\)/i.test(ua || "") ? "android" : /Mozilla\//.test(ua || "") ? "browser" : "";
+  const fresh = t => !t.revoked && t.last_seen && Date.now() - new Date(t.last_seen).getTime() < 120000;
+  const list = (r.items || []).slice().sort((x, y) => (y.last_seen || "").localeCompare(x.last_seen || "") || (y.created || "").localeCompare(x.created || ""));
+  const live = list.filter(t => dev || !t.revoked);
+  // A token: shown as a device when it is a sign-in, as a key when it is for a script or a recorder. Ids and counts only in developer mode.
+  const tokenRow = t => {
+    const api_ = isApi(t), name = t.label || (api_ ? "Key" : "Device"), on = fresh(t);
+    const out = t.revoked ? null : h("button", { class: "pill bad", type: "button", "aria-label": (api_ ? "Revoke " : "Sign out ") + name, text: api_ ? "Revoke" : "Sign out", onclick: async () => {
+      if (!await askConfirm(api_ ? "Revoke " + name + "?\nAnything using this key stops working." : "Sign out " + name + "?\nThat device is signed out here. It has to sign in again to use your assistant.", { ok: api_ ? "Revoke" : "Sign out", danger: true })) return;
+      const x = await api("DELETE", "/v1/tokens/" + t.id); if (x && x.error) return toast(x.error.message || "Could not do that.", true);
+      toast((api_ ? "Revoked " : "Signed out ") + name + "."); subRebuild(); } });
+    const what = [api_ ? scopeName[t.scope] || t.scope : "", t.revoked ? (api_ ? "Revoked" : "Signed out") : t.last_seen ? (on ? "Active now" : "Last active " + agoText(t.last_seen)) : "Never used"].filter(Boolean).join(" \u00b7 ");
+    return h("div", { class: "devrow" + (t.revoked ? " revoked" : "") }, h("span", { class: "chip" + (on ? " on" : "") }, icon(api_ ? "key" : DEV_ICON[kindOf(t.user_agent)] || "device", 18)),
+      h("span", { class: "grow" }, h("div", { class: "t", text: name }), h("div", { class: "sub", text: what }),
+        dev ? h("div", { class: "sub mono", text: t.id + " \u00b7 " + (t.uses || 0) + " requests \u00b7 added " + (t.created || "").slice(0, 10) }) : null), out);
+  };
+  const people = signedIn ? [] : live.filter(t => !isApi(t)), keys = live.filter(isApi);
+  if (signedIn) {
+    b.append(h("div", { class: "sect", text: signedIn.length + (signedIn.length === 1 ? " device" : " devices") + " signed in" }),
+      h("div", { class: "card devices" }, signedIn.length ? signedIn.map(d => deviceRow(d, subRebuild)) : h("div", { class: "empty", text: "No devices yet." })));
+  } else {
+    const n = people.filter(t => !t.revoked).length, on = people.filter(fresh).length;
+    b.append(h("div", { class: "sect", text: n + (n === 1 ? " device" : " devices") + (on ? " \u00b7 " + on + " online now" : "") }),
+      h("div", { class: "card devices" }, people.length ? people.map(tokenRow) : h("div", { class: "empty", text: "No devices yet." })));
+  }
+  // Keys for scripts and recorders are for people who run things themselves: with accounts they stay behind developer mode.
+  if (keys.length && (dev || !signedIn)) b.append(h("div", { class: "sect", text: "Keys" }), h("div", { class: "card devices" }, keys.map(tokenRow)));
+  if (signedIn && !dev) return b.append(h("div", { class: "sect", text: "Add a device" }), h("div", { class: "card" }, h("p", { class: "sub", text: "Install the app on the new device and sign in with your username and password. It then shows up here." })));
   const label = h("input", { type: "text", placeholder: "Name, like pixel", "aria-label": "Device name" });
   const scope = h("select", { "aria-label": "Access" }, h("option", { value: "device", text: "Recorder only" }), h("option", { value: "client", text: "Full app access" }));
   const shown = h("div", {});
-  b.append(h("div", { class: "card" }, h("label", { class: "field" }, h("span", { text: "New device" }), label), h("label", { class: "field" }, h("span", { text: "Access" }), scope),
+  b.append(h("div", { class: "sect", text: signedIn ? "New key" : "Add a device" }), h("div", { class: "card" }, h("label", { class: "field" }, h("span", { text: signedIn ? "Name" : "New device" }), label), h("label", { class: "field" }, h("span", { text: "Access" }), scope),
     h("button", { class: "pill solid", type: "button", onclick: async () => {
       const x = await api("POST", "/v1/tokens", { scope: scope.value, label: label.value.trim() || "device" });
       if (x.error) return toast(x.error.message, true);
       shown.replaceChildren(h("p", { class: "sub", text: "Copy this token into the phone app now. It is shown once." }), h("div", { class: "secret", text: x.token }),
-        h("button", { class: "pill", type: "button", style: "margin-top:var(--space-3)", onclick: () => copyText(x.token) }, "Copy"));
-    } }, "Create token"), shown));
-  const ago = iso => { if (!iso) return "never"; const sec = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); if (sec < 60) return "just now"; if (sec < 3600) return Math.round(sec / 60) + " min ago"; if (sec < 86400) return Math.round(sec / 3600) + " h ago"; return Math.round(sec / 86400) + " d ago"; };
-  const kind = ua => /okhttp|Android|wv\)/i.test(ua) ? "Android app" : /iPhone|iPad/i.test(ua) ? "iPhone / iPad" : /Mac OS/i.test(ua) ? "Mac browser" : /Windows/i.test(ua) ? "Windows browser" : /Linux/i.test(ua) ? "Linux browser" : /curl/i.test(ua) ? "curl" : ua ? ua.slice(0, 40) : "unknown";
-  const scopeName = { owner: "Owner", client: "Full app", device: "Recorder", trigger: "Trigger" };
-  const list = (r.items || []).slice().sort((x, y) => (y.last_seen || "").localeCompare(x.last_seen || "") || (y.created || "").localeCompare(x.created || ""));
-  const live = list.filter(t => !t.revoked && t.last_seen && Date.now() - new Date(t.last_seen).getTime() < 120000).length;
-  b.append(h("div", { class: "sect", text: (() => { const n = list.filter(t => !t.revoked).length; return n + (n === 1 ? " device" : " devices") + " \u00b7 " + live + " online now"; })() }));
-  const row = t => {
-    const on = !t.revoked && t.last_seen && Date.now() - new Date(t.last_seen).getTime() < 120000;
-    return h("div", { class: "item" + (t.revoked ? " revoked" : "") },
-      h("span", { class: "chip" + (on ? " on" : "") }, icon("phone", 18)),
-      h("span", { class: "grow" },
-        h("div", { class: "t", text: (t.label || t.id) + " \u00b7 " + (scopeName[t.scope] || t.scope) }),
-        h("div", { class: "sub", text: t.revoked ? "Revoked" : (on ? "Online \u00b7 " : "Last ping ") + ago(t.last_seen) }),
-        h("div", { class: "sub", text: kind(t.user_agent) + " \u00b7 " + (t.uses || 0) + " requests" }),
-        h("div", { class: "sub", text: "Added " + (t.created || "").slice(0, 10) + " \u00b7 " + t.id })),
-      t.revoked ? null : h("button", { class: "pill bad", type: "button", onclick: async () => { if (!await askConfirm("Revoke " + (t.label || t.id) + "? That device stops working.")) return; await api("DELETE", "/v1/tokens/" + t.id); subRebuild(); } }, "Revoke"));
-  };
-  b.append(h("div", { class: "card" }, list.length ? list.map(row) : h("div", { class: "empty", text: "No devices yet." })));
+        h("div", { class: "row" }, h("button", { class: "pill", type: "button", onclick: () => copyText(x.token) }, "Copy")));
+    } }, signedIn ? "Create key" : "Create token"), shown));
 }
 async function subInsights(b) {
   b.append(skel());
@@ -3128,19 +3646,20 @@ const dropLive = tb => { const n = takeLive(tb); if (n) n.remove(); };
 function turnBlock(id) {
   if (turns[id]) return turns[id];
   typing(false);
-  const st = h("span", { class: "st", text: "Working…" }), info = h("span", { text: "", title: "turn " + id.slice(-6) }), steps = h("div", { class: "steps" });
+  const st = h("span", { class: "st", text: "Working…" }), info = h("span", { text: "", title: devOn() ? "turn " + id.slice(-6) : "" }), steps = h("div", { class: "steps" });
   const d = h("details", { class: "turn running" }, h("summary", {}, st, info), steps); d.open = opt("expand", false);
   $("log").append(d); setChatState(); typing(true); follow();
   return (turns[id] = { d, st, info, steps, t0: Date.now(), final: false });
 }
 function step(tb, kind, label, body, cls) {
-  tb.steps.append(h("div", { class: "step " + (cls || "") }, h("span", { class: "t", text: ((Date.now() - tb.t0) / 1000).toFixed(1) + "s" }),
+  tb.steps.append(h("div", { class: "step " + (cls || "") + (devOn() ? "" : " plain") }, devOn() ? h("span", { class: "t", text: ((Date.now() - tb.t0) / 1000).toFixed(1) + "s" }) : null,
     h("div", {}, h("span", { class: "k", text: kind + " " }), label, body !== undefined && body !== "" ? h("pre", { text: short(body) }) : null))); follow();
 }
 function endTurn(tb, status, tokens) {
   tb.final = true; typing(false); setRunning(false);
   tb.d.className = "turn " + status; tb.st.textContent = ({ done: "Done", error: "Stopped", cancelled: "Cancelled" })[status] || status;
-  tb.info.textContent = ((Date.now() - tb.t0) / 1000).toFixed(1) + "s" + (tokens ? " \u00b7 " + tokens + " tokens" : "");
+  // Seconds and token counts are for developer mode; everyone else sees just "Done".
+  tb.info.textContent = devOn() ? ((Date.now() - tb.t0) / 1000).toFixed(1) + "s" + (tokens ? " \u00b7 " + tokens + (tokens === 1 ? " token" : " tokens") : "") : "";
   if (!opt("expand", false)) tb.d.open = false;
 }
 async function showActions(id, tb) {
@@ -3412,7 +3931,6 @@ function shareCard(marker, t) {
   $("cards").prepend(c); follow();
 }
 window.__shared = async (kind, t) => { if (!cfg.tok) return showConnect(); if (!(await newThread())) return; shareCard(kind === "photo" ? "[photo text]" : "[shared text]", t); };
-$("srch").append(icon("search", 24));
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
 const nativeMic = !!(NA && NA.hasDictation && NA.hasDictation());
 let dictBase = "";
@@ -3462,19 +3980,23 @@ function applyOpts() {
 /* ---------- connect, sign in, accounts (docs/15) ---------- */
 // Step 1: the server and its password (the server token). Step 2: an account on it. The server token is kept only
 // in memory, only while you set up or manage accounts; the phone keeps just the account's own token.
-let srvTok = "", acctMode = false;
+let srvTok = ""; // a bearer for the sign-in calls, only if one is already held (older servers)
 const fld = (label, input) => h("label", { class: "field" }, h("span", { text: label }), input);
 // ac: the autofill hint ("username", "current-password", "new-password"), so a password manager can help. "off" for codes.
 const inp = (type, ph, val, ac) => h("input", { type, placeholder: ph || "", value: val || "", autocomplete: ac || "off", name: ac && ac !== "off" ? ac : null, autocapitalize: "none", spellcheck: "false" });
 let errN = 0;
-const errLine = () => h("p", { class: "sub cx-err", id: "cxerr" + (++errN), role: "alert", style: "color:var(--bad);min-height:1.3em;margin:var(--space-2) 0" });
+const errLine = () => h("p", { class: "sub cx-err", id: "cxerr" + (++errN), role: "alert" });
 function connectView(...kids) { connectPage(kids, null); }
-// A connect page, set up like a phone's first-run screens: a step bar (1 server, 2 code, 3 account, 4 permissions),
+// A connect page, set up like a phone's first-run screens: a step bar (1 server, 2 account, 3 permissions),
 // the content sliding in (forward from the right, back from the left), and a footer row pinned to the bottom.
 let cxStep = 0;
+// While the sign-in screens show, the app behind them is out of reach of the keyboard and of screen readers.
+function appBehind(away) {
+  for (const id of ["views", "tabs", "subpage", "sidefoot"]) { const e = $(id); if (!e) continue; e.inert = away; if (away) e.setAttribute("aria-hidden", "true"); else e.removeAttribute("aria-hidden"); }
+}
 function connectPage(kids, foot, step) {
-  const c = $("connect"), from = cxStep; step = step || from || 1; cxStep = step;
-  const bar = h("div", { class: "cx-steps", role: "img", "aria-label": "Step " + step + " of 4" }, [1, 2, 3, 4].map(n => h("i", { class: n < step || (n === step && from === step) ? "on" : "" })));
+  const c = $("connect"), from = cxStep; step = step || from || 1; cxStep = step; appBehind(true);
+  const bar = h("div", { class: "cx-steps", role: "img", "aria-label": "Step " + step + " of 3" }, [1, 2, 3].map(n => h("i", { class: n < step || (n === step && from === step) ? "on" : "" })));
   const main = h("div", { class: "cx-main cx-in", style: "--cx-dx:" + (step < from ? "-28px" : "28px") }, bar, ...kids);
   c.replaceChildren(h("div", { class: "cx-bar", "aria-hidden": "true" }), main, foot ? h("div", { class: "cx-foot cx-in" }, ...foot) : "");
   clearTimeout(cxLeave); c.classList.remove("busy", "cx-leave"); c.hidden = false; c.scrollTop = 0;
@@ -3488,17 +4010,18 @@ function leaveConnect() {
   // A new account gets the permissions steps first. Everyone gets the tour offer once, after leaving the
   // connect screens. Sign-in and account recovery never force the first-run flow.
   clearTimeout(cxLeave); cxLeave = setTimeout(() => {
-    c.hidden = true; c.classList.remove("cx-leave");
+    c.hidden = true; c.classList.remove("cx-leave"); appBehind(false);
     if (cfg.tok && !localStorage.getItem("tourAsked")) setTimeout(tourWelcome, 700);
   }, 480);
 }
-// The first thing a new phone sees: the logo draws itself, "Welcome to AssistX", then it fades into the connect screen.
+// The first thing a new phone sees: the logo draws itself, "Welcome to" and the display name, then it fades into the connect screen.
 function splash(next) {
   const quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const s = h("div", { id: "splash", role: "img", "aria-label": "Welcome to AssistX" });
+  const s = h("div", { id: "splash", role: "img", "aria-label": "Welcome to " + botName() });
   s.innerHTML = '<svg class="sp-logo" viewBox="0 0 108 108" width="104" height="104" aria-hidden="true"><rect x=".5" y=".5" width="107" height="107" rx="28" fill="#0A0A0A" stroke="var(--line)"/>'
     + '<path class="sp-ring" d="M54,30 A24,24 0 1,1 33.2,42" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/><circle class="sp-dot" cx="33.2" cy="42" r="8" fill="#fff"/></svg>'
-    + '<p class="sp-hi">Welcome to</p><h1 class="sp-name">AssistX</h1>';
+    + '<p class="sp-hi">Welcome to</p><h1 class="sp-name"></h1>';
+  s.querySelector(".sp-name").textContent = botName();
   $("app").append(s);
   // The welcome fades away first; the connect screen slides in as it finishes.
   setTimeout(() => { s.classList.add("out"); setTimeout(() => { next(); s.remove(); }, quick ? 0 : 420); }, quick ? 700 : 2100);
@@ -3511,25 +4034,66 @@ async function run(btn, fn) {
 }
 const shake = el => { el.classList.remove("cx-shake"); void el.offsetWidth; el.classList.add("cx-shake"); };
 // An error says it in words with an icon, is tied to the field, and clears when the person types again.
+// The message moves to sit directly under the field it is about (or the list of servers); with no field it goes back to its place.
 const fail = (err, el, text) => {
+  if (!err._home && err.parentNode) err._home = { parent: err.parentNode, next: err.nextSibling };
+  const host = el && el.closest ? el.closest(".field, .tog, .srvlist") : null;
+  if (host && host.parentNode) { host.after(err); err.classList.add("under"); }
+  else if (err._home && err._home.parent.isConnected) { err._home.parent.insertBefore(err, err._home.next && err._home.next.parentNode === err._home.parent ? err._home.next : null); err.classList.remove("under"); }
+  err.classList.remove("note");
   err.replaceChildren(icon("alert", 16), h("span", { text })); if (el) shake(el);
   if (el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) { el.setAttribute("aria-invalid", "true"); el.setAttribute("aria-describedby", err.id);
     el.addEventListener("input", () => { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); }, { once: true }); }
 };
+// The sign-in calls need no Authorization header. A bearer is sent only if one is already held (srvTok), for older servers.
 async function srv(method, path, body) {
-  try { const r = await fetch(cfg.base + path, { method, headers: { Authorization: "Bearer " + srvTok, "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  try { const r = await fetch(cfg.base + path, { method, headers: Object.assign({ "Content-Type": "application/json" }, srvTok ? { Authorization: "Bearer " + srvTok } : {}), body: body && JSON.stringify(body) });
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) }; } catch (e) { return { ok: false, status: 0, data: { error: { message: "Cannot reach the server." } } }; }
 }
 const why = x => (x.data && x.data.error && x.data.error.message) || "Something went wrong.";
-const SAC_MIN = 25, PORT = 8790;
+const PORT = 8790;
 const footLink = (text, fn) => h("button", { class: "link", type: "button", text, onclick: fn });
-const switchServer = () => footLink("Switch home server", () => showConnect());
-// "home-server", "192.168.1.20", "assist.example.com:8443", "https://x.y" -> the addresses to try, most likely first.
-function candidates(raw) {
-  let a = raw.trim().replace(/\/+$/, ""); if (!a) return [];
-  if (/^https?:\/\//i.test(a)) return [a];
-  return /:\d+$/.test(a) ? ["http://" + a, "https://" + a] : ["http://" + a + ":" + PORT, "https://" + a, "http://" + a];
+const switchServer = () => footLink("Change server", () => showConnect());
+// What kind of device this is, and a name a person can read in the Access list ("Pixel 8 (app)", "Chrome on Mac").
+function deviceInfo() {
+  const ua = navigator.userAgent || "";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux|X11/.test(ua) ? "Linux" : "";
+  const kind = window.__desktopShell ? "desktop" : NA ? "android" : "browser";
+  if (kind === "desktop") return { kind, label: "Desktop app" + (os ? " on " + os : "") };
+  if (kind === "android") { const m = /Android [\d.]+; ([^;)]+?)(?: Build|[;)])/.exec(ua); return { kind, label: (m && m[1].trim() !== "K" ? m[1].trim() : "Android phone") + " (app)" }; }
+  const br = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  return { kind, label: br + (os ? " on " + os : "") };
 }
+// Servers used before, newest first. Only addresses are kept here, never a token or a password.
+const knownServers = () => { try { const l = JSON.parse(localStorage.getItem("servers") || "[]"); return Array.isArray(l) ? l.filter(x => x && typeof x.base === "string").slice(0, 5) : []; } catch (e) { return []; } };
+function rememberServer(base, name, via) {
+  const rest = knownServers().filter(x => x.base !== base);
+  localStorage.setItem("servers", JSON.stringify([{ base, name: name || "", via: via || "", last: Date.now() }, ...rest].slice(0, 5)));
+}
+function forgetServer(base) { localStorage.setItem("servers", JSON.stringify(knownServers().filter(x => x.base !== base))); }
+// Tailscale addresses: a MagicDNS name (.ts.net) or a carrier-grade NAT address (first number 100, second 64 to 127).
+function viaOf(base, via) {
+  if (via === "tailscale" || via === "wifi") return via;
+  let u; try { u = new URL(base); } catch (e) { return ""; }
+  const host = u.hostname.toLowerCase(), m = host.match(/^100\.(\d+)\.\d+\.\d+$/);
+  return host.endsWith(".ts.net") || (m && +m[1] >= 64 && +m[1] <= 127) ? "tailscale" : "";
+}
+const hostOfBase = base => String(base || "").replace(/^https?:\/\//, "");
+// What a person types ("192.168.1.20", "home-server", "my-box.tailnet.ts.net", "assist.example.com:8443", "https://x.y/") -> the addresses to try, most likely first.
+// A plain http:// address is never requested unless it is inside a private network (see privateHost): the first request would already be in the clear.
+function candidates(raw) {
+  const a = raw.trim().replace(/\s+/g, "").replace(/\/+$/, ""); if (!a) return [];
+  const full = /^https?:\/\//i.test(a); let u;
+  try { u = new URL(full ? a : "http://" + a); } catch (e) { return []; }
+  if (!u.hostname || /[^\w.\-\[\]:]/.test(u.hostname)) return [];
+  const hasPort = !!u.port;
+  const list = full ? (hasPort || u.protocol === "https:" ? [u.origin] : [u.origin, "http://" + u.hostname + ":" + PORT])
+    : hasPort ? ["http://" + u.host, "https://" + u.host] : ["http://" + u.hostname + ":" + PORT, "https://" + u.hostname, "http://" + u.hostname];
+  return list.filter(b => !/^http:/i.test(b) || privateHost(b));
+}
+const OPEN_MSG = "That address is on the open internet. Use https:// there, or reach the server through Tailscale.";
+// The person typed http:// for a host outside a private network: say so at once, send nothing.
+function openHttp(raw) { const a = raw.trim().replace(/\s+/g, ""); if (!/^http:\/\//i.test(a)) return false; try { return !privateHost(new URL(a).origin); } catch (e) { return false; } }
 // The handshake: the address answers /v1/health and says it is AssistX (older servers: an accounts-or-model answer).
 async function hello(base) {
   try { const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
@@ -3554,112 +4118,151 @@ function privateHost(base) {
   if (h.includes(":")) { const first = h.split(":")[0]; return /^f[cd]/.test(first) || first === "fe80" || first === "fe8" || /^fe[89ab]/.test(first); }
   return false;
 }
-async function useServer(base, err, el) {
+// A server answered. Remember it, then go on: accounts ask for a name and password; an older one-owner server asks for its token.
+async function useServer(base, err, status, el, meta = {}) {
   err.textContent = "";
-  if (/^http:/i.test(base) && !privateHost(base)) return fail(err, el, "That address is on the open internet. Use https:// there, or reach the server through Tailscale.");
-  const j = await hello(base);
-  if (!j) return fail(err, el, "No AssistX server answered at that address.");
-  cfg.base = base; health = j; sessionStorage.setItem("base", base); showSac();
+  if (/^http:/i.test(base) && !privateHost(base)) return fail(err, el, OPEN_MSG);
+  status.textContent = "Checking " + hostOfBase(base) + "\u2026";
+  const j = await hello(base); status.textContent = "";
+  if (!j) return fail(err, el, "No server answered at " + hostOfBase(base) + ". Check the address, and that the server is on.");
+  cfg.base = base; health = j; window.__acct = !!j.accounts; sessionStorage.setItem("base", base);
+  rememberServer(base, meta.name || "", viaOf(base, meta.via));
+  if (!j.accounts) return showToken();
+  showAccount("in", j.setup ? "This server has no accounts yet. Ask its owner to invite you." : "");
 }
-// Step 1: which server. Type an address, or pick one found on the phone's Wi-Fi.
+const viaBadge = via => via === "tailscale" ? h("span", { class: "srv-badge ts" }, icon("tailnet", 12), "Tailscale") : via === "wifi" ? h("span", { class: "srv-badge" }, icon("wifi", 12), "Wi\u2011Fi") : null;
+// Step 1: choose your server. Recent ones, ones found on the network, or type an address.
 function showConnect(msg) {
   srvTok = ""; welcomed = false;
-  const def = /127\.0\.0\.1:8787$/.test(cfg.base) ? "" : cfg.base.replace(/^http:\/\//, "");
-  const addr = h("input", { type: "url", placeholder: "Domain or address, e.g. 192.168.1.20", value: def, autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "done", inputmode: "url" });
   const err = errLine(); err.textContent = msg || "";
-  const done = h("button", { class: "pill solid", type: "button", text: "Connect" });
+  const status = h("p", { class: "sub cx-status", role: "status", "aria-live": "polite" });
+  const addr = h("input", { type: "text", placeholder: "192.168.1.20, my-server, or https://\u2026", autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "go", inputmode: "url", "aria-label": "Server address" });
+  const done = h("button", { class: "pill solid wide", type: "button", text: "Connect" });
   const go = () => run(done, async () => {
-    const list = candidates(addr.value); if (!list.length) return fail(err, addr, "Type your server's domain or address.");
+    if (openHttp(addr.value)) return fail(err, addr, OPEN_MSG);
+    const list = candidates(addr.value); if (!list.length) return fail(err, addr, addr.value.trim() ? "That does not look like an address. Try 192.168.1.20 or my-server." : "Type your server\u2019s address first.");
     err.textContent = "";
-    for (const b of list) { if (await hello(b)) return useServer(b, err, addr); }
-    fail(err, addr, "No AssistX server answered at that address.");
+    for (const b of list) { status.textContent = "Checking " + hostOfBase(b) + "\u2026"; if (await hello(b)) return useServer(b, err, status, addr); }
+    status.textContent = ""; fail(err, addr, "No server answered at that address. Check it, and that the server is on.");
   });
   done.onclick = go; addr.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); addr.blur(); go(); } };
-  const kids = [h("h1", { text: "Connect to the server" }), h("p", { class: "sub", text: "Type your home server's domain or address, then tap Connect." }), fld("Server", addr), done, err];
-  if (NA && NA.scanLan) {
-    const list = h("div", {}), state = h("div", { class: "sub cx-scan" }, h("i", { class: "cx-radar" }), "Looking on your Wi-Fi…"), seen = new Set();
-    window.__lanFound = s => { let x; try { x = JSON.parse(s); } catch (e) { return; } if (!x || seen.has(x.base)) return; seen.add(x.base);
-      const btn = h("button", { class: "pill solid", type: "button", text: "Connect" }); btn.onclick = () => run(btn, () => useServer(x.base, err, card));
-      const card = h("div", { class: "card cx-found" }, h("b", { text: "AssistX server found" }), h("div", { class: "sub", text: x.host + (x.version ? " · version " + x.version : "") }),
-        h("p", { text: "Want to connect to this server?", style: "margin:var(--space-2) 0" }), btn);
-      list.append(card); };
-    window.__lanDone = () => { state.replaceChildren(seen.size ? "" : "No servers found on this Wi-Fi.", seen.size ? "" : h("button", { class: "pill", type: "button", style: "margin-left:auto", text: "Scan again", onclick: () => showConnect() })); };
-    kids.push(h("div", { class: "sect", text: "On your network" }), state, list);
+  // One row per server: name, address, then the badge for how it is reached (and the version). Same row and chevron in Recent and Found.
+  const row = (x, version) => {
+    const via = viaOf(x.base, x.via), tags = [viaBadge(via), version ? h("small", { text: "Version " + version }) : null].filter(Boolean);
+    const b = h("button", { class: "setrow srv", type: "button", "aria-label": (x.name || hostOfBase(x.base)) + ", " + hostOfBase(x.base) },
+      h("span", { class: "setic" }, icon(via === "tailscale" ? "tailnet" : "server", 20)),
+      h("span", { class: "grow" }, h("b", { text: x.name || hostOfBase(x.base) }), x.name ? h("small", { class: "srv-addr", text: hostOfBase(x.base) }) : null, tags.length ? h("span", { class: "srv-via" }, ...tags) : null),
+      icon("chev", 18));
+    b.onclick = () => run(b, () => useServer(x.base, err, status, b, x));
+    return b;
+  };
+  const kids = [h("h1", { text: "Choose your server" }), h("p", { class: "sub", text: "Pick the server that runs your assistant, or type its address." })];
+  const recent = knownServers();
+  if (recent.length) {
+    kids.push(h("div", { class: "sect", text: "Recent" }), h("div", { class: "group srvlist" }, recent.map(x => h("div", { class: "srvrow" }, row(x),
+      h("button", { class: "iconbtn srv-x", type: "button", "aria-label": "Forget " + (x.name || hostOfBase(x.base)), onclick: ev => { forgetServer(x.base); showConnect(msg); } }, icon("x", 18))))));
+  }
+  if (NA && NA.scanLan) { // the phone app and the desktop app both scan (Wi-Fi or local network, and Tailscale)
+    const list = h("div", { class: "group srvlist", hidden: true }), seen = new Set();
+    const state = h("div", { class: "sub cx-scan", role: "status" }, h("i", { class: "cx-radar", "aria-hidden": "true" }), "Looking on your network and Tailscale\u2026 this can take up to 20 seconds.");
+    window.__lanFound = str => { let x; try { x = JSON.parse(str); } catch (e) { return; } if (!x || typeof x.base !== "string" || seen.has(x.base)) return; seen.add(x.base);
+      list.hidden = false; list.append(row({ base: x.base, name: x.name || x.host || "", via: x.via }, x.version || "")); };
+    window.__lanDone = () => { state.replaceChildren(...(seen.size ? [] : [h("span", { class: "grow", text: "Nothing found nearby." })]), h("button", { class: "link", type: "button", text: "Scan again", onclick: () => showConnect(msg) })); };
+    kids.push(h("div", { class: "sect", text: "Found nearby" }), list, state);
     try { NA.scanLan(); } catch (e) { state.replaceChildren(); }
   }
+  if (recent.length || (NA && NA.scanLan)) kids.push(h("div", { class: "sect", text: "Another address" }));
+  kids.push(fld("IP address, name or full URL", addr), done, status, err,
+    h("p", { class: "sub cx-hint", text: "On Tailscale? Use the server\u2019s Tailscale name or its Tailscale address." }));
   connectPage(kids, null, 1);
+  if (!recent.length && !(NA && NA.scanLan)) addr.focus();
 }
-// Step 2: the Server Access Code (SAC), at least 25 characters. Kept only in memory until you are signed in.
-function showSac(msg) {
-  const code = inp("password", "Server Access Code"); code.setAttribute("enterkeyhint", "go");
-  const err = errLine(); err.textContent = msg || "";
-  const go = h("button", { class: "pill solid", type: "button", text: "Continue" });
-  go.onclick = () => run(go, async () => {
-    const v = code.value.trim(); err.textContent = "";
-    if (!health.accounts) { cfg.tok = v; if (!(await connect())) fail(err, code, "That code is wrong."); return; } // an older one-owner server
-    if (v.length < SAC_MIN) return fail(err, code, "The Server Access Code is at least " + SAC_MIN + " characters.");
-    srvTok = v; const x = await srv("GET", "/v1/server/info");
-    if (!x.ok) { srvTok = ""; return fail(err, code, x.status === 401 ? "That Server Access Code is wrong." : why(x)); }
-    acctMode = true; window.__acct = true; showAccount("in", health.setup ? "This server has no accounts yet. Ask its owner to invite you." : "");
-  });
+// An older one-owner server has no accounts: it needs its access token.
+function showToken() {
+  const code = inp("password", "Access token"); code.setAttribute("enterkeyhint", "go"); code.setAttribute("aria-label", "Access token");
+  const err = errLine(), go = h("button", { class: "pill solid wide", type: "button", text: "Continue" });
+  go.onclick = () => run(go, async () => { const v = code.value.trim(); err.textContent = ""; if (!v) return fail(err, code, "Paste the server\u2019s access token.");
+    cfg.tok = v; if (!(await connect())) { cfg.tok = ""; fail(err, code, "That token is wrong."); } });
   code.onkeydown = e => { if (e.key === "Enter") go.click(); };
-  connectPage([h("h1", { text: "Server Access Code" }), h("p", { class: "sub", text: "Connected to " + cfg.base.replace(/^https?:\/\//, "") + ". Type the Server Access Code (SAC) from the server's owner." }),
-    fld("Server Access Code", code), go, err], [h("span", {}), switchServer()], 2);
+  connectPage([serverChip(), h("h1", { text: "Access token" }), h("p", { class: "sub", text: "This server has no accounts. Paste its access token from the server." }), fld("Access token", code), go, err], [h("span", {}), switchServer()], 2);
   code.focus();
 }
+// The server you are signing in to, with a way to change it.
+function serverChip() {
+  return h("div", { class: "cx-chip" }, h("span", { class: "setic" }, icon(viaOf(cfg.base) === "tailscale" ? "tailnet" : "server", 18)),
+    h("span", { class: "grow" }, h("small", { text: "Server" }), h("b", { text: hostOfBase(cfg.base) }), viaBadge(viaOf(cfg.base))),
+    h("button", { class: "link", type: "button", text: "Change", onclick: () => showConnect() }));
+}
 function tabs(cur) {
-  return h("div", { class: "seg", role: "group", style: "margin:0 0 var(--space-3)" }, [["in", "Sign in"], ["new", "Create account"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(cur === k), text: t, onclick: () => showAccount(k) })));
+  return h("div", { class: "seg cx-tabs", role: "group", "aria-label": "Sign in or create an account" }, [["in", "Sign in"], ["new", "Create account"]].map(([k, t]) => h("button", { type: "button", "aria-pressed": String(cur === k), text: t, onclick: () => showAccount(k) })));
+}
+// Older servers still ask for an access code before sign-in. Say so plainly instead of showing a raw 401.
+const oldServer = x => x.status === 401 && /server token/i.test(why(x));
+const OLD_MSG = "This server is on an older version that still asks for an access code. Update the server, then try again.";
+const failWhy = (err, el, x) => fail(err, el, oldServer(x) ? OLD_MSG : why(x));
+// A password field with a Show / Hide button.
+function pwField(label, ac) {
+  const i = inp("password", "", "", ac);
+  const t = h("button", { class: "pw-show", type: "button", text: "Show", "aria-pressed": "false", "aria-label": "Show password" });
+  t.onclick = () => { const on = i.type === "password"; i.type = on ? "text" : "password"; t.textContent = on ? "Hide" : "Show"; t.setAttribute("aria-pressed", String(on)); t.setAttribute("aria-label", on ? "Hide password" : "Show password"); };
+  return { input: i, el: h("div", { class: "field pwf" }, h("label", {}, h("span", { text: label }), i), t) };
 }
 // Set when a new account is made. The tour waits until the app is ready; signing in does not force it.
 async function finishLogin(x, user) {
-  if (!x.ok) return why(x);
+  if (!x.ok) return oldServer(x) ? OLD_MSG : why(x);
   try { if (x.data.device && NA && NA.saveDevice) NA.saveDevice(JSON.stringify(x.data.device)); } catch (e) { /* not in the app */ }
   cfg.tok = x.data.token; srvTok = ""; localStorage.setItem("lastUser", user); sessionStorage.setItem("base", cfg.base); sessionStorage.setItem("tok", cfg.tok);
   if (!(await connect())) return "Could not open your account.";
   await signedInWelcome(user);
   return "";
 }
-// Step 3: sign in or create an account. Bottom left: how to get an account; bottom right: switch home server.
+// Step 2: sign in or create an account on the chosen server. No access code.
 function showAccount(tab, note) {
-  if (!srvTok) return showSac();
-  const err = errLine(); if (note) err.textContent = note;
-  const foot = [footLink("How to set up an account", showHowTo), switchServer()];
+  if (!cfg.base || !health) return showConnect();
+  const err = errLine(); if (note) { err.textContent = note; err.classList.add("note"); }
+  const foot = [footLink("How accounts work", showHowTo), switchServer()], dev = deviceInfo();
   if (tab === "new") {
-    const user = inp("text", "The username you were invited as", "", "username"), code = inp("text", "XXXX-XXXX-XXXX"), p1 = inp("password", "", "", "new-password"), p2 = inp("password", "", "", "new-password");
-    const go = h("button", { class: "pill solid", type: "button", text: "Continue" });
-    go.onclick = () => run(go, async () => {
-      err.textContent = ""; if (p1.value.length < 10) return fail(err, p1, "Use 10 or more characters."); if (p1.value !== p2.value) return fail(err, p2, "The two passphrases are different.");
-      const x = await srv("POST", "/v1/server/signup", { username: user.value.trim(), passphrase: p1.value, invite_code: code.value.trim() });
-      if (!x.ok) return fail(err, go, why(x));
+    const user = inp("text", "", "", "username"), code = inp("text", "XXXX-XXXX-XXXX"), pw1 = pwField("Password (10 or more characters)", "new-password"), pw2 = pwField("Type the password again", "new-password");
+    const p1 = pw1.input, p2 = pw2.input;
+    const go = h("button", { class: "pill solid wide", type: "submit", text: "Create account" });
+    const submit = () => run(go, async () => {
+      err.textContent = ""; if (!user.value.trim()) return fail(err, user, "Type the username you were invited as.");
+      if (p1.value.length < 10) return fail(err, p1, "Use 10 or more characters."); if (p1.value !== p2.value) return fail(err, p2, "The two passwords are different.");
+      const x = await srv("POST", "/v1/server/signup", { username: user.value.trim(), passphrase: p1.value, invite_code: code.value.trim(), kind: dev.kind, label: dev.label });
+      if (!x.ok) return failWhy(err, go, x);
       showKey(user.value.trim().toLowerCase(), p1.value, x.data.recovery_key, x.data.warning);
     });
-    return connectPage([h("h1", { text: "Create account" }), tabs("new"), h("p", { class: "sub", text: "Use the username and invite code the server's owner gave you. You choose the passphrase; nobody else ever sees it." }), fld("Username", user), fld("Invite code", code), fld("Passphrase (10 or more characters)", p1), fld("Type the passphrase again", p2), go, err], foot, 3);
+    connectPage([serverChip(), h("h1", { text: "Create your account" }), tabs("new"), h("p", { class: "sub", text: "Use the username and invite code the server\u2019s owner gave you. You choose the password; nobody else sees it." }),
+      h("form", { onsubmit: e => { e.preventDefault(); submit(); } }, fld("Username", user), fld("Invite code", code), pw1.el, pw2.el, go), err], foot, 2);
+    return;
   }
-  const user = inp("text", "", localStorage.getItem("lastUser") || "", "username"), pass = inp("password", "", "", "current-password");
-  const go = h("button", { class: "pill solid", type: "button", text: "Sign in" });
-  const submit = () => run(go, async () => { err.textContent = ""; const x = await srv("POST", "/v1/server/login", { username: user.value.trim(), passphrase: pass.value, label: navigator.userAgent.includes("Android") ? "Android app" : "browser", enroll: !!(NA && NA.saveDevice) });
+  const user = inp("text", "", localStorage.getItem("lastUser") || "", "username"), pw = pwField("Password", "current-password"), pass = pw.input;
+  const go = h("button", { class: "pill solid wide", type: "submit", text: "Sign in" });
+  const submit = () => run(go, async () => { err.textContent = "";
+    if (!user.value.trim() || !pass.value) return fail(err, user.value.trim() ? pass : user, "Type your username and password.");
+    const x = await srv("POST", "/v1/server/login", { username: user.value.trim(), passphrase: pass.value, kind: dev.kind, label: dev.label, enroll: !!(NA && NA.saveDevice) });
     const e = await finishLogin(x, user.value.trim().toLowerCase()); if (e) fail(err, pass, e); });
-  go.type = "submit";
-  connectPage([h("h1", { text: "Sign in" }), tabs("in"), h("form", { onsubmit: e => { e.preventDefault(); submit(); } }, fld("Username", user), fld("Passphrase", pass), go), err,
-    h("button", { class: "link", type: "button", style: "margin-top:var(--space-3)", onclick: () => showForgot(user.value.trim()) }, "I forgot my passphrase")], foot, 3);
+  connectPage([serverChip(), h("h1", { text: "Welcome back" }), tabs("in"), h("form", { onsubmit: e => { e.preventDefault(); submit(); } }, fld("Username", user), pw.el, go), err,
+    h("button", { class: "link cx-forgot", type: "button", onclick: () => showForgot(user.value.trim()) }, "I forgot my password")], foot, 2);
+  (user.value ? pass : user).focus();
 }
 function showHowTo() {
   const step = (n, t) => h("div", { class: "cx-step" }, h("b", { text: String(n) }), h("span", { text: t }));
-  connectPage([h("h1", { text: "How to set up an account" }),
+  connectPage([h("h1", { text: "How accounts work" }),
     h("div", { class: "card" },
-      step(1, "Ask the server's owner to invite you. They pick your username."),
+      step(1, "Ask the server\u2019s owner to invite you. They pick your username."),
       step(2, "They give you an invite code like H7KM-Q2XA-9PRW. It works once, for 7 days."),
-      step(3, "Here, tap Create account. Type your username and the code, then choose a passphrase."),
-      step(4, "Save the recovery key it shows you. It is the only way back in if you forget your passphrase.")),
-    h("p", { class: "sub", text: "Run the server yourself? Open " + cfg.base.replace(/^https?:\/\//, "") + "/admin in a browser on your computer, sign in with the Server Access Code, and invite yourself." }),
-    h("button", { class: "pill", type: "button", text: "Back", onclick: () => showAccount("in") })], [h("span", {}), switchServer()], 3);
+      step(3, "Here, tap Create account. Type your username and the code, then choose a password."),
+      step(4, "Save the recovery key it shows you. It is the only way back in if you forget your password.")),
+    h("p", { class: "sub", text: "Run the server yourself? Open " + hostOfBase(cfg.base) + "/admin in a browser on your computer and invite yourself." }),
+    h("button", { class: "pill", type: "button", text: "Back", onclick: () => showAccount("in") })], [h("span", {}), switchServer()], 2);
 }
 // After signing in: a short "you're in" check, then (once, in the app) the permissions screen.
 function signedInWelcome(user) {
   const c = $("connect");
   const tick = h("div", { class: "cx-done", "aria-hidden": "true" });
   tick.innerHTML = '<svg viewBox="0 0 52 52" width="72" height="72"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l7 7 15-15" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  connectPage([tick, h("h1", { text: "You're in" }), h("p", { class: "sub", text: "Signed in as " + user + "." })], null, permsNeeded() ? 4 : 3);
+  connectPage([tick, h("h1", { text: "You're in" }), h("p", { class: "sub", text: "Signed in as " + user + "." })], null, permsNeeded() ? 3 : 2);
   return new Promise(res => setTimeout(() => { if (permsNeeded()) showPerms(); else leaveConnect(); res(); }, calm() ? 400 : 1100));
 }
 // The phone permissions, each with why AssistX needs it. Used by the first-run screen and the setup checklist.
@@ -3669,8 +4272,8 @@ const PERMS = [
   { id: "location_always", icon: "shield", t: "Location all the time", why: "Pick “Allow all the time”. Otherwise Android stops place reminders when the screen is off or after a restart." },
   { id: "battery", icon: "bolt", t: "No battery limits", why: "Android pauses apps in the background to save battery. That makes reminders and notices late or lost." },
   { id: "alarms", icon: "clock", t: "Alarms and reminders", why: "Android only lets an app ring at the exact minute with this. Alarms and timed reminders need it." },
-  { id: "mic", icon: "mic", t: "Microphone", why: "To hear you when you talk to AssistX or dictate. It only listens when you tap the mic or say your wake word." },
-  { id: "installs", icon: "box", t: "Install its own updates", why: "AssistX updates from your server, not the Play Store. Android asks first before an app can install an update." },
+  { id: "mic", icon: "mic", t: "Microphone", why: "To hear you when you talk to " + botName() + " or dictate. It only listens when you tap the mic or say your wake word." },
+  { id: "installs", icon: "box", t: "Install its own updates", why: botName() + " updates from your server, not the Play Store. Android asks first before an app can install an update." },
   { id: "contacts", icon: "phone", t: "Contacts", optional: true, why: "So “call Mia” finds the number on your phone. Your contacts stay on the phone and never go to the server." },
   { id: "listener", icon: "chat", t: "Read notifications", optional: true, why: "Lets automations react to the mail and messages you choose, like “tell me when my boss writes”." },
 ];
@@ -3698,8 +4301,8 @@ function showPerms() {
   const finish = () => { localStorage.setItem("permsDone", "1"); window.__permsRefresh = null; leaveConnect(); };
   const cont = h("button", { class: "pill solid", type: "button", onclick: finish });
   window.__permsRefresh = draw; draw();
-  connectPage([h("h1", { text: "Allow permissions for AssistX to run" }), h("p", { class: "sub", text: "AssistX runs in the background on your phone. Tap Allow on each one. You can change them later in Settings, General, Setup steps." }), list],
-    [footLink("Skip for now", finish), cont], 4);
+  connectPage([h("h1", { text: "Allow permissions for " + botName() + " to run" }), h("p", { class: "sub", text: botName() + " runs in the background on your phone. Tap Allow on each one. You can change them later in Settings, Set up." }), list],
+    [footLink("Skip for now", finish), cont], 3);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && window.__permsRefresh) window.__permsRefresh(); });
 // The recovery key is shown once. It is the only way back in if the passphrase is lost, so it is not skippable.
@@ -3711,52 +4314,70 @@ function showKey(user, pass, key, warning) {
   go.onclick = () => run(go, async () => {
     err.textContent = ""; if (!saved.checked) { saved.setAttribute("aria-invalid", "true"); saved.setAttribute("aria-describedby", err.id); return fail(err, saved.parentNode, "Switch it on once you have saved the key."); }
     saved.removeAttribute("aria-invalid");
-    const x = await srv("POST", "/v1/server/signup/confirm", { username: user, passphrase: pass, tail: tail.value, label: navigator.userAgent.includes("Android") ? "Android app" : "browser", enroll: !!(NA && NA.saveDevice) });
+    const x = await srv("POST", "/v1/server/signup/confirm", { username: user, passphrase: pass, tail: tail.value, kind: deviceInfo().kind, label: deviceInfo().label, enroll: !!(NA && NA.saveDevice) });
     const e = await finishLogin(x, user); if (e) fail(err, tail, e);
   });
   connectView(h("h1", { text: "Save your recovery key" }), h("p", { class: "sub", text: warning }),
-    h("div", { class: "card", style: "font-family:var(--font-mono);font-size:var(--fs-title);line-height:1.7;letter-spacing:.04em;overflow-wrap:normal;user-select:all" }, ...key.split("-").map((g, i, a) => h("span", { class: "rk", text: g + (i < a.length - 1 ? "-" : "") }))),
+    h("div", { class: "card rkcard" }, ...key.split("-").map((g, i, a) => h("span", { class: "rk", text: g + (i < a.length - 1 ? "-" : "") }))),
     h("div", { class: "row" }, copy), h("label", { class: "tog keysaved" }, h("span", { text: "I saved my recovery key somewhere safe" }), h("span", { class: "switch" }, saved)),
     fld("To check you saved it, type the last 8 characters", tail), go, err);
 }
 function showForgot(user0) {
-  const err = errLine(), user = inp("text", "Username", user0), key = inp("text", "Recovery key"), np = inp("password", "", "", "new-password");
-  const go = h("button", { class: "pill solid", type: "button", text: "Set new passphrase" });
-  go.onclick = () => run(go, async () => { err.textContent = ""; const x = await srv("POST", "/v1/server/recover", { username: user.value.trim(), recovery_key: key.value, new_passphrase: np.value });
-    if (!x.ok) return fail(err, key, why(x)); showAccount("in", "Done. Sign in with your new passphrase."); });
-  connectView(h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new passphrase." }), fld("Username", user), fld("Recovery key", key), fld("New passphrase (10 or more characters)", np), go, err,
-    h("button", { class: "link", type: "button", style: "margin-top:var(--space-3)", onclick: () => showAccount("in") }, "Back"));
+  const err = errLine(), user = inp("text", "", user0, "username"), key = inp("text", "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"), pw = pwField("New password (10 or more characters)", "new-password"), np = pw.input;
+  const go = h("button", { class: "pill solid wide", type: "submit", text: "Set new password" });
+  const submit = () => run(go, async () => { err.textContent = "";
+    if (!user.value.trim()) return fail(err, user, "Type your username.");
+    if (!key.value.trim()) return fail(err, key, "Type the recovery key you saved.");
+    if (np.value.length < 10) return fail(err, np, "Use 10 or more characters.");
+    const x = await srv("POST", "/v1/server/recover", { username: user.value.trim(), recovery_key: key.value, new_passphrase: np.value });
+    if (!x.ok) return failWhy(err, key, x); showAccount("in", "Done. Sign in with your new password."); });
+  connectPage([serverChip(), h("h1", { text: "Recover" }), h("p", { class: "sub", text: "Type the recovery key you saved when you made your account, then choose a new password." }),
+    h("form", { onsubmit: e => { e.preventDefault(); submit(); } }, fld("Username", user), fld("Recovery key", key), pw.el, go), err,
+    h("button", { class: "link cx-forgot", type: "button", onclick: () => showAccount("in") }, "Back")], null, 2);
 }
 async function connect() {
   sessionStorage.setItem("base", cfg.base); sessionStorage.setItem("tok", cfg.tok);
+  let reached = false;
   try {
-    health = await (await fetch(cfg.base + "/v1/health")).json(); window.__acct = !!health.accounts;
+    health = await (await fetch(cfg.base + "/v1/health")).json(); window.__acct = !!health.accounts; reached = true;
     let r = await fetch(cfg.base + "/v1/threads", { headers: hdr() });
     if (r.status === 423 && NA && NA.unlockNow) { try { if (NA.unlockNow()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
     if (!r.ok) throw new Error(String(r.status));
-    $("connect").hidden = true; srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
+    $("connect").hidden = true; appBehind(false); srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
     show(view); window.__ready = true; tourWelcome(); return true;
-  } catch (e) { showConnect("Cannot reach the server, or you need to sign in again."); return false; }
+  } catch (e) { if (reached && health && health.accounts) showAccount("in", "Please sign in again."); else showConnect("Cannot reach the server, or you need to sign in again."); return false; }
 }
 
-window.__lost = st => showConnect(st === 423 ? "The server restarted, so your account is locked. Sign in again to unlock it." : "Please sign in again.");
+window.__lost = st => { const m = st === 423 ? "The server restarted, so your account is locked. Sign in again to unlock it." : "Please sign in again."; if (health && health.accounts && cfg.base) showAccount("in", m); else showConnect(m); };
+// A focused field scrolls into view above the keyboard.
+$("connect").addEventListener("focusin", e => { if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) setTimeout(() => { try { e.target.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" }); } catch (x) { /* gone */ } }, 300); });
 /* ---------- tour and what's new ---------- */
-// To teach a new feature, add one step here. Each step opens a tab, lights up one thing and says what it is for.
-const rowOf = name => () => [...document.querySelectorAll("#setBody .setrow")].find(x => x.textContent.includes(name));
+// A short first-run tour: five full-screen cards, each with a small drawing, one line and a way out. The drawing is
+// a picture, not a pointer: nothing live is lit up or covered. To teach a new feature, replace a step (keep it to five).
 const TOUR = [
-  { view: "home", at: "#tabs", t: "Getting around", d: "Four tabs sit along the bottom: Today, Plan, Assistant and Settings. Tap one to switch. Today shows what matters now." },
-  { view: "chat", at: "#composer", t: "Talk to the assistant", d: "Type here or tap the mic. Ask a question, or say something to remember, like \u201cRemind me at 5 to call Mia\u201d. Settings > Chats opens your past chats." },
-  { view: "settings", at: rowOf("Memory"), t: "Look at memories", d: "Open Settings, then Memory. You see the facts the assistant keeps about you. You can read, fix or delete any of them." },
-  { view: "settings", at: "#srch", t: "Change settings", d: "Settings are grouped by topic. Not sure where something is? Tap the search icon and type a word." },
-  { view: "plan", at: "#planSeg", t: "Set plans", d: "Plan holds your Calendar, Alarms and Lists. Tap the plus at the top to add an event or alarm. You can also just ask the assistant." },
-  { view: "settings", at: rowOf("Automation"), t: "Set automations", d: "Open Settings, then Automation. It lists reminders and what the assistant did on its own. To make a new one, tell the assistant what you want, like \u201cTell me when I get home\u201d." },
+  { view: "home", pic: "today", t: "Today", d: "Your day at a glance: what is next, what needs your yes, and which devices are signed in." },
+  { view: "chat", pic: "chat", t: "Talk to the assistant", d: "Type, or tap the mic. Ask a question, or say \u201cRemind me at 5 to call Mia\u201d." },
+  { view: "plan", pic: "plan", t: "Plan", d: "Events, alarms and lists in one place. Tap the plus to add one, or just ask." },
+  { view: "settings", pic: "memory", t: "It remembers", d: "Settings, Memory shows what it knows about you. Read, fix or forget anything." },
+  { view: "settings", pic: "settings", t: "Make it yours", d: "Search is at the top of Settings. You can run this tour again from Settings, Appearance." },
 ];
+// The drawings, built from the page's own small parts. Fixed example text; hidden from screen readers (the card text says it all).
+function tourPic(kind) {
+  const row = (ic, t, sub) => h("div", { class: "tp-row" }, h("span", { class: "chip" }, icon(ic, 18)), h("span", { class: "grow" }, h("b", { text: t }), sub ? h("small", { text: sub }) : null));
+  const pic = (...kids) => h("div", { class: "tpic", "aria-hidden": "true" }, ...kids);
+  if (kind === "today") return pic(row("calendar", "Lunch with Mia", "12:30"), row("bell", "Call the dentist", "In 1 hour"), row("phone", "Pixel 8 (app)", "This device"));
+  if (kind === "chat") return pic(h("div", { class: "tp-me", text: "Remind me at 5 to call Mia" }), h("div", { class: "tp-bot", text: "Done. I will remind you at 5:00 pm." }));
+  if (kind === "plan") return pic(h("div", { class: "tp-week" }, ...["M", "T", "W", "T", "F", "S", "S"].map((d, i) => h("span", { class: i === 2 ? "on" : "", text: d }))), row("calendar", "Stand-up", "10:30"), row("clock", "Wake up", "7:00"));
+  if (kind === "memory") return pic(row("user", "Mia", "Your sister. Lives in Lisbon."), row("bulb", "Coffee", "Likes a flat white, no sugar."), h("div", { class: "tp-tags" }, h("span", { text: "Fix" }), h("span", { text: "Forget" })));
+  return pic(h("div", { class: "tp-find" }, icon("search", 18), h("span", { text: "Search settings" })), row("sliders", "Appearance", "Theme, start screen"), row("shield", "Privacy", "What it may listen to"));
+}
 let tourEl = null;
 function tourEnd(done) {
   let wasTour = false;
   if (tourEl) { const back = tourEl._back, cancel = tourEl._cancel; wasTour = tourEl.dataset.kind === "tour"; if (tourEl._cleanup) tourEl._cleanup(); tourEl.remove(); tourEl = null;
     $("subpage").inert = false;
-    if ($("subpage").hidden) { $("views").inert = false; $("tabs").inert = false; }
+    if ($("subpage").hidden && $("connect").hidden) { $("views").inert = false; $("tabs").inert = false; }
+    if (!$("connect").hidden) $("subpage").inert = true;
     if (back && back.isConnected) try { back.focus({ preventScroll: true }); } catch (e) { /* gone */ }
     if (cancel) cancel(); } // a dialog closed from outside (Back) still answers its caller
   if (done && wasTour) localStorage.setItem("tourDone", "1"); // only the tour itself counts as done
@@ -3780,30 +4401,17 @@ function tourShell(plain) {
   return root;
 }
 const tourBtn = (text, fn, solid, bad) => h("button", { class: "pill" + (solid ? " solid" : "") + (bad ? " bad" : ""), type: "button", onclick: fn, text });
-async function tourStep(i) {
+function tourStep(i) {
   const s = TOUR[i]; if (!s) return tourEnd(true);
-  if (view !== s.view || !$("subpage").hidden) show(s.view);
-  const root = tourShell(false); root.dataset.kind = "tour"; root.setAttribute("aria-label", s.t);
-  let el = null;
-  for (let n = 0; n < 15 && !el; n++) {
-    const c = typeof s.at === "function" ? s.at() : document.querySelector(s.at);
-    if (c && c.getBoundingClientRect().width > 0) el = c; else await new Promise(z => setTimeout(z, 100));
-    if (tourEl !== root) return;
-  }
-  if (el) { try { el.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" }); } catch (e) {} await new Promise(z => setTimeout(z, calm() ? 0 : 60)); if (tourEl !== root) return; }
-  const r = el ? el.getBoundingClientRect() : null, last = i === TOUR.length - 1;
-  const card = h("div", { class: "tcard" },
-    h("div", { class: "tn", text: (i + 1) + " of " + TOUR.length }), h("h3", { text: s.t }), h("p", { text: s.d }),
+  const root = tourShell(true); root.classList.add("full"); root.dataset.kind = "tour"; root.setAttribute("aria-label", s.t + ", " + (i + 1) + " of " + TOUR.length);
+  const last = i === TOUR.length - 1;
+  root.append(h("div", { class: "tcard tvis" },
+    tourPic(s.pic),
+    h("h3", { text: s.t }), h("p", { text: s.d }),
+    h("div", { class: "tdots", "aria-hidden": "true" }, TOUR.map((_, k) => h("i", { class: k === i ? "on" : "" }))),
     h("div", { class: "trow" }, last ? null : h("button", { class: "link", type: "button", onclick: () => tourEnd(true), text: "Skip" }), h("span", { class: "grow" }),
-      i ? tourBtn("Back", () => tourStep(i - 1)) : null, tourBtn(last ? "Done" : "Next", () => last ? tourEnd(true) : tourStep(i + 1), true)));
-  if (r) {
-    root.append(h("div", { class: "tspot" }));
-    const spot = root.querySelector(".tspot");
-    spot.style.left = (r.left - 6) + "px"; spot.style.top = (r.top - 6) + "px";
-    spot.style.width = (r.width + 12) + "px"; spot.style.height = (r.height + 12) + "px";
-    card.style[r.top > innerHeight / 2 ? "top" : "bottom"] = r.top > innerHeight / 2 ? "calc(var(--sat,0px) + 16px)" : "calc(16px + var(--sab,0px))";
-  } else { root.classList.add("plain"); card.style.top = "30%"; }
-  root.append(card); const nb = card.querySelector(".pill.solid"); if (nb) nb.focus();
+      i ? tourBtn("Back", () => tourStep(i - 1)) : null, tourBtn(last ? "Done" : "Next", () => last ? tourEnd(true) : tourStep(i + 1), true))));
+  const nb = root.querySelector(".pill.solid"); if (nb) nb.focus();
 }
 const startTour = () => tourStep(0);
 // A page dialog for one line of text, in the app's own look (the system prompt box would show a secret). null = cancelled.
@@ -3837,10 +4445,10 @@ function askConfirm(text, o = {}) {
 function askTour() {
   localStorage.setItem("tourAsked", "1");
   const root = tourShell(true), no = () => tourEnd(true);
-  root.dataset.kind = "tour"; root.setAttribute("aria-label", "Take a tour?");
-  root.append(h("div", { class: "tcard", style: "top:30%" }, h("h3", { text: "Want a quick tour?" }),
-    h("p", { text: "It shows you how to get around, see memories, change settings, chat, set plans and set automations. It takes about a minute. You can run it again later in Settings, General." }),
-    h("div", { class: "trow" }, tourBtn("Not now", no), tourBtn("Show me", startTour, true))));
+  root.dataset.kind = "tour"; root.setAttribute("aria-label", "Take a quick tour?");
+  root.append(h("div", { class: "tcard tvis" }, h("span", { class: "tart", "aria-hidden": "true" }, icon("compass", 32)), h("h3", { text: "Want a quick tour?" }),
+    h("p", { text: "Five short cards, about 20 seconds. You can run it again from Settings, Appearance." }),
+    h("div", { class: "trow" }, tourBtn("Not now", no), tourBtn("Show me", () => tourStep(0), true))));
   const sb = root.querySelector(".pill.solid"); if (sb) sb.focus();
 }
 function showNews(items) {
@@ -3875,7 +4483,7 @@ async function tourWelcome() {
 (function init() {
   applyTheme(); applyOpts();
   if (cfg.tok && !localStorage.getItem("tourAsked")) localStorage.setItem("tourAsked", "1"); // already signed in before the tour existed: do not ask
-  updateSend(); $("bell").append(icon("bell", 24));
+  updateSend(); $("bell").append(icon("bell", 24)); renderSideFoot();
   { const sv = localStorage.getItem("startView"); show(ORDER.includes(sv) ? sv : "home"); }
   if (cfg.tok) connect().then(ok => { if (ok) { oauthCheck(); restoreThread().catch(() => {}); } }); else splash(() => showConnect());
   document.addEventListener("visibilitychange", () => { if (!document.hidden && view === "home" && $("subpage").hidden && cfg.tok) renderHome(); });

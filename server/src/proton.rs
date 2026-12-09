@@ -3,7 +3,7 @@
 //! Proton has no public mail API. Its own program, Proton Mail Bridge, signs in to Proton and
 //! offers your mailbox on this computer as plain IMAP (read) and SMTP (send). The core talks to
 //! that Bridge, so the plugin tools are the same as for Gmail and the model never sees a
-//! password. Pick the account in Settings, Integrations, Email (`EMAIL_PROVIDER`).
+//! password. Pick the account in Settings, Skills, Email (`EMAIL_PROVIDER`).
 //!
 //! The Bridge has its own throwaway user name and password (shown in the Bridge app, not your
 //! Proton password) and a self-made certificate. The certificate cannot be checked against a
@@ -46,10 +46,11 @@ const S_CERT: &str = "PROTON_BRIDGE_CERT";
 const S_PLAIN: &str = "PROTON_BRIDGE_PLAIN";
 const S_PROVIDER: &str = "EMAIL_PROVIDER";
 
-/// Which account the email tools use: `gmail` (the default) or `proton`.
+/// Which account the email tools use: `gmail` (the default), `outlook`, or `proton`.
 pub fn provider(app: &App) -> String {
     match store::secret_get(app, S_PROVIDER).as_deref() {
         Some("proton") => "proton".into(),
+        Some("outlook") => "outlook".into(),
         _ => "gmail".into(),
     }
 }
@@ -73,7 +74,7 @@ fn port_of(app: &App, name: &str, default: u16) -> u16 {
 
 fn load(app: &App) -> Result<Bridge, String> {
     let (Some(user), Some(pass)) = (store::secret_get(app, S_USER), store::secret_get(app, S_PASS)) else {
-        return Err("Proton Mail is not connected. Open Settings, Integrations, Email and connect Proton Mail Bridge.".into());
+        return Err("Proton Mail is not connected. Open Settings, Skills, Email and connect Proton Mail Bridge.".into());
     };
     let b = Bridge {
         host: store::secret_get(app, S_HOST).unwrap_or_else(|| "127.0.0.1".into()),
@@ -1093,7 +1094,7 @@ pub async fn call(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, Str
     tokio::task::spawn_blocking(move || run(&b, &tool, &args)).await.map_err(|e| e.to_string())?
 }
 
-// ---------------- setup (Settings, Integrations, Email) ----------------
+// ---------------- setup (Settings, Skills, Email) ----------------
 
 /// Connects with the saved or given settings and says what it found. Blocking.
 fn probe(b: &Bridge) -> Result<(Value, Option<String>), String> {
@@ -1110,9 +1111,11 @@ fn probe(b: &Bridge) -> Result<(Value, Option<String>), String> {
 
 pub fn status(app: &App) -> Value {
     let gmail = crate::oauth::status(app, "gmail").unwrap_or(json!({ "connected": false }));
+    let outlook = crate::oauth::status(app, "outlook").unwrap_or(json!({ "connected": false }));
     json!({
         "provider": provider(app),
         "gmail": { "connected": gmail["connected"] },
+        "outlook": { "connected": outlook["connected"] },
         "proton": {
             "connected": store::secret_get(app, S_USER).is_some() && store::secret_get(app, S_PASS).is_some() && store::secret_get(app, S_CERT).is_some(),
             "user": store::secret_get(app, S_USER),
@@ -1125,8 +1128,8 @@ pub fn status(app: &App) -> Value {
 }
 
 pub fn set_provider(app: &App, which: &str) -> Result<Value, String> {
-    if !matches!(which, "gmail" | "proton") {
-        return Err("provider must be gmail or proton".into());
+    if !matches!(which, "gmail" | "outlook" | "proton") {
+        return Err("provider must be gmail, outlook or proton".into());
     }
     store::secret_set(app, S_PROVIDER, which);
     audit::event(app, "email.provider", json!({ "provider": which }));

@@ -8,7 +8,7 @@ open port and no long-lived token.
 1. Copy the folder `custom_components/assistx` into your Home Assistant `config/custom_components/` folder
    (use the Samba or File editor add-on).
 2. Restart Home Assistant.
-3. In the AssistX app: Settings, Integrations, home-assistant, press "Connect with the Home Assistant integration". It shows an address and a token.
+3. In the AssistX app: Settings, Skills, home-assistant, press "Connect with the Home Assistant integration". It shows an address and a token.
 4. In Home Assistant: Settings, Devices & services, Add integration, AssistX. Paste both.
 5. Back in the app, press "Test connection".
 

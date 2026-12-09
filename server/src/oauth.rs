@@ -43,6 +43,14 @@ Provider {
     scopes: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.send",
     extra: &[("access_type", "offline"), ("prompt", "consent")],
     secret: true,
+},
+// Outlook.com and Microsoft 365 (plugin `email`). Public client + PKCE, so no client secret.
+Provider {
+    id: "outlook",
+    prefix: "OUTLOOK",
+    scopes: "offline_access User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send",
+    extra: &[("prompt", "select_account")],
+    secret: false,
 }];
 
 pub fn provider(id: &str) -> Option<&'static Provider> {
@@ -135,17 +143,20 @@ pub fn start(app: &App, id: &str, client_id: &str, redirect_uri: &str, client_se
     Ok(json!({ "url": format!("{}?{q}", auth_url(app, p)), "state": state }))
 }
 
-fn is_google(p: &Provider) -> bool {
-    matches!(p.id, "google-health" | "gmail")
-}
-
-/// Where the browser goes to approve.
 fn auth_url(app: &App, p: &Provider) -> String {
-    if is_google(p) { app.cfg.google_auth_url.clone() } else { format!("{}/authorize", app.cfg.oauth_base) }
+    match p.id {
+        "google-health" | "gmail" => app.cfg.google_auth_url.clone(),
+        "outlook" => app.cfg.microsoft_auth_url.clone(),
+        _ => format!("{}/authorize", app.cfg.oauth_base),
+    }
 }
 
 fn token_url(app: &App, p: &Provider) -> String {
-    if is_google(p) { app.cfg.google_token_url.clone() } else { format!("{}/api/token", app.cfg.oauth_base) }
+    match p.id {
+        "google-health" | "gmail" => app.cfg.google_token_url.clone(),
+        "outlook" => app.cfg.microsoft_token_url.clone(),
+        _ => format!("{}/api/token", app.cfg.oauth_base),
+    }
 }
 
 fn post_form(app: &App, p: &Provider, mut body: String) -> Result<Value, String> {
@@ -222,10 +233,10 @@ pub fn fresh_token(app: &App, id: &str) -> Result<String, String> {
         return Ok(t);
     }
     let (Some(refresh), Some(client_id)) = (get(app, p, "REFRESH_TOKEN"), get(app, p, "CLIENT_ID")) else {
-        return Err(format!("{} is not connected. Connect it in Settings, Integrations.", p.id));
+        return Err(format!("{} is not connected. Connect it in Settings, Skills.", p.id));
     };
     let v = post_form(app, p, form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client_id)]))
-        .map_err(|e| format!("{e}. Connect {} again in Settings, Integrations.", p.id))?;
+        .map_err(|e| format!("{e}. Connect {} again in Settings, Skills.", p.id))?;
     store_tokens(app, p, &v)?;
     get(app, p, "ACCESS_TOKEN").ok_or_else(|| "no access token".into())
 }
@@ -269,11 +280,21 @@ mod tests {
     #[test]
     fn gmail_signs_in_with_google_and_its_own_secrets() {
         let p = provider("gmail").expect("gmail provider");
-        assert!(p.secret && is_google(p) && p.prefix == "GMAIL");
+        assert!(p.secret && matches!(p.id, "gmail") && p.prefix == "GMAIL");
         for s in ["gmail.readonly", "gmail.compose", "gmail.send"] {
             assert!(p.scopes.split_whitespace().any(|x| x.ends_with(s)), "{s}");
         }
         assert!(p.extra.contains(&("access_type", "offline")));
+    }
+
+    #[test]
+    fn outlook_uses_microsoft_graph_and_needs_no_client_secret() {
+        let p = provider("outlook").expect("outlook provider");
+        assert!(!p.secret && !matches!(p.id, "google-health" | "gmail") && p.prefix == "OUTLOOK");
+        for s in ["offline_access", "Mail.Read", "Mail.ReadWrite", "Mail.Send"] {
+            assert!(p.scopes.split_whitespace().any(|x| x.ends_with(s)), "{s}");
+        }
+        assert!(p.scopes.contains("graph.microsoft.com"));
     }
 
     #[test]

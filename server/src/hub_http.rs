@@ -1,6 +1,10 @@
-//! The front door for accounts (docs/15): server routes under `/v1/server/` (they need the server
-//! token), and everything else goes to the one account named in the token (`<id>.<secret>`).
-//! A locked account answers 423 `account_locked`.
+//! The front door for accounts (docs/15): server routes under `/v1/server/`, and everything else goes to the one
+//! account named in the token (`<id>.<secret>`). A locked account answers 423 `account_locked`.
+//!
+//! Three kinds of server route. The ones people use (`signup`, `signup/confirm`, `login`, `recover`, `passphrase`,
+//! and `unlock` for a remembered phone) need no server access code: the Host/Origin checks and the per-address limit
+//! guard them, and every wrong answer counts. The server's own routes (`info`, `test/*`, `admin/status|setup|login`)
+//! need the server token (the SAC). The admin routes need the SAC and an admin session.
 
 use crate::hub::Hub;
 use axum::extract::{Path, Request, State};
@@ -174,7 +178,7 @@ async fn serve<F>(hub: H, req: Request, f: F) -> Response
 where
     F: FnOnce(Arc<Hub>, Value) -> Out + Send + 'static,
 {
-    serve_as(hub, req, false, f).await
+    serve_as(hub, req, Access::Sac, f).await
 }
 
 /// An admin route: everything `serve` checks, plus a live admin session (`x-admin-session`, see `hub_admin.rs`).
@@ -182,10 +186,34 @@ async fn admin<F>(hub: H, req: Request, f: F) -> Response
 where
     F: FnOnce(Arc<Hub>, Value) -> Out + Send + 'static,
 {
-    serve_as(hub, req, true, f).await
+    serve_as(hub, req, Access::Admin, f).await
 }
 
-async fn serve_as<F>(hub: H, req: Request, need_admin: bool, f: F) -> Response
+/// A route for the people who use the server (sign-up, sign-in, recovery): no server access code. The Host and Origin
+/// checks stay, and so does the per-address limit: a wrong sign-in, invite code or recovery key counts as a miss
+/// (`Hub::failed`), five in a row lock the address (429). A server token sent by an older app is neither needed nor looked at.
+async fn public<F>(hub: H, req: Request, f: F) -> Response
+where
+    F: FnOnce(Arc<Hub>, Value) -> Out + Send + 'static,
+{
+    serve_as(hub, req, Access::Public, f).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// The server access code.
+    Sac,
+    /// The server access code and an admin session.
+    Admin,
+    /// Nothing but the Host/Origin checks and the per-address limit.
+    Public,
+}
+
+/// Public routes run Argon2id, which takes a lot of memory. Without a server code anyone can ask for it, so only a few
+/// run at once; the rest wait their turn.
+static PUBLIC_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+async fn serve_as<F>(hub: H, req: Request, access: Access, f: F) -> Response
 where
     F: FnOnce(Arc<Hub>, Value) -> Out + Send + 'static,
 {
@@ -198,30 +226,35 @@ where
     }
     let who = caller(&req);
     if let Some(wait) = hub.blocked_for(&who) {
+        eprintln!("security: {who} is locked out for {wait} more seconds: {} refused", req.uri().path());
         return with_cors(slow_down(wait), origin);
     }
-    let token = bearer(&req);
-    if !token.as_deref().is_some_and(|t| hub.server_token_ok(t)) {
-        if token.is_some() {
-            hub.token_missed(&who); // a wrong token counts; no token at all does not
-        }
-        return with_cors(bad(StatusCode::UNAUTHORIZED, "unauthorized", "Missing or wrong server token."), origin);
-    }
-    if need_admin {
-        let session = req.headers().get("x-admin-session").and_then(|h| h.to_str().ok()).map(String::from);
-        if !session.as_deref().is_some_and(|t| hub.admin_session_ok(t)) {
-            if session.is_some() {
-                hub.token_missed(&who); // a guessed or ended session counts as a wrong token
+    if access != Access::Public {
+        let token = bearer(&req);
+        if !token.as_deref().is_some_and(|t| hub.server_token_ok(t)) {
+            if token.is_some() {
+                hub.token_missed(&who); // a wrong token counts; no token at all does not
             }
-            return with_cors(bad(StatusCode::UNAUTHORIZED, "admin_login", "Sign in with the admin login first."), origin);
+            return with_cors(bad(StatusCode::UNAUTHORIZED, "unauthorized", "Missing or wrong server token."), origin);
         }
+        if access == Access::Admin {
+            let session = req.headers().get("x-admin-session").and_then(|h| h.to_str().ok()).map(String::from);
+            if !session.as_deref().is_some_and(|t| hub.admin_session_ok(t)) {
+                if session.is_some() {
+                    hub.token_missed(&who); // a guessed or ended session counts as a wrong token
+                }
+                return with_cors(bad(StatusCode::UNAUTHORIZED, "admin_login", "Sign in with the admin login first."), origin);
+            }
+        }
+        hub.token_ok_from(&who);
     }
-    hub.token_ok_from(&who);
     let body = match axum::body::to_bytes(req.into_body(), 64 * 1024).await {
         Ok(b) => serde_json::from_slice::<Value>(&b).unwrap_or(Value::Null),
         Err(_) => Value::Null,
     };
+    let permit = if access == Access::Public { PUBLIC_SLOTS.acquire().await.ok() } else { None };
     let r = tokio::task::spawn_blocking(move || {
+        let _permit = permit; // held until the work is done
         crate::hub::CALLER.with(|c| *c.borrow_mut() = who);
         let out = f(hub, body);
         crate::hub::CALLER.with(|c| c.borrow_mut().clear());
@@ -230,6 +263,14 @@ where
     with_cors(
         match r {
             Ok(Ok(v)) => Json(v).into_response(),
+            // A name locked after too many wrong tries is 429 with the wait, whichever route said so.
+            Ok(Err((_, m))) if crate::hub::throttled_wait(&m).is_some() => {
+                let mut r = bad(StatusCode::TOO_MANY_REQUESTS, "rate_limited", &m);
+                if let Some(v) = crate::hub::throttled_wait(&m).and_then(|w| HeaderValue::from_str(&w.to_string()).ok()) {
+                    r.headers_mut().insert(header::RETRY_AFTER, v);
+                }
+                r
+            }
             Ok(Err((code, m))) => bad(code, "invalid", &m),
             Err(_) => bad(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Something went wrong."),
         },
@@ -319,19 +360,25 @@ async fn admin_password(State(h): State<H>, req: Request) -> Response {
     admin(h, req, |h, b| h.admin_change_password(s(&b, "old"), s(&b, "new")).map_err(invalid)).await
 }
 async fn signup(State(h): State<H>, req: Request) -> Response {
-    serve(h, req, |h, b| h.signup(s(&b, "username"), s(&b, "passphrase"), s(&b, "invite_code")).map_err(invalid)).await
+    public(h, req, |h, b| h.signup(s(&b, "username"), s(&b, "passphrase"), s(&b, "invite_code")).map_err(invalid)).await
 }
 async fn confirm(State(h): State<H>, req: Request) -> Response {
-    serve(h, req, |h, b| h.confirm(s(&b, "username"), s(&b, "passphrase"), s(&b, "tail"), s(&b, "label"), b["enroll"] == true).map_err(invalid)).await
+    public(h, req, |h, b| {
+        let kind = crate::hub::device_kind(&b).map_err(invalid)?;
+        h.confirm_kind(s(&b, "username"), s(&b, "passphrase"), s(&b, "tail"), s(&b, "label"), b["enroll"] == true, &kind).map_err(invalid)
+    }).await
 }
 async fn login(State(h): State<H>, req: Request) -> Response {
-    serve(h, req, |h, b| h.login(s(&b, "username"), s(&b, "passphrase"), s(&b, "label"), b["enroll"] == true).map_err(|e| (StatusCode::UNAUTHORIZED, e))).await
+    public(h, req, |h, b| {
+        let kind = crate::hub::device_kind(&b).map_err(invalid)?;
+        h.login_kind(s(&b, "username"), s(&b, "passphrase"), s(&b, "label"), b["enroll"] == true, &kind).map_err(|e| (StatusCode::UNAUTHORIZED, e))
+    }).await
 }
 async fn recover(State(h): State<H>, req: Request) -> Response {
-    serve(h, req, |h, b| h.recover(s(&b, "username"), s(&b, "recovery_key"), s(&b, "new_passphrase")).map_err(invalid)).await
+    public(h, req, |h, b| h.recover(s(&b, "username"), s(&b, "recovery_key"), s(&b, "new_passphrase")).map_err(invalid)).await
 }
 async fn passphrase(State(h): State<H>, req: Request) -> Response {
-    serve(h, req, |h, b| h.change_passphrase(s(&b, "username"), s(&b, "old"), s(&b, "new")).map_err(invalid)).await
+    public(h, req, |h, b| h.change_passphrase(s(&b, "username"), s(&b, "old"), s(&b, "new")).map_err(invalid)).await
 }
 
 async fn revoke_devices(State(h): State<H>, Path(id): Path<String>, req: Request) -> Response {
@@ -422,6 +469,15 @@ async fn dispatch(State(hub): State<H>, mut req: Request) -> Response {
         return with_cors(r, origin);
     };
     hub.touch(acct);
+    // The signed-in devices of this account. They live in the server's own database, which an account's router cannot
+    // reach, so the front door answers them after checking the account's token.
+    if req.uri().path() == "/v1/devices" || req.uri().path().starts_with("/v1/devices/") {
+        let r = devices_route(&hub, acct, secret, &who, &req);
+        return with_cors(r, origin);
+    }
+    if let Some(app) = hub.app_of(acct) {
+        hub.note_seen(&app, acct, secret); // the device's `last_seen`, at most once a minute
+    }
     if let Ok(v) = HeaderValue::from_str(&format!("Bearer {secret}")) {
         req.headers_mut().insert(header::AUTHORIZATION, v);
     }
@@ -433,6 +489,35 @@ async fn dispatch(State(hub): State<H>, mut req: Request) -> Response {
         hub.token_missed(&who); // the account is real but the secret is wrong
     }
     r
+}
+
+/// `GET /v1/devices` (where this account is signed in) and `DELETE /v1/devices/{id}` (sign one of them out).
+/// Owner and client tokens only, and only this account's devices: another account's id answers 404.
+fn devices_route(hub: &Hub, acct: &str, secret: &str, who: &str, req: &Request) -> Response {
+    let Some(app) = hub.app_of(acct) else {
+        return bad(StatusCode::LOCKED, "account_locked", "This account is locked. Sign in again to unlock it.");
+    };
+    let Some(caller) = crate::auth::check_token(&app.db, secret) else {
+        hub.token_missed(who); // the account is real but the secret is wrong
+        return bad(StatusCode::UNAUTHORIZED, "unauthorized", "Missing or wrong token.");
+    };
+    if !matches!(caller.scope, crate::auth::Scope::Owner | crate::auth::Scope::Client) {
+        return bad(StatusCode::FORBIDDEN, "forbidden_scope", "This needs an owner token.");
+    }
+    let ua = req.headers().get(header::USER_AGENT).and_then(|h| h.to_str().ok()).unwrap_or("");
+    crate::auth::touch_token(&app.db, &caller.token_id, ua);
+    hub.note_seen(&app, acct, secret);
+    let rest = req.uri().path().strip_prefix("/v1/devices").unwrap_or("").trim_start_matches('/');
+    match (req.method().clone(), rest) {
+        (Method::GET, "") => Json(json!({ "items": hub.account_devices(&app, acct, &caller.token_id) })).into_response(),
+        (Method::DELETE, id) if !id.is_empty() && !id.contains('/') => match hub.sign_out_device(&app, acct, id, &caller.token_id) {
+            Ok(v) => Json(v).into_response(),
+            Err(crate::hub::DeviceError::NotFound) => bad(StatusCode::NOT_FOUND, "not_found", "Device not found."),
+            Err(crate::hub::DeviceError::Current) => bad(StatusCode::BAD_REQUEST, "current_device", "That is the device you are using. Sign out on it instead."),
+        },
+        (Method::GET | Method::DELETE, _) => bad(StatusCode::NOT_FOUND, "not_found", "Route not found."),
+        _ => bad(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", "Use GET /v1/devices or DELETE /v1/devices/{id}."),
+    }
 }
 
 /// `GET /v1/app/version` and `/v1/app/apk` from `<server dir>/app/` (what `assistantx-app-release` publishes).

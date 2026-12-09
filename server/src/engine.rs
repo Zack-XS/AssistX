@@ -290,6 +290,11 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
                 (if task { format!("[core] A task you scheduled earlier is due{late}. {how}\nThe task: {text}") } else { format!("[core] A scheduled job is due{late}. The user asked for this: {text}") }, "core")
             };
             // A Mind run starts with a digest of what changed since the last one (src/mind.rs).
+            let content = if task && job["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["notify"] == "urgent") {
+                format!("{content}\n\nNotify rule for this task: call notify with priority urgent only if something needs the user's attention soon. If nothing is urgent, send nothing.")
+            } else {
+                content
+            };
             let content = if job["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["mind"] == true) {
                 format!("{content}\n\n{}", crate::mind::digest_for_run(&app))
             } else {
@@ -387,7 +392,7 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         wants_report: false,
     };
     if source == "schedule" && input["job"]["kind"] == "task" && !t.mind {
-        let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
+        let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true || j["schedule"]["notify"] == "urgent");
         t.wants_report = !quiet;
     }
     // A chat message that names someone known or asks "when is", "last time", ... gets a hint to
@@ -444,7 +449,15 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
             }
             // A quiet task (`quiet: true`, for frequent checks) keeps its report on the job and sends
             // nothing by itself; it speaks only when it calls notify.
-            let quiet = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true);
+            let mode = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).and_then(|j| j["schedule"]["notify"].as_str().map(String::from)).unwrap_or_default();
+            let quiet = mode == "always" || input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).is_some_and(|j| j["schedule"]["quiet"] == true || j["schedule"]["notify"] == "urgent");
+            // A task set to "always notify" sends its report as a normal notice whenever the run did not notify.
+            if mode == "always" && t.notified == 0 {
+                if let Some(text) = t.last_text.as_ref().filter(|s| !s.trim().is_empty()) {
+                    let name = input["job"]["id"].as_str().and_then(|j| scheduler::get_job(&app, j)).and_then(|j| j["name"].as_str().map(String::from));
+                    scheduler::notice_full(&app, &scheduler::Notice { priority: "normal", title: name.as_deref().or(Some("Task")), text, silent: false, thread: Some(thread) });
+                }
+            }
             // A task started by a place or a notification ("when I get to the gym, tell me ...")
             // is something the user wants to hear then: its report is a normal notice with sound,
             // unless the run already told them with notify.
@@ -619,7 +632,7 @@ impl Turn {
             for call in &reply.tool_calls {
                 self.tool_calls += 1;
                 if self.tool_calls > limits.max_tool_calls_per_turn {
-                    return Err(Stop::Error("budget_exceeded", "This turn made too many tool calls.".into()));
+                    return Err(Stop::Error("budget_exceeded", format!("This turn made too many tool calls (limit {}). Split the request, or raise AGENT_MAX_TOOL_CALLS_PER_TURN.", limits.max_tool_calls_per_turn)));
                 }
                 let args_preview: String = call.args.to_string().chars().take(1500).collect();
                 self.emit("tool.started", json!({ "call_id": call.id, "tool": call.name, "args": args_preview }));
@@ -629,7 +642,7 @@ impl Turn {
                 insert_message(&self.app, &self.thread, Some(&self.id), "tool", trust, &json!({ "role": "tool", "tool_call_id": call.id, "content": content }));
             }
         }
-        Err(Stop::Error("budget_exceeded", "This turn took too many steps.".into()))
+        Err(Stop::Error("budget_exceeded", "This turn took too many steps. Split the request, or raise AGENT_MAX_STEPS_PER_TURN.".into()))
     }
 
     fn emit(&self, kind: &str, data: Value) {
@@ -1398,7 +1411,7 @@ impl Turn {
             "spotify" => crate::spotify::call(&self.app, tool, args).await,
             "google-health" => crate::google_health::call(&self.app, tool, args).await,
             "hevy" => crate::hevy::call(&self.app, tool, args).await,
-            "home-assistant" => crate::home_assistant::call(&self.app, tool, args).await,
+            "home-assistant" => crate::home_assistant::call_with_context(&self.app, tool, args, self.turn_has_outside()).await,
             "email" => crate::email::call(&self.app, tool, args).await,
             "memory-tools" => match tool {
                 "list_disputed" => Ok(json!({ "entries": memory::all_current(&self.app.db).into_iter().filter(|e| e.status == "disputed")
@@ -1633,6 +1646,17 @@ pub fn verdict(plugin: &str, tool: &str, ok: bool, body: &Value) -> String {
             _ => "DONE. The result is below.",
         };
         return format!("[core] RESULT: {line}");
+    }
+    if plugin == "home-assistant" && tool == "control" {
+        if body["state_verified"] == json!(false) {
+            return format!("[core] RESULT: DONE, BUT NOT CONFIRMED. Home Assistant accepted the command, but the device did not confirm the new state. Say only that the command was sent, not that the device is now {}. `state_now` is what it reports: {}.", body["state_now"].as_str().unwrap_or("unknown"), body["note"].as_str().unwrap_or(""));
+        }
+        if body["state_available"] == json!(false) {
+            return format!("[core] RESULT: DONE, BUT THE DEVICE IS UNAVAILABLE. Home Assistant accepted the command, but the device is unavailable or unknown, which is not the same as off. Do not claim a new on/off state. {}.", body["note"].as_str().unwrap_or(""));
+        }
+        if body["state_verified"] == json!(true) {
+            return format!("[core] RESULT: DONE AND CHECKED. Home Assistant reports {} is now {}.", body["device"].as_str().unwrap_or("the device"), body["state_now"].as_str().unwrap_or("unknown"));
+        }
     }
     format!("[core] RESULT: DONE. {plugin}.{tool} worked. The result is below.")
 }

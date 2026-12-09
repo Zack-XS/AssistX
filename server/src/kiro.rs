@@ -29,6 +29,23 @@ pub fn installed() -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(&b).is_file()))
 }
 
+/// The only models AssistX offers through Kiro CLI: the owner's two picks.
+/// The ids are the ones `kiro-cli chat --list-models` uses.
+pub const PICKABLE_MODELS: &[(&str, &str)] = &[
+    ("amazon-ergo", "Amazon Ergo"),
+    ("claude-haiku-5.5", "Claude Haiku"),
+];
+
+/// May this Kiro model be chosen in AssistX?
+pub fn pickable_model(id: &str) -> bool {
+    PICKABLE_MODELS.iter().any(|(m, _)| *m == id)
+}
+
+/// The picker's model list, as `{id, label}`.
+pub fn pickable_models() -> Vec<Value> {
+    PICKABLE_MODELS.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect()
+}
+
 /// Only these variables reach the Kiro process, plus every `KIRO_*` one.
 fn clean_env(cmd: &mut Command) {
     cmd.env_clear();

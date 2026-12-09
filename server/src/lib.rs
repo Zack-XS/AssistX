@@ -56,6 +56,7 @@ pub mod google_health;
 pub mod hevy;
 pub mod home_assistant;
 pub mod email;
+pub mod outlook;
 pub mod proton;
 pub mod schema;
 pub mod status;
@@ -97,6 +98,20 @@ CREATE TABLE IF NOT EXISTS notices (n INTEGER PRIMARY KEY AUTOINCREMENT, priorit
 CREATE TABLE IF NOT EXISTS dreaming_runs (
   id TEXT PRIMARY KEY, dry_run INTEGER NOT NULL, status TEXT NOT NULL, started TEXT NOT NULL, finished TEXT,
   changes TEXT NOT NULL DEFAULT '[]', questions TEXT NOT NULL DEFAULT '[]', snapshot_at INTEGER NOT NULL, turn_id TEXT
+);
+-- Opt-in Spotify listening history (plugin `spotify`). Track names and artists are outside data.
+CREATE TABLE IF NOT EXISTS spotify_plays (
+  id TEXT PRIMARY KEY, uri TEXT NOT NULL, name TEXT NOT NULL, artists TEXT NOT NULL, album TEXT,
+  started INTEGER NOT NULL, last_seen INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  progress_ms INTEGER NOT NULL DEFAULT 0, listened_ms INTEGER NOT NULL DEFAULT 0,
+  completed INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS spotify_plays_started ON spotify_plays (started);
+CREATE TABLE IF NOT EXISTS spotify_current (
+  id INTEGER PRIMARY KEY CHECK (id = 1), uri TEXT NOT NULL, name TEXT NOT NULL, artists TEXT NOT NULL, album TEXT,
+  started INTEGER NOT NULL, last_seen INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  progress_ms INTEGER NOT NULL DEFAULT 0, max_progress_ms INTEGER NOT NULL DEFAULT 0,
+  listened_ms INTEGER NOT NULL DEFAULT 0, playing INTEGER NOT NULL DEFAULT 0
 );
 "#
 }

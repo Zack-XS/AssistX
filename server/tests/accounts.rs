@@ -55,7 +55,9 @@ impl T {
         T { router: hub_http::router(hub.clone()), hub, dir, server, session }
     }
 
-    async fn call(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    /// One call, with the caller's address (the real server adds it; without one every caller is `local`) and the
+    /// answer's headers.
+    async fn send(&self, from: Option<&str>, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, axum::http::HeaderMap, Value) {
         let mut r = Request::builder().method(method).uri(path).header("host", "127.0.0.1:9999");
         if let Some(t) = token {
             r = r.header("authorization", format!("Bearer {t}"));
@@ -63,11 +65,25 @@ impl T {
                 r = r.header("x-admin-session", &self.session);
             }
         }
-        let req = r.header("content-type", "application/json").body(Body::from(body.map(|b| b.to_string()).unwrap_or_default())).unwrap();
+        let mut req = r.header("content-type", "application/json").body(Body::from(body.map(|b| b.to_string()).unwrap_or_default())).unwrap();
+        if let Some(ip) = from {
+            req.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::new(ip.parse().unwrap(), 40000)));
+        }
         let resp = self.router.clone().oneshot(req).await.unwrap();
-        let status = resp.status();
+        let (status, headers) = (resp.status(), resp.headers().clone());
         let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn call(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+        let (c, _, v) = self.send(None, method, path, token, body).await;
+        (c, v)
+    }
+
+    /// A person's call to a server route: no Authorization header at all, from the given address.
+    async fn anon(&self, from: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let (c, _, v) = self.send(Some(from), "POST", path, None, Some(body)).await;
+        (c, v)
     }
 
     async fn srv(&self, path: &str, body: Value) -> (StatusCode, Value) {
@@ -93,7 +109,7 @@ impl T {
 async fn accounts_are_separate_encrypted_and_recoverable() {
     let t = T::new("main");
 
-    // The server token is the outer gate: nothing under /v1/server works without it, and an account token is not it.
+    // The server token still guards managing accounts: those routes need it, and an account token is not it.
     assert_eq!(t.call("GET", "/v1/server/accounts", None, None).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(t.call("GET", "/v1/server/accounts", Some("nope"), None).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(t.call("GET", "/v1/health", None, None).await.0, StatusCode::OK);
@@ -127,13 +143,17 @@ async fn accounts_are_separate_encrypted_and_recoverable() {
     // An account token does not open the server routes.
     assert_eq!(t.call("GET", "/v1/server/accounts", Some(&carol), None).await.0, StatusCode::UNAUTHORIZED);
 
-    // Wrong passphrase: the same plain answer, and five misses lock the name for a while.
+    // Wrong passphrase: the same plain answer, and five misses lock the name (and that address) for a while: 429.
+    let guesser = "203.0.113.5";
     for _ in 0..5 {
-        let (c, v) = t.srv("/v1/server/login", json!({ "username": "carol", "passphrase": "not the phrase at all" })).await;
+        let (c, v) = t.anon(guesser, "/v1/server/login", json!({ "username": "carol", "passphrase": "not the phrase at all" })).await;
         assert_eq!((c, v["error"]["message"].as_str()), (StatusCode::UNAUTHORIZED, Some("wrong username or passphrase")));
     }
-    let (_, v) = t.srv("/v1/server/login", json!({ "username": "carol", "passphrase": "carol keeps her own phrase" })).await;
-    assert!(v["error"]["message"].as_str().unwrap().contains("too many wrong tries"), "{v}");
+    let (c, v) = t.anon(guesser, "/v1/server/login", json!({ "username": "carol", "passphrase": "carol keeps her own phrase" })).await;
+    assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited")), "{v}");
+    assert!(v["error"]["message"].as_str().unwrap().to_lowercase().contains("too many wrong tries"), "{v}");
+    // Somebody else, from another address, is not locked out of the same name.
+    assert_eq!(t.anon("198.51.100.20", "/v1/server/login", json!({ "username": "carol", "passphrase": "carol keeps her own phrase" })).await.0, StatusCode::OK);
 
     // Locking forgets the key: the token answers 423 until the person signs in again, and the data is still there.
     let bid = bid.to_string();
@@ -565,4 +585,275 @@ async fn test_routes_are_shut_unless_test_mode_is_on() {
     assert!(who["id"].is_string());
     let (_, h) = t.call("GET", "/v1/server/accounts", Some(&t.server), None).await;
     assert!(!h.to_string().contains("t-alice"), "no test account is made while test mode is off");
+}
+
+// ---------------- no server access code for people (docs/architecture/accounts.md) ----------------
+
+/// The last 8 letters and digits of a recovery key, as the person types them back.
+fn tail_of(key: &str) -> String {
+    key.chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(8).collect::<Vec<_>>().into_iter().rev().collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn people_sign_up_in_and_recover_without_the_server_access_code() {
+    let t = T::new("nosac");
+    let me = "198.51.100.1";
+    let (_, inv) = t.srv("/v1/server/accounts", json!({ "username": "frank" })).await;
+    let code = inv["invite_code"].as_str().unwrap().to_string();
+
+    // Sign-up needs a real invite code, not a server code.
+    let (c, v) = t.anon(me, "/v1/server/signup", json!({ "username": "frank", "passphrase": "frank has a long phrase", "invite_code": "AAAA-BBBB-CCCC" })).await;
+    assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid")), "{v}");
+    let (c, v) = t.anon(me, "/v1/server/signup", json!({ "username": "frank", "passphrase": "frank has a long phrase", "invite_code": code })).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    let key = v["recovery_key"].as_str().unwrap().to_string();
+    let (c, v) = t.anon(me, "/v1/server/signup/confirm", json!({ "username": "frank", "passphrase": "frank has a long phrase", "tail": tail_of(&key), "label": "Laptop", "kind": "desktop" })).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    let tok = v["token"].as_str().unwrap().to_string();
+    assert_eq!(t.call("GET", "/v1/threads", Some(&tok), None).await.0, StatusCode::OK, "the token from a code-free sign-up works");
+
+    // Sign-in, passphrase change and recovery: no Authorization header either.
+    let (c, v) = t.anon(me, "/v1/server/login", json!({ "username": "frank", "passphrase": "frank has a long phrase" })).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    let (c, v) = t.anon(me, "/v1/server/passphrase", json!({ "username": "frank", "old": "frank has a long phrase", "new": "frank has another phrase" })).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    let (c, v) = t.anon(me, "/v1/server/recover", json!({ "username": "frank", "recovery_key": key, "new_passphrase": "frank recovered this phrase" })).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    assert_eq!(t.anon(me, "/v1/server/login", json!({ "username": "frank", "passphrase": "frank recovered this phrase" })).await.0, StatusCode::OK);
+
+    // An older app still sends the server code: it works, and a stale one does not get in the way.
+    for bearer in [t.server.as_str(), "an old code that no longer exists"] {
+        let (c, v) = t.call("POST", "/v1/server/login", Some(bearer), Some(json!({ "username": "frank", "passphrase": "frank recovered this phrase" }))).await;
+        assert_eq!(c, StatusCode::OK, "{bearer}: {v}");
+    }
+
+    // The server's own and the admin routes still need the code (and the admin session).
+    let admin: [(&str, &str); 8] = [
+        ("GET", "/v1/server/info"), ("GET", "/v1/server/accounts"), ("POST", "/v1/server/accounts"), ("GET", "/v1/server/overview"), ("GET", "/v1/server/log"),
+        ("GET", "/v1/server/admin/status"), ("POST", "/v1/server/admin/login"), ("GET", "/v1/server/test/clock"),
+    ];
+    for (m, p) in admin {
+        let (c, v) = t.call(m, p, None, Some(json!({ "username": "x" }))).await;
+        assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("unauthorized")), "{m} {p} without the code");
+    }
+    let id = tok.split_once('.').unwrap().0;
+    let mut n = 0;
+    for (m, p) in [("DELETE", format!("/v1/server/accounts/{id}")), ("POST", format!("/v1/server/accounts/{id}/lock")), ("POST", format!("/v1/server/accounts/{id}/disable")),
+        ("GET", format!("/v1/server/accounts/{id}/devices")), ("POST", format!("/v1/server/accounts/{id}/revoke-devices")), ("POST", "/v1/server/admin/password".into())] {
+        n += 1; // a wrong token counts against its address, so each probe comes from its own
+        assert_eq!(t.call(m, &p, None, Some(json!({}))).await.0, StatusCode::UNAUTHORIZED, "{m} {p} without the code");
+        assert_eq!(t.send(Some(&format!("198.51.100.{}", 100 + n)), m, &p, Some(&tok), Some(json!({}))).await.0, StatusCode::UNAUTHORIZED, "{m} {p} with an account token");
+    }
+    // The code alone is still not enough for an admin route.
+    let r = t.router.clone().oneshot(Request::builder().uri("/v1/server/accounts").header("host", "127.0.0.1:9999").header("authorization", format!("Bearer {}", t.server)).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(t.call("GET", "/v1/health", None, None).await.0, StatusCode::OK, "health is unchanged");
+
+    // The Host and Origin gate is still on the code-free routes.
+    let body = json!({ "username": "frank", "passphrase": "frank recovered this phrase" }).to_string();
+    for (host, origin) in [("evil.example", None), ("127.0.0.1:9999", Some("https://evil.example"))] {
+        let mut r = Request::builder().method("POST").uri("/v1/server/login").header("host", host).header("content-type", "application/json");
+        if let Some(o) = origin {
+            r = r.header("origin", o);
+        }
+        let resp = t.router.clone().oneshot(r.body(Body::from(body.clone())).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{host} {origin:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_tries_without_the_server_code_are_slowed_down_and_never_say_which_names_exist() {
+    let t = T::new("guess");
+    t.make("gina", "gina has a long phrase").await;
+    let (_, inv) = t.srv("/v1/server/accounts", json!({ "username": "hank" })).await; // invited, not set up
+    let hank_code = inv["invite_code"].as_str().unwrap().to_string();
+    let (ivy, _) = t.make("ivy", "ivy has a long phrase").await;
+    assert_eq!(t.srv(&format!("/v1/server/accounts/{}/disable", ivy.split_once('.').unwrap().0), json!({})).await.0, StatusCode::OK);
+
+    // An unknown name, a wrong passphrase, an account not set up and a switched-off one: one answer, one status.
+    let mut answers = vec![];
+    for (n, user) in ["nobody", "gina", "hank", "ivy"].into_iter().enumerate() {
+        let (c, v) = t.anon(&format!("198.51.100.{}", 10 + n), "/v1/server/login", json!({ "username": user, "passphrase": "some other long phrase" })).await;
+        answers.push((c, v["error"]["code"].clone(), v["error"]["message"].clone()));
+    }
+    assert!(answers.iter().all(|a| *a == answers[0]), "login must not tell names apart: {answers:?}");
+    assert_eq!((answers[0].0, answers[0].2.as_str()), (StatusCode::UNAUTHORIZED, Some("wrong username or passphrase")));
+    // Only the right passphrase learns that the account is off.
+    let (c, v) = t.anon("198.51.100.14", "/v1/server/login", json!({ "username": "ivy", "passphrase": "ivy has a long phrase" })).await;
+    assert_eq!((c, v["error"]["message"].as_str()), (StatusCode::UNAUTHORIZED, Some("this account is switched off")));
+
+    // Sign-up, confirm, recover and passphrase change say the same for a name that exists and one that does not.
+    let probes: [(&str, Value, Value); 4] = [
+        ("/v1/server/signup", json!({ "username": "nobody", "passphrase": "a long enough phrase", "invite_code": "AAAA-BBBB-CCCC" }), json!({ "username": "gina", "passphrase": "a long enough phrase", "invite_code": "AAAA-BBBB-CCCC" })),
+        ("/v1/server/signup/confirm", json!({ "username": "nobody", "passphrase": "a long enough phrase", "tail": "AAAAAAAA" }), json!({ "username": "hank", "passphrase": "a long enough phrase", "tail": "AAAAAAAA" })),
+        ("/v1/server/recover", json!({ "username": "nobody", "recovery_key": "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", "new_passphrase": "a long enough phrase" }), json!({ "username": "gina", "recovery_key": "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", "new_passphrase": "a long enough phrase" })),
+        ("/v1/server/passphrase", json!({ "username": "nobody", "old": "a wrong old phrase", "new": "a long enough phrase" }), json!({ "username": "gina", "old": "a wrong old phrase", "new": "a long enough phrase" })),
+    ];
+    for (n, (path, unknown, known)) in probes.into_iter().enumerate() {
+        let a = t.anon(&format!("198.51.100.{}", 20 + n * 2), path, unknown).await;
+        let b = t.anon(&format!("198.51.100.{}", 21 + n * 2), path, known).await;
+        assert_eq!(a.0, b.0, "{path}: {} vs {}", a.1, b.1);
+        assert_eq!(a.1["error"]["message"], b.1["error"]["message"], "{path} must not tell names apart");
+    }
+    // A switched-off or not-yet-set-up name gets the same sign-up answer as one that never existed.
+    let (c, v) = t.anon("198.51.100.40", "/v1/server/signup", json!({ "username": "ivy", "passphrase": "a long enough phrase", "invite_code": "AAAA-BBBB-CCCC" })).await;
+    let (c2, v2) = t.anon("198.51.100.41", "/v1/server/signup", json!({ "username": "nobody", "passphrase": "a long enough phrase", "invite_code": "AAAA-BBBB-CCCC" })).await;
+    assert_eq!((c, &v["error"]["message"]), (c2, &v2["error"]["message"]));
+
+    // Guessing an invite code is a wrong try: five from one address lock it, even for the right code.
+    let guesser = "203.0.113.50";
+    for n in 0..5 {
+        let (c, _) = t.anon(guesser, "/v1/server/signup", json!({ "username": "hank", "passphrase": "hank has a long phrase", "invite_code": format!("AAAA-BBBB-CC{n}D") })).await;
+        assert_eq!(c, StatusCode::BAD_REQUEST);
+    }
+    let (c, v) = t.anon(guesser, "/v1/server/signup", json!({ "username": "hank", "passphrase": "hank has a long phrase", "invite_code": hank_code })).await;
+    assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited")), "{v}");
+    assert!(t.hub.blocked_for(guesser).is_some());
+    // Somebody else with the right code is not held up by that.
+    assert_eq!(t.anon("198.51.100.51", "/v1/server/signup", json!({ "username": "hank", "passphrase": "hank has a long phrase", "invite_code": hank_code })).await.0, StatusCode::OK);
+
+    // Trying many different names does not get round the limit: it counts the address, not just the name. Wrong recovery
+    // keys are the cheap way to do it (no slow key work).
+    let spray = "203.0.113.60";
+    for n in 0..5 {
+        let (c, _) = t.anon(spray, "/v1/server/recover", json!({ "username": format!("name{n}"), "recovery_key": "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", "new_passphrase": "a long enough phrase" })).await;
+        assert_eq!(c, StatusCode::BAD_REQUEST);
+    }
+    let (c, h, v) = t.send(Some(spray), "POST", "/v1/server/login", None, Some(json!({ "username": "gina", "passphrase": "gina has a long phrase" }))).await;
+    assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited")), "{v}");
+    assert!(h.get("retry-after").and_then(|x| x.to_str().ok()).and_then(|x| x.parse::<i64>().ok()).is_some_and(|s| (1..=30).contains(&s)), "{h:?}");
+    // The admin routes are shut to that address too, and the right person on another address still signs in.
+    assert_eq!(t.send(Some(spray), "GET", "/v1/server/accounts", Some(&t.server), None).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(t.anon("198.51.100.61", "/v1/server/login", json!({ "username": "gina", "passphrase": "gina has a long phrase" })).await.0, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_list_kinds_and_signing_one_out() {
+    let t = T::new("devices");
+    let (first, _) = t.make("joe", "joe has a long phrase").await; // confirmed with no kind: a browser
+    let login = |kind: Option<&str>, label: &str, enroll: bool| {
+        let mut b = json!({ "username": "joe", "passphrase": "joe has a long phrase", "label": label, "enroll": enroll });
+        if let Some(k) = kind {
+            b["kind"] = k.into();
+        }
+        t.srv("/v1/server/login", b)
+    };
+
+    // The kind is checked: only the three names, a missing one means browser, case does not matter.
+    for bad in ["toaster", "phone", "android; drop"] {
+        let (c, v) = login(Some(bad), "x", false).await;
+        assert_eq!(c, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(v["error"]["message"].as_str().unwrap().contains("android, desktop, browser"), "{v}");
+    }
+    assert_eq!(t.srv("/v1/server/login", json!({ "username": "joe", "passphrase": "joe has a long phrase", "kind": 7 })).await.0, StatusCode::BAD_REQUEST);
+    let (c, v) = login(Some("Android"), "Pixel", true).await;
+    assert_eq!((c, v["kind"].as_str()), (StatusCode::OK, Some("android")), "{v}");
+    let (pixel, pixel_id, pixel_key) = (v["token"].as_str().unwrap().to_string(), v["device_id"].as_str().unwrap().to_string(), v["device"]["key"].as_str().unwrap().to_string());
+    assert_eq!(v["device"]["id"], pixel_id.as_str());
+    let (c, v) = login(Some("desktop"), "Laptop", false).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    assert!(v["device"].is_null() && v["device_id"].is_string(), "a session that is not remembered has no device key: {v}");
+    let (laptop, laptop_id) = (v["token"].as_str().unwrap().to_string(), v["device_id"].as_str().unwrap().to_string());
+    let (c, v) = login(None, "", false).await;
+    assert_eq!((c, v["kind"].as_str()), (StatusCode::OK, Some("browser")), "{v}");
+    // The sign-up confirmation takes a kind too, and refuses a bad one before anything else.
+    let (_, inv) = t.srv("/v1/server/accounts", json!({ "username": "kay" })).await;
+    let (_, v) = t.anon("198.51.100.2", "/v1/server/signup", json!({ "username": "kay", "passphrase": "kay has a long phrase", "invite_code": inv["invite_code"] })).await;
+    let tail = tail_of(v["recovery_key"].as_str().unwrap());
+    let confirm = |kind: &str| t.anon("198.51.100.2", "/v1/server/signup/confirm", json!({ "username": "kay", "passphrase": "kay has a long phrase", "tail": tail, "kind": kind }));
+    assert_eq!(confirm("toaster").await.0, StatusCode::BAD_REQUEST);
+    let (c, v) = confirm("android").await;
+    assert_eq!((c, v["kind"].as_str()), (StatusCode::OK, Some("android")), "{v}");
+    let kay = v["token"].as_str().unwrap().to_string();
+
+    // GET /v1/devices: this account's devices, each with id, label, kind, last_seen, current.
+    assert_eq!(t.call("GET", "/v1/devices", None, None).await.0, StatusCode::UNAUTHORIZED);
+    let (c, list) = t.call("GET", "/v1/devices", Some(&pixel), None).await;
+    assert_eq!(c, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4, "the confirmation, Pixel, Laptop and the unnamed sign-in: {list}");
+    for d in items {
+        let mut keys: Vec<&str> = d.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort();
+        assert_eq!(keys, ["current", "id", "kind", "label", "last_seen"], "{d}");
+        assert!(d["last_seen"].as_str().is_some_and(|s| s.starts_with("20")), "{d}");
+    }
+    let current: Vec<&Value> = items.iter().filter(|d| d["current"] == true).collect();
+    assert_eq!((current.len(), current[0]["id"].as_str(), current[0]["label"].as_str(), current[0]["kind"].as_str()), (1, Some(pixel_id.as_str()), Some("Pixel"), Some("android")));
+    let kind_of = |id: &str| items.iter().find(|d| d["id"] == id).map(|d| d["kind"].as_str().unwrap().to_string());
+    assert_eq!(kind_of(&laptop_id).as_deref(), Some("desktop"));
+    assert_eq!(items.iter().filter(|d| d["kind"] == "browser").count(), 2);
+    // The same list from the Laptop: now the Laptop is the current one.
+    let (_, from_laptop) = t.call("GET", "/v1/devices", Some(&laptop), None).await;
+    assert_eq!(from_laptop["items"].as_array().unwrap().iter().filter(|d| d["current"] == true).map(|d| d["id"].as_str().unwrap()).collect::<Vec<_>>(), [laptop_id.as_str()]);
+    // The first sign-in (made before any device was named) is still there as a browser.
+    assert_eq!(t.call("GET", "/v1/devices", Some(&first), None).await.0, StatusCode::OK);
+
+    // One account never sees, or signs out, another account's devices.
+    let (_, kays) = t.call("GET", "/v1/devices", Some(&kay), None).await;
+    let kay_ids: Vec<&str> = kays["items"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap()).collect();
+    assert_eq!(kay_ids.len(), 1, "{kays}");
+    assert!(!kay_ids.contains(&pixel_id.as_str()) && !items.iter().any(|d| kay_ids.contains(&d["id"].as_str().unwrap())));
+    let (c, v) = t.call("DELETE", &format!("/v1/devices/{pixel_id}"), Some(&kay), None).await;
+    assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")), "{v}");
+    assert_eq!(t.call("GET", "/v1/threads", Some(&pixel), None).await.0, StatusCode::OK, "joe's Pixel was not touched");
+    assert_eq!(t.call("DELETE", "/v1/devices/nope", Some(&kay), None).await.0, StatusCode::NOT_FOUND);
+
+    // Signing out: not the device making the call; any other of your own.
+    let (c, v) = t.call("DELETE", &format!("/v1/devices/{pixel_id}"), Some(&pixel), None).await;
+    assert_eq!((c, v["error"]["code"].as_str()), (StatusCode::BAD_REQUEST, Some("current_device")), "{v}");
+    assert_eq!(t.call("GET", "/v1/threads", Some(&pixel), None).await.0, StatusCode::OK);
+    let (c, v) = t.call("DELETE", &format!("/v1/devices/{laptop_id}"), Some(&pixel), None).await;
+    assert_eq!((c, v["revoked"].as_str(), v["signed_out"].as_bool()), (StatusCode::OK, Some(laptop_id.as_str()), Some(true)), "{v}");
+    assert_eq!(t.call("GET", "/v1/devices", Some(&laptop), None).await.0, StatusCode::UNAUTHORIZED, "the Laptop's sign-in ended");
+    let (_, after) = t.call("GET", "/v1/devices", Some(&pixel), None).await;
+    assert!(!after["items"].as_array().unwrap().iter().any(|d| d["id"] == laptop_id.as_str()) && after["items"].as_array().unwrap().len() == 3, "{after}");
+    assert_eq!(t.call("DELETE", &format!("/v1/devices/{laptop_id}"), Some(&pixel), None).await.0, StatusCode::NOT_FOUND, "already gone");
+    // A remembered phone signed out from another device can no longer unlock the account.
+    let (_, v) = login(Some("android"), "Tablet", true).await;
+    let (tablet_id, tablet_key) = (v["device_id"].as_str().unwrap().to_string(), v["device"]["key"].as_str().unwrap().to_string());
+    assert_eq!(t.call("DELETE", &format!("/v1/devices/{tablet_id}"), Some(&pixel), None).await.0, StatusCode::OK);
+    assert_eq!(t.anon("198.51.100.3", "/v1/server/unlock", json!({ "device_id": tablet_id, "key": tablet_key })).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(t.anon("198.51.100.3", "/v1/server/unlock", json!({ "device_id": pixel_id, "key": pixel_key })).await.0, StatusCode::OK, "the Pixel still unlocks");
+
+    // Odd calls: wrong method, a deeper path, and a token that is not an owner or client token.
+    assert_eq!(t.call("POST", "/v1/devices", Some(&pixel), Some(json!({}))).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(t.call("GET", "/v1/devices/a/b", Some(&pixel), None).await.0, StatusCode::NOT_FOUND);
+    let (_, made) = t.call("POST", "/v1/tokens", Some(&pixel), Some(json!({ "scope": "device", "label": "recorder" }))).await;
+    let rec = made["token"].as_str().unwrap().to_string();
+    assert_eq!(t.call("GET", "/v1/devices", Some(&rec), None).await.0, StatusCode::FORBIDDEN, "a recorder token may not list devices");
+    // The admin's list still works and carries the new fields.
+    let id = pixel.split_once('.').unwrap().0;
+    let (_, adm) = t.call("GET", &format!("/v1/server/accounts/{id}/devices"), Some(&t.server), None).await;
+    assert!(adm["items"].as_array().unwrap().iter().any(|d| d["id"] == pixel_id.as_str() && d["kind"] == "android" && d["remembered"] == true), "{adm}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_devices_last_seen_moves_with_requests_but_is_written_at_most_once_a_minute() {
+    let t = T::new("presence");
+    t.make("lee", "lee has a long phrase").await;
+    let (_, v) = t.srv("/v1/server/login", json!({ "username": "lee", "passphrase": "lee has a long phrase", "label": "Pixel", "kind": "android" })).await;
+    let (tok, did) = (v["token"].as_str().unwrap().to_string(), v["device_id"].as_str().unwrap().to_string());
+    let long_ago = "2000-01-01T00:00:00Z";
+    let set_seen = || {
+        let c = agent_core::db::open_server(&t.dir.join("server.db")).unwrap();
+        c.execute("UPDATE devices SET last_seen = ?1 WHERE id = ?2", [long_ago, did.as_str()]).unwrap();
+    };
+    let seen = |list: &Value| list["items"].as_array().unwrap().iter().find(|d| d["id"] == did.as_str()).unwrap()["last_seen"].as_str().unwrap().to_string();
+    set_seen();
+    // The first request after sign-in writes it (and the list already shows the new time).
+    let (_, list) = t.call("GET", "/v1/devices", Some(&tok), None).await;
+    assert_ne!(seen(&list), long_ago, "{list}");
+    // The next ones, inside the minute, do not write again: put the old time back and it stays.
+    set_seen();
+    for _ in 0..3 {
+        t.call("GET", "/v1/threads", Some(&tok), None).await;
+    }
+    let (_, list) = t.call("GET", "/v1/devices", Some(&tok), None).await;
+    assert_eq!(seen(&list), long_ago, "throttled: no database write inside a minute");
+    // A wrong secret writes nothing and never counts as the device.
+    let id = tok.split_once('.').unwrap().0;
+    assert_eq!(t.call("GET", "/v1/threads", Some(&format!("{id}.nope")), None).await.0, StatusCode::UNAUTHORIZED);
+    let (_, list) = t.call("GET", "/v1/devices", Some(&tok), None).await;
+    assert_eq!(seen(&list), long_ago);
 }

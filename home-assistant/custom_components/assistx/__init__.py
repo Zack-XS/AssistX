@@ -41,7 +41,8 @@ async def _run(hass: HomeAssistant, tool: str, args: dict):
             if q and q not in st.entity_id.lower() and q not in (st.name or "").lower():
                 continue
             rows.append(_entity_row(st))
-        return {"entities": rows[:100], "matched": len(rows), "truncated": len(rows) > 100}
+        limit = 2000 if args.get("all") else 100
+        return {"entities": rows[:limit], "matched": len(rows), "truncated": len(rows) > limit}
     if tool == "state":
         eid = args.get("entity_id") or ""
         if not _ENTITY.match(eid):

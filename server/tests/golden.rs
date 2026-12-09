@@ -68,7 +68,12 @@ fn start_full(name: &str, script: Value, tweak: impl FnOnce(&mut Config), db: Db
         google_token_url: "https://oauth2.googleapis.com/token".into(),
         google_health_base: "https://health.googleapis.com".into(),
         gmail_base: "https://gmail.googleapis.com".into(),
+        microsoft_auth_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize".into(),
+        microsoft_token_url: "https://login.microsoftonline.com/common/oauth2/v2.0/token".into(),
+        outlook_base: "https://graph.microsoft.com".into(),
         hevy_base: "https://api.hevyapp.com".into(),
+        spotify_tracking: false,
+        spotify_poll_secs: 30,
         tts_url: String::new(),
     };
     tweak(&mut cfg);
@@ -458,7 +463,11 @@ fn tool_of_unloaded_plugin_is_loaded_for_the_model_but_the_gate_still_asks() {
 #[test]
 fn tool_call_budget_stops_loops() {
     let looping: Vec<Value> = (0..30).map(|_| load("no-such-plugin")).collect();
-    let s = start("budget", Value::Array(looping));
+    // Keep this test about the guard, not the generous default for real work.
+    let s = start_with("budget", Value::Array(looping), |c| {
+        c.limits.max_tool_calls_per_turn = 5;
+        c.limits.max_steps_per_turn = 10;
+    });
     let th = s.thread();
     let turn = s.send(&th, "loop forever");
     let t = s.wait_turn(&turn, &["error"]);
@@ -1575,6 +1584,41 @@ fn spotify_sign_in_trades_a_code_for_tokens_and_the_core_keeps_them() {
 }
 
 #[test]
+fn spotify_tracking_is_opt_in_and_the_dj_builds_a_checked_mix() {
+    let player = r#"{"is_playing":true,"progress_ms":1000,"item":{"name":"Old","artists":[{"name":"Old Band"}],"uri":"spotify:track:old1","duration_ms":200000},"device":{"id":"dev1","name":"Pixel","volume_percent":40}}"#;
+    let top = r#"{"items":[{"name":"Top Song","artists":[{"name":"Top Artist"}],"album":{"name":"Top Album"},"uri":"spotify:track:top1"},{"name":"Second","artists":[{"name":"Other Artist"}],"album":{"name":"Second Album"},"uri":"spotify:track:top2"}]}"#;
+    let liked = r#"{"items":[{"track":{"name":"Liked Song","artists":[{"name":"Loved Artist"}],"album":{"name":"Liked Album"},"uri":"spotify:track:liked1"}}]}"#;
+    let fake = fake_spotify(vec![
+        ("GET", "/v1/me/player", vec![(200, player)]),
+        ("GET", "/v1/me/top/tracks", vec![(200, top)]),
+        ("GET", "/v1/me/tracks", vec![(200, liked)]),
+        ("PUT", "/v1/me/player/play", vec![(200, "{}")]),
+    ]);
+    let base = fake.base.clone();
+    let s = start_with("spotify_dj", json!([]), move |c| { c.spotify_base = base; c.spotify_tracking = false; });
+    spotify_signed_in(&s);
+    // Owner only: learning is off until the owner turns it on.
+    let (_, tok) = agent_core::auth::create_token(&s.app.db, agent_core::auth::Scope::Client, "app");
+    assert_eq!(s.with_token(&tok, "GET", "/v1/spotify", None).0, 403);
+    let (_, st) = s.call("GET", "/v1/spotify", None);
+    assert_eq!(st["enabled"], false);
+    let (code, st) = s.call("PATCH", "/v1/spotify", Some(json!({ "tracking": true })));
+    assert_eq!((code, st["enabled"].as_bool()), (200, Some(true)), "{st}");
+    let (code, h) = s.call("GET", "/v1/spotify/history?days=30&limit=10", None);
+    assert_eq!(code, 200);
+    assert_eq!(h["plays"].as_array().unwrap().len(), 0);
+    // The DJ uses the account's top and liked tracks, starts one queue, and checks sound.
+    let mix = s.rt.block_on(agent_core::spotify::call(&s.app, "dj", &json!({ "count": 3 }))).unwrap();
+    assert_eq!(mix["playing"], true, "{mix}");
+    assert_eq!(mix["device"], "Pixel");
+    assert!(mix["tracks"].as_array().unwrap().len() >= 2, "{mix}");
+    let seen = fake.seen.lock().unwrap().join("\n");
+    assert!(seen.contains("PUT /v1/me/player/play"), "{seen}");
+    assert!(seen.contains("spotify:track:top1") && seen.contains("spotify:track:liked1"), "{seen}");
+    assert!(seen.contains("Bearer AT"), "{seen}");
+}
+
+#[test]
 fn spotify_tools_use_the_account_token_refresh_it_and_explain_failures() {
     let player = r#"{"is_playing":true,"progress_ms":1000,"shuffle_state":false,"repeat_state":"off","item":{"name":"Song Title","artists":[{"name":"Some Band"}],"album":{"name":"Some Album"},"uri":"spotify:track:abc123","duration_ms":200000},"device":{"id":"dev1","name":"Pixel","type":"Smartphone","volume_percent":40}}"#;
     let fake = fake_spotify(vec![
@@ -2070,6 +2114,91 @@ fn home_assistant_needs_its_secrets_lists_reads_and_refuses_dangerous_services()
 }
 
 #[test]
+fn home_assistant_access_rules_filter_devices_and_commands() {
+    let fake = fake_spotify(vec![
+        ("GET", "/api/states/light.kitchen", vec![(200, r#"{"entity_id":"light.kitchen","state":"on","attributes":{"friendly_name":"Kitchen"}}"#)]),
+        ("GET", "/api/states/switch.fan", vec![(200, r#"{"entity_id":"switch.fan","state":"off","attributes":{"friendly_name":"Fan"}}"#)]),
+        ("POST", "/api/services/homeassistant/update_entity", vec![(200, "[]")]),
+        ("POST", "/api/services/light/turn_on", vec![(200, "[]")]),
+        ("POST", "/api/services/light/turn_off", vec![(200, "[]")]),
+        ("GET", "/api/states", vec![(200, r#"[{"entity_id":"light.kitchen","state":"on","attributes":{"friendly_name":"Kitchen"}},{"entity_id":"switch.fan","state":"off","attributes":{"friendly_name":"Fan"}}]"#)]),
+    ]);
+    let s = start("home_assistant_access", json!([]));
+    agent_core::store::secret_set(&s.app, "HA_URL", &fake.base);
+    agent_core::store::secret_set(&s.app, "HA_TOKEN", "tok");
+    let call = |tool: &str, args: Value| s.rt.block_on(agent_core::home_assistant::call(&s.app, tool, &args));
+    // The picker sees every device, even after an allow list is set.
+    let (_, all) = s.call("GET", "/v1/home-assistant/settings", None);
+    assert_eq!(all["devices"].as_array().unwrap().len(), 2, "{all}");
+    let (code, saved) = s.call("PATCH", "/v1/home-assistant/settings", Some(json!({
+        "device_mode": "allow", "devices": ["light.kitchen"],
+        "command_mode": "allow", "commands": ["light.turn_on"],
+    })));
+    assert_eq!(code, 200, "{saved}");
+    assert_eq!(saved["settings"]["device_mode"], "allow");
+    let listed = call("entities", json!({})).unwrap();
+    assert_eq!(listed["entities"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["entities"][0]["entity_id"], "light.kitchen");
+    assert!(call("state", json!({ "entity_id": "switch.fan" })).unwrap_err().contains("access settings"));
+    let before = fake.seen.lock().unwrap().len();
+    assert!(call("call", json!({ "domain": "light", "service": "turn_off", "entity_id": "light.kitchen" })).unwrap_err().contains("access settings"));
+    assert_eq!(fake.seen.lock().unwrap().len(), before, "a refused command never reaches Home Assistant");
+    // Allowed control works and reports the confirmed state.
+    let r = call("control", json!({ "name": "kitchen", "action": "on" })).unwrap();
+    assert_eq!((r["ok"].as_bool(), r["state_verified"].as_bool()), (Some(true), Some(true)), "{r}");
+    // Block mode works independently for devices.
+    let (code, _) = s.call("PATCH", "/v1/home-assistant/settings", Some(json!({
+        "device_mode": "block", "devices": ["switch.fan"], "command_mode": "off", "commands": [],
+    })));
+    assert_eq!(code, 200);
+    let listed = call("entities", json!({})).unwrap();
+    assert!(listed["entities"].as_array().unwrap().iter().all(|e| e["entity_id"] != "switch.fan"));
+    assert!(call("control", json!({ "name": "fan", "action": "off" })).unwrap_err().contains("access settings"));
+    // Bad rules are refused.
+    assert_eq!(s.call("PATCH", "/v1/home-assistant/settings", Some(json!({ "device_mode": "allow", "devices": ["../x"] }))).0, 400);
+    assert_eq!(s.call("PATCH", "/v1/home-assistant/settings", Some(json!({ "command_mode": "allow", "commands": ["light.turn_on; rm"] }))).0, 400);
+}
+
+#[test]
+fn home_assistant_automations_are_preapproved_and_checked_again_when_they_run() {
+    let fake = fake_spotify(vec![
+        ("GET", "/api/states/light.kitchen", vec![(200, r#"{"entity_id":"light.kitchen","state":"on","attributes":{"friendly_name":"Kitchen"}}"#)]),
+        ("POST", "/api/services/homeassistant/update_entity", vec![(200, "[]")]),
+        ("POST", "/api/services/light/turn_on", vec![(200, "[]")]),
+        ("GET", "/api/states", vec![(200, r#"[{"entity_id":"light.kitchen","state":"on","attributes":{"friendly_name":"Kitchen"}}]"#)]),
+    ]);
+    let s = start("home_assistant_automations", json!([]));
+    agent_core::store::secret_set(&s.app, "HA_URL", &fake.base);
+    agent_core::store::secret_set(&s.app, "HA_TOKEN", "tok");
+    let call = |tool: &str, args: Value| s.rt.block_on(agent_core::home_assistant::call(&s.app, tool, &args));
+    let made = call("automate", json!({ "device": "kitchen", "action": "on", "at": "06:00", "name": "Morning light" })).unwrap();
+    let job = &made["automation"];
+    assert_eq!(job["kind"], "ha_action", "{made}");
+    assert_eq!(job["action"]["entity_id"], "light.kitchen");
+    assert_eq!(job["action"]["action"], "on");
+    let run = s.rt.block_on(agent_core::home_assistant::run_automation(&s.app, &job["action"])).unwrap();
+    assert_eq!(run["state_verified"], true, "{run}");
+    // An alarm can trigger the same exact action.
+    let alarm = agent_core::scheduler::create_alarm(&s.app, &json!({ "time": "07:00", "label": "Wake up" }), false, "test", None).unwrap();
+    let attached = call("automate", json!({ "device": "kitchen", "action": "on", "trigger": "alarm", "alarm": alarm["id"], "when": "ring" })).unwrap();
+    assert_eq!(attached["automation"]["schedule"]["on"], "alarm");
+    assert_eq!(attached["automation"]["schedule"]["alarm_id"], alarm["id"]);
+    assert!(attached["automation"]["next_run"].is_null(), "alarm actions wait for the alarm, not a time");
+    // Make the alarm due and run the scheduler: the attached action fires on the ring.
+    let aid = alarm["id"].as_str().unwrap().to_string();
+    let now = agent_core::util::unix_now();
+    s.app.db.lock().execute("UPDATE jobs SET next_run = ?1 WHERE id = ?2", rusqlite::params![now - 1, aid]).unwrap();
+    s.rt.block_on(async { agent_core::scheduler::tick(&s.app); });
+    wait_until("alarm action fired", || fake.seen.lock().unwrap().iter().any(|l| l.starts_with("POST /api/services/light/turn_on")));
+    // Rules changed after creation are enforced before the action runs.
+    agent_core::home_assistant::save_access_settings(&s.app, &json!({ "device_mode": "block", "devices": ["light.kitchen"] })).unwrap();
+    assert!(s.rt.block_on(agent_core::home_assistant::run_automation(&s.app, &job["action"])).unwrap_err().contains("access settings"));
+    assert!(call("automate", json!({ "entity_id": "light.kitchen", "action": "on", "in_minutes": 5 })).unwrap_err().contains("access settings"));
+    // Security-sensitive devices never run unattended.
+    assert!(call("automate", json!({ "device": "kitchen", "action": "lock", "in_minutes": 5 })).is_err());
+}
+
+#[test]
 fn home_assistant_integration_dials_out_and_answers_instead_of_the_saved_address() {
     let s = start("home_assistant_link", json!([]));
     let (code, made) = s.call("POST", "/v1/nodes", Some(json!({ "name": "home-assistant" })));
@@ -2238,6 +2367,48 @@ fn email_reads_as_outside_content_drafts_alone_and_send_always_asks() {
         .filter_map(|m| m["content"].as_str().map(String::from)).find(|c| c.contains("tool:email.read")).expect("read result");
     assert!(read_result.contains("<outside") && read_result.matches("</outside>").count() == 1, "{read_result}");
     assert!(!fake.seen.lock().unwrap().iter().any(|l| l.starts_with("POST /gmail/v1/users/me/messages/send")), "a no sends nothing");
+}
+
+#[test]
+fn outlook_mail_uses_graph_oauth_and_the_same_tools() {
+    let msg = r#"{"id":"m1","conversationId":"c1","subject":"Hello","isRead":false,"from":{"emailAddress":{"name":"Sam","address":"sam@example.com"}},"toRecipients":[{"emailAddress":{"address":"me@example.com"}}],"ccRecipients":[],"receivedDateTime":"2026-12-01T10:00:00Z","bodyPreview":"Hi there","body":{"contentType":"html","content":"<p>Hello <b>there</b></p><script>bad()</script>"},"hasAttachments":false}"#;
+    let fake = fake_spotify(vec![
+        ("POST", "/token", vec![(200, r#"{"access_token":"OAT","refresh_token":"ORT","expires_in":3600,"scope":"offline_access User.Read https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send"}"#)]),
+        ("GET", "/v1.0/me/messages/m1", vec![(200, msg)]),
+        ("GET", "/v1.0/me/mailFolders/inbox/messages", vec![(200, r#"{"value":[{"id":"m1","conversationId":"c1","subject":"Hello","isRead":false,"from":{"emailAddress":{"name":"Sam","address":"sam@example.com"}},"receivedDateTime":"2026-12-01T10:00:00Z","bodyPreview":"Hi there"}]}"#)]),
+        ("POST", "/v1.0/me/messages/d1/send", vec![(202, "{}")]),
+        ("POST", "/v1.0/me/messages", vec![(201, r#"{"id":"d1"}"#)]),
+    ]);
+    let (auth, tok, api) = (format!("{}/auth", fake.base), format!("{}/token", fake.base), fake.base.clone());
+    let s = start_with("outlook", json!([]), move |c| { c.microsoft_auth_url = auth; c.microsoft_token_url = tok; c.outlook_base = api; });
+    // Microsoft identity: public client, PKCE, Graph scopes, no client secret.
+    let (code, started) = s.call("POST", "/v1/oauth/outlook/start", Some(json!({ "client_id": CLIENT_ID, "redirect_uri": "app.assistant://outlook" })));
+    assert_eq!(code, 200, "{started}");
+    let url = started["url"].as_str().unwrap();
+    assert!(url.contains("Mail.Send") && url.contains("Mail.ReadWrite") && url.contains("offline_access"), "{url}");
+    let (code, done) = s.call("POST", "/v1/oauth/outlook/finish", Some(json!({ "code": "c", "state": started["state"] })));
+    assert_eq!(code, 200, "{done}");
+    assert!(fake.seen.lock().unwrap().iter().any(|l| l.starts_with("POST /token") && l.contains("code=c") && !l.contains("client_secret")), "public client uses PKCE only");
+    let (code, _) = s.call("PUT", "/v1/email/provider", Some(json!({ "provider": "outlook" })));
+    assert_eq!(code, 200);
+    let (_, status) = s.call("GET", "/v1/email", None);
+    assert_eq!(status["provider"], "outlook");
+    assert_eq!(status["outlook"]["connected"], true);
+    let call = |tool: &str, args: Value| s.rt.block_on(agent_core::email::call(&s.app, tool, &args));
+    let inbox = call("inbox", json!({})).unwrap();
+    assert_eq!(inbox["messages"][0]["from"], "Sam <sam@example.com>");
+    assert_eq!(inbox["messages"][0]["unread"], true);
+    let read = call("read", json!({ "id": "m1" })).unwrap();
+    assert_eq!(read["body"], "Hello there", "HTML is made plain and scripts are dropped");
+    assert_eq!(read["to"], "me@example.com");
+    let d = call("draft", json!({ "to": "sam@example.com", "subject": "Re: Hello", "body": "Thanks" })).unwrap();
+    assert_eq!(d["draft_id"], "d1");
+    let sent = call("send", json!({ "to": "sam@example.com", "subject": "Re: Hello", "body": "Thanks" })).unwrap();
+    assert_eq!(sent["sent"], true);
+    assert!(fake.seen.lock().unwrap().iter().any(|l| l.starts_with("POST /v1.0/me/messages/d1/send") && l.contains("Bearer OAT")));
+    assert!(call("read", json!({ "id": "../x" })).is_err());
+    // Provider names are strict.
+    assert_eq!(s.call("PUT", "/v1/email/provider", Some(json!({ "provider": "yahoo" }))).0, 400);
 }
 
 // ---------------- location: points, stays, places, names ----------------

@@ -80,9 +80,11 @@ pub async fn call(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, Str
 }
 
 async fn call_base(app: &Arc<App>, tool: &str, args: &Value) -> Result<Value, String> {
-    // Settings, Integrations, Email picks the account: Gmail (the default) or Proton Mail through Bridge.
-    if crate::proton::provider(app) == "proton" {
-        return crate::proton::call(app, tool, args).await;
+    // Settings, Skills, Email picks the account: Gmail (the default), Outlook, or Proton Mail Bridge.
+    match crate::proton::provider(app).as_str() {
+        "proton" => return crate::proton::call(app, tool, args).await,
+        "outlook" => return crate::outlook::call(app, tool, args).await,
+        _ => {}
     }
     let (app, tool, args) = (app.clone(), tool.to_string(), args.clone());
     tokio::task::spawn_blocking(move || {
@@ -129,7 +131,7 @@ fn delete(url: &str, token: &str) -> Result<Value, String> {
 fn explain(status: u16, body: &Value) -> String {
     let msg = body["error"]["message"].as_str().unwrap_or("");
     match status {
-        401 => "Google rejected the login. Connect Gmail again in Settings, Integrations.".into(),
+        401 => "Google rejected the login. Connect Gmail again in Settings, Skills.".into(),
         403 => "Google has not allowed this. Check the Gmail API is enabled in your Google Cloud project, then connect Gmail again and allow every permission.".into(),
         404 => "Gmail has no such message or draft. Get the id from inbox or search.".into(),
         429 => "Gmail says to slow down. Try again in a moment.".into(),
@@ -409,7 +411,7 @@ fn raw(o: &Outgoing, in_reply_to: &str, references: &str) -> String {
 
 /// "Re: " once.
 pub(crate) fn reply_subject(s: &str) -> String {
-    if s.len() >= 3 && s[..3].eq_ignore_ascii_case("re:") { s.to_string() } else { format!("Re: {s}") }
+    if s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) { s.to_string() } else { format!("Re: {s}") }
 }
 
 /// The bare address inside `Name <a@b>`.
@@ -672,6 +674,7 @@ mod tests {
         assert_eq!(reply_people(&p, "me@me.com", true), ("Sam <sam@x.com>".into(), "Ann <ann@y.com>, bob@z.com".into()));
         assert_eq!(reply_subject("Plans"), "Re: Plans");
         assert_eq!(reply_subject("RE: Plans"), "RE: Plans");
+        assert_eq!(reply_subject("Grüße"), "Re: Grüße");
     }
 
     #[test]

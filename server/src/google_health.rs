@@ -52,7 +52,7 @@ fn filter(data_type: &str, from: &str, to: &str) -> String {
 fn explain(status: u16, body: &Value) -> String {
     let msg = body["error"]["message"].as_str().unwrap_or("");
     match status {
-        401 => "Google rejected the login. Connect Google Health again in Settings, Integrations.".into(),
+        401 => "Google rejected the login. Connect Google Health again in Settings, Skills.".into(),
         403 => "Google has not allowed this. Connect Google Health again, allow every permission, and check the Google Health API is enabled for your Cloud project.".into(),
         429 => "Google says to slow down. Try again in a moment.".into(),
         400 | 404 if !msg.is_empty() => format!("Google Health said: {msg}"),

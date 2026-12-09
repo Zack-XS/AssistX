@@ -319,14 +319,18 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
 
 fn job_row(r: &rusqlite::Row) -> rusqlite::Result<Value> {
     let sched: String = r.get(3)?;
+    let sched: Value = serde_json::from_str(&sched).unwrap_or(Value::Null);
+    let on = sched["on"].as_str().unwrap_or("time");
     Ok(json!({ "id": r.get::<_, String>(0)?, "kind": r.get::<_, String>(1)?, "text": r.get::<_, String>(2)?,
-        "schedule": serde_json::from_str::<Value>(&sched).unwrap_or(Value::Null), "timezone": r.get::<_, String>(4)?,
+        "schedule": sched.clone(), "timezone": r.get::<_, String>(4)?,
         "next_run": r.get::<_, Option<i64>>(5)?.map(util::iso), "last_run": r.get::<_, Option<i64>>(6)?.map(util::iso),
         "outside": r.get::<_, i64>(7)? != 0, "status": r.get::<_, String>(8)?, "created": r.get::<_, String>(9)?,
         "created_by": r.get::<_, String>(10)?, "ring": r.get::<_, i64>(11)? != 0, "sound": r.get::<_, Option<String>>(12)?,
         "event_id": r.get::<_, Option<String>>(13)?, "next_run_ts": r.get::<_, Option<i64>>(5)?,
         "name": r.get::<_, Option<String>>(14)?, "last_result": r.get::<_, Option<String>>(15)?, "last_thread": r.get::<_, Option<String>>(16)?,
-        "runs": r.get::<_, i64>(17)?, "description": r.get::<_, Option<String>>(18)?, "trigger": serde_json::from_str::<Value>(&sched).ok().map(|v| v["on"].as_str().map(String::from)).unwrap_or(None).filter(|o| o == "notification" || o == "place").map(|o| json!(o)).unwrap_or(json!("time")) }))
+        "runs": r.get::<_, i64>(17)?, "description": r.get::<_, Option<String>>(18)?,
+        "trigger": if ["notification", "place", "alarm"].contains(&on) { json!(on) } else { json!("time") },
+        "action": sched.get("action").cloned().unwrap_or(Value::Null) }))
 }
 
 const JOB_COLS: &str = "id, kind, text, schedule, timezone, next_run, last_run, outside, status, created, created_by, ring, sound, event_id, name, last_result, last_thread, runs, description";
@@ -362,6 +366,17 @@ pub fn list_jobs(app: &App, include_system: bool) -> Vec<Value> {
             if s["once"] == false { line.push_str(", every time"); }
             j["place_name"] = json!(name);
             j["when_text"] = json!(line);
+        }
+        if j["schedule"]["on"] == "alarm" {
+            let s = &j["schedule"];
+            let label = s["alarm_label"].as_str().unwrap_or("the alarm");
+            j["when_text"] = json!(format!("when {label} {}", if s["when"] == "dismiss" { "is dismissed" } else { "rings" }));
+        }
+        if j["kind"] == "ha_action" {
+            let a = &j["action"];
+            let what = a["action"].as_str().unwrap_or("control");
+            let device = a["device"].as_str().or(a["name"].as_str()).unwrap_or("a device");
+            j["action_text"] = json!(format!("{what} {device}"));
         }
     }
     out
@@ -458,6 +473,14 @@ fn apply_model(app: &App, sched: &mut Value, a: &Value) -> Result<(), String> {
             sched["model"] = json!(m);
         } else {
             return Err(format!("no model '{m}'; use auto or one of: {}", crate::models::profile_ids(app).join(", ")));
+        }
+    }
+    // How the task speaks: "always" sends its report as a notification; "urgent" speaks only when it is urgent.
+    if let Some(m) = a["notify"].as_str() {
+        match m {
+            "always" | "urgent" => sched["notify"] = json!(m),
+            "" | "default" => { sched.as_object_mut().map(|o| o.remove("notify")); }
+            _ => return Err("notify is always, urgent or default".into()),
         }
     }
     for k in ["quiet", "report"] {
@@ -584,7 +607,7 @@ pub fn place_event(app: &Arc<App>, place: &str, what: &str) {
     let now = util::unix_now();
     let jobs: Vec<(String, String, String, Value, Option<i64>, bool)> = {
         let c = app.db.lock();
-        let mut st = c.prepare("SELECT id, kind, text, schedule, fired_at, outside FROM jobs WHERE kind IN ('task','reminder') AND status = 'active' AND next_run IS NULL").expect("prepare");
+        let mut st = c.prepare("SELECT id, kind, text, schedule, fired_at, outside FROM jobs WHERE kind IN ('task','reminder','ha_action') AND status = 'active' AND next_run IS NULL").expect("prepare");
         st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or(Value::Null), r.get(4)?, r.get::<_, i64>(5)? != 0)))
             .map(|x| x.flatten().collect()).unwrap_or_default()
     };
@@ -605,7 +628,9 @@ pub fn place_event(app: &Arc<App>, place: &str, what: &str) {
         crate::audit::event(app, "place.job", json!({ "job": id, "kind": kind, "place": label, "what": what, "once": once }));
         let _ = app.db.lock().execute(
             "UPDATE jobs SET fired_at = ?1, last_run = ?1, runs = runs + 1, status = CASE WHEN ?2 THEN 'done' ELSE status END WHERE id = ?3", params![now, once, id]);
-        if kind == "reminder" && gathered && what == "leave" {
+        if kind == "ha_action" {
+            run_home_action(app, &id, &sched["action"]);
+        } else if kind == "reminder" && gathered && what == "leave" {
             // Already in the "Leaving home" notice: one notice, not two.
         } else if kind == "reminder" {
             notice_for_job(app, if outside { "normal" } else { "urgent" }, &text, &id);
@@ -639,6 +664,149 @@ fn place_schedule(app: &App, a: &Value) -> Result<Value, String> {
         s["days"] = json!(d);
     }
     Ok(s)
+}
+
+/// A time schedule for a Home Assistant action. Same shapes as a task, so the model has one
+/// grammar for "at 6", "every weekday at 6" and "in 20 minutes".
+fn action_time_schedule(app: &App, a: &Value) -> Result<Value, String> {
+    if let Some(m) = a["in_minutes"].as_i64() {
+        if m < 1 {
+            return Err("in_minutes must be 1 or more".into());
+        }
+        return Ok(in_minutes_schedule(app, m));
+    }
+    if let Some(m) = a["every_minutes"].as_i64() {
+        if m < 5 {
+            return Err("every_minutes must be 5 or more for a device action".into());
+        }
+        return Ok(json!({ "every_minutes": m, "timezone": a["timezone"] }));
+    }
+    if a["every"].is_string() || !a["days"].is_null() {
+        let at = a["at"].as_str().or(a["time"].as_str()).unwrap_or("09:00");
+        return Ok(match parse_days(&a["days"])? {
+            Some(d) => json!({ "every": "days", "days": d, "at": at, "timezone": a["timezone"] }),
+            None => json!({ "every": a["every"], "at": at, "weekday": a["weekday"], "timezone": a["timezone"] }),
+        });
+    }
+    let at = a["at"].as_str().or(a["time"].as_str()).ok_or("give in_minutes, at (06:00 or 2026-11-14 06:00), every, or days")?;
+    Ok(json!({ "at": next_clock_time(app, at)?, "timezone": a["timezone"] }))
+}
+
+fn resolve_alarm(app: &App, q: &str) -> Result<(String, String), String> {
+    let alarms: Vec<Value> = list_jobs(app, false).into_iter().filter(|j| j["kind"] == "alarm" && j["status"] == "active").collect();
+    let q = q.trim();
+    if q.is_empty() {
+        return match alarms.as_slice() {
+            [one] => Ok((one["id"].as_str().unwrap_or("").to_string(), one["name"].as_str().or(one["text"].as_str()).unwrap_or("alarm").to_string())),
+            [] => Err("there is no active alarm to attach this to. Create the alarm first.".into()),
+            _ => Err(format!("say which alarm: {}", alarms.iter().filter_map(|j| j["name"].as_str().or(j["text"].as_str())).take(8).collect::<Vec<_>>().join(", "))),
+        };
+    }
+    if let Some(j) = alarms.iter().find(|j| j["id"].as_str() == Some(q)) {
+        return Ok((q.to_string(), j["name"].as_str().or(j["text"].as_str()).unwrap_or("alarm").to_string()));
+    }
+    let low = q.to_lowercase();
+    let hits: Vec<&Value> = alarms.iter().filter(|j| {
+        j["name"].as_str().or(j["text"].as_str()).is_some_and(|s| s.to_lowercase().contains(&low))
+    }).collect();
+    match hits.as_slice() {
+        [one] => Ok((one["id"].as_str().unwrap_or("").to_string(), one["name"].as_str().or(one["text"].as_str()).unwrap_or("alarm").to_string())),
+        [] => Err(format!("no active alarm matches \"{q}\". Use list_jobs to see the alarms.")),
+        _ => Err(format!("several alarms match \"{q}\": {}", hits.iter().filter_map(|j| j["name"].as_str().or(j["text"].as_str())).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// Make a pre-approved Home Assistant action job. The creation call is the approval: when it
+/// fires, the exact saved action runs without a model or another approval card.
+pub fn create_home_action(app: &App, a: &Value, action: Value, origin: Option<&str>) -> Result<Value, String> {
+    if !action.is_object() {
+        return Err("action must be an object".into());
+    }
+    let trigger = a["trigger"].as_str().unwrap_or_else(|| {
+        if a["place"].is_string() { "place" } else if a["alarm"].is_string() || a["alarm_id"].is_string() { "alarm" } else { "time" }
+    });
+    let mut sched = match trigger {
+        "place" => place_schedule(app, a)?,
+        "alarm" => {
+            let q = a["alarm_id"].as_str().or(a["alarm"].as_str()).unwrap_or("");
+            let (id, label) = resolve_alarm(app, q)?;
+            let when = a["when"].as_str().unwrap_or("ring");
+            if !["ring", "dismiss"].contains(&when) {
+                return Err("when is ring (when it goes off) or dismiss (when it is stopped)".into());
+            }
+            json!({ "on": "alarm", "alarm_id": id, "alarm_label": label, "when": when, "once": a["once"].as_bool().unwrap_or(false) })
+        }
+        "time" => action_time_schedule(app, a)?,
+        other => return Err(format!("trigger is time, place or alarm, not {other}")),
+    };
+    sched["action"] = action.clone();
+    let what = action["action"].as_str().unwrap_or("control");
+    let device = action["device"].as_str().or(action["name"].as_str()).unwrap_or("device");
+    let default_name = format!("{what} {device}");
+    let name = a["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&default_name);
+    let name: String = name.chars().take(60).collect();
+    let desc = a["description"].as_str().map(str::trim).filter(|d| !d.is_empty()).map(|d| d.chars().take(90).collect::<String>());
+    let text = format!("Home Assistant: {what} {device}");
+    let mut job = create_job_with(app, "ha_action", &text, &sched, false, "assistant", origin, &JobExtra { name: Some(name), description: desc, ..Default::default() })?;
+    job["action"] = action;
+    Ok(job)
+}
+
+/// Run a pre-approved action without the model or gate. The exact entity and action were checked
+/// and approved when the automation was made. Still verified against Home Assistant's live state.
+fn run_home_action(app: &Arc<App>, id: &str, action: &Value) {
+    let app = app.clone();
+    let id = id.to_string();
+    let action = action.clone();
+    let work = async move {
+        let result = crate::home_assistant::run_automation(&app, &action).await;
+        let now = util::unix_now();
+        let (ok, summary) = match &result {
+            Ok(v) => (true, format!("{}: {}", v["action"].as_str().unwrap_or("done"), v["state_now"].as_str().unwrap_or("sent"))),
+            Err(e) => (false, e.chars().take(300).collect::<String>()),
+        };
+        let _ = app.db.lock().execute("UPDATE jobs SET last_result = ?1, last_run = ?2, runs = runs + 1 WHERE id = ?3", params![summary, now, id]);
+        crate::audit::event(&app, "home_assistant.automation", json!({ "job": id, "ok": ok, "result": summary }));
+        if let Err(e) = result {
+            notice(&app, "normal", &format!("Home automation failed: {e}"));
+        }
+    };
+    if let Ok(h) = tokio::runtime::Handle::try_current() {
+        h.spawn(work);
+    } else {
+        std::thread::spawn(move || {
+            if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                rt.block_on(work);
+            }
+        });
+    }
+}
+
+/// Fire every Home Assistant action attached to this alarm's ring or dismissal.
+fn alarm_actions(app: &Arc<App>, alarm_id: &str, text: &str, when: &str) {
+    let jobs: Vec<(String, Value)> = {
+        let c = app.db.lock();
+        let mut st = c.prepare("SELECT id, schedule FROM jobs WHERE kind = 'ha_action' AND status = 'active'").expect("prepare alarm actions");
+        st.query_map([], |r| Ok((r.get::<_, String>(0)?, serde_json::from_str::<Value>(&r.get::<_, String>(1)?).unwrap_or(Value::Null))))
+            .map(|x| x.flatten().collect()).unwrap_or_default()
+    };
+    let now = util::unix_now();
+    for (id, sched) in jobs {
+        if sched["on"] != "alarm" || sched["when"].as_str().unwrap_or("ring") != when {
+            continue;
+        }
+        if sched["alarm_id"].as_str() != Some(alarm_id)
+            && sched["alarm_label"].as_str().is_none_or(|l| !l.eq_ignore_ascii_case(text))
+        {
+            continue;
+        }
+        // A one-shot alarm action runs once; repeating alarms can keep their action.
+        if sched["once"] == true {
+            let _ = app.db.lock().execute("UPDATE jobs SET status = 'done' WHERE id = ?1", [&id]);
+        }
+        let _ = app.db.lock().execute("UPDATE jobs SET last_run = ?1 WHERE id = ?2", params![now, id]);
+        run_home_action(app, &id, &sched["action"]);
+    }
 }
 
 /// "in 30 minutes" -> a one-off schedule at that local time.
@@ -704,7 +872,7 @@ pub fn update_job(app: &App, id: &str, a: &Value, outside: bool) -> Result<Value
     }
     // Keep what the other branches rebuilt without: a quiet task stays quiet, a task keeps its model.
     if let Some(o) = job["schedule"].as_object() {
-        for k in ["quiet", "model", "report", "mind"] {
+        for k in ["quiet", "model", "report", "mind", "notify", "action"] {
             if sched.get(k).is_none() && let Some(v) = o.get(k) {
                 sched[k] = v.clone();
             }
@@ -894,7 +1062,7 @@ pub fn create_alarms(app: &App, a: &Value, outside: bool, created_by: &str, orig
 
 // ---------------- ringing ----------------
 
-fn ring_now(app: &App, job_id: &str, text: &str, sound: Option<&str>) {
+fn ring_now(app: &Arc<App>, job_id: &str, text: &str, sound: Option<&str>) {
     let id = util::new_id("ring");
     let _ = app.db.lock().execute(
         "INSERT INTO alarm_rings (id, job_id, text, sound, started, status) VALUES (?1,?2,?3,?4,?5,'ringing')",
@@ -904,6 +1072,8 @@ fn ring_now(app: &App, job_id: &str, text: &str, sound: Option<&str>) {
         "ring_id": id, "job_id": job_id, "text": text, "sound": sound.unwrap_or("default"),
         "sound_url": sound.and_then(|s| crate::sounds::url(app, s)), "ring_seconds": RING_SECS, "snooze_minutes": DEFAULT_SNOOZE_MINS,
     }));
+    // "When this alarm goes off, turn off the lights": run the pre-approved actions now.
+    alarm_actions(app, job_id, text, "ring");
 }
 
 pub fn ringing(app: &App) -> Vec<Value> {
@@ -925,9 +1095,10 @@ fn stop_ring(app: &App, ring: &str, status: &str) {
     app.feed.emit(None, None, "alarm.stopped", json!({ "ring_id": ring, "reason": status }));
 }
 
-pub fn dismiss(app: &App, id: Option<&str>) -> Result<Value, String> {
-    let (ring, job, ..) = find_ring(app, id).ok_or("nothing is ringing")?;
+pub fn dismiss(app: &Arc<App>, id: Option<&str>) -> Result<Value, String> {
+    let (ring, job, text, ..) = find_ring(app, id).ok_or("nothing is ringing")?;
     stop_ring(app, &ring, "dismissed");
+    alarm_actions(app, &job, &text, "dismiss");
     Ok(json!({ "dismissed": ring, "job_id": job }))
 }
 
@@ -1173,6 +1344,7 @@ pub fn tick(app: &Arc<App>) {
     crate::signals::maybe_fallback(app);
     crate::travel::maybe_check(app);
     crate::detect::maybe_gym(app);
+    crate::spotify::maybe_poll(app);
     let now = util::unix_now();
     #[allow(clippy::type_complexity)]
     let due: Vec<(String, String, String, String, String, i64, i64, i64, Option<String>, Option<String>)> = {
@@ -1228,6 +1400,10 @@ pub fn tick(app: &Arc<App>) {
         }
         if kind == "task" {
             start_task(app, &id, &text, outside != 0, late, None);
+            continue;
+        }
+        if kind == "ha_action" {
+            run_home_action(app, &id, &schedule["action"]);
             continue;
         }
         app.ensure_thread(SYSTEM_THREAD, "system", "scheduler");
@@ -1289,7 +1465,7 @@ pub struct Notice<'a> {
 pub fn notice_full(app: &App, n: &Notice) -> &'static str {
     let priority = if ["urgent", "normal", "digest"].contains(&n.priority) { n.priority } else { "normal" };
     let now = util::unix_now();
-    let capped = !n.silent && sent_today(app) >= app.cfg.notices_per_day;
+    let capped = !n.silent && priority != "urgent" && sent_today(app) >= app.cfg.notices_per_day;
     let can_send = n.silent || (!capped && match priority {
         "urgent" => true,
         "normal" => !in_quiet(app, now),

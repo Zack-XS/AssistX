@@ -103,6 +103,8 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/recipes", get(list_recipes))
         .route("/v1/recipes/{id}", axum::routing::delete(delete_recipe))
         .route("/v1/oauth/{provider}", get(oauth_status).delete(oauth_disconnect))
+        .route("/v1/spotify", get(spotify_status).patch(spotify_settings))
+        .route("/v1/spotify/history", get(spotify_history))
         .route("/v1/oauth/{provider}/start", post(oauth_start))
         .route("/v1/oauth/{provider}/finish", post(oauth_finish))
         .route("/v1/email", get(email_status))
@@ -158,11 +160,14 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/places/{id}", get(get_place).patch(rename_place).delete(forget_place))
         .route("/v1/nodes", get(list_nodes).post(add_node))
         .route("/v1/models", get(get_models).patch(patch_models))
+        .route("/v1/models/kiro", get(get_kiro_models))
         .route("/v1/nodes/work/poll", post(node_poll))
         .route("/v1/nodes/work/{id}", post(node_answer))
         .route("/v1/phone/actions", get(phone_actions))
         .route("/v1/phone/actions/{id}", post(phone_action_answer))
         .route("/v1/home-assistant/check", axum::routing::post(check_home_assistant))
+        .route("/v1/home-assistant/settings", get(home_assistant_settings).patch(home_assistant_settings_save))
+        .route("/v1/home-assistant/devices", get(home_assistant_devices))
         .route("/v1/secrets", get(list_secrets))
         .route("/v1/secrets/{name}", axum::routing::put(set_secret).delete(delete_secret))
         .route("/v1/triggers/{source}", post(trigger))
@@ -280,6 +285,12 @@ async fn get_models(State(app): State<AppState>) -> ApiResult {
 async fn patch_models(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
     need_owner(&c)?;
     crate::models::update(&app, &b).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// The Kiro models AssistX offers (Amazon Ergo and Claude Haiku). Owner only.
+async fn get_kiro_models(Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    ok(json!({ "models": crate::models::kiro_models(), "error": null }))
 }
 
 async fn get_config(State(app): State<AppState>) -> ApiResult {
@@ -1403,13 +1414,33 @@ async fn list_secrets(State(app): State<AppState>, Extension(c): Extension<Calle
     ok(json!({ "items": crate::store::secret_names(&app) }))
 }
 
-/// Settings, Integrations, "Test connection": a read-only look at the saved Home Assistant address and token.
+/// Settings, Skills, "Test connection": a read-only look at the saved Home Assistant address and token.
 async fn check_home_assistant(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
     need_owner(&c)?;
     match crate::home_assistant::check(&app).await {
         Ok(v) => ok(v),
         Err(e) => ok(json!({ "ok": false, "message": e })),
     }
+}
+
+/// Settings, Skills, Home Assistant: the current allow/block rules, plus the real device list.
+async fn home_assistant_settings(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    let settings = crate::home_assistant::access_settings(&app);
+    match crate::home_assistant::devices(&app).await {
+        Ok(d) => ok(json!({ "settings": settings, "devices": d["devices"], "commands": d["commands"] })),
+        Err(e) => ok(json!({ "settings": settings, "devices": [], "commands": crate::home_assistant::COMMAND_SUGGESTIONS, "device_error": e })),
+    }
+}
+
+async fn home_assistant_settings_save(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    need_owner(&c)?;
+    crate::home_assistant::save_access_settings(&app, &b).map(|v| Json(json!({ "settings": v })).into_response()).map_err(ApiError::invalid)
+}
+
+async fn home_assistant_devices(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    crate::home_assistant::devices(&app).await.map(|v| Json(v).into_response()).map_err(ApiError::invalid)
 }
 
 #[derive(Deserialize)]
@@ -1608,7 +1639,27 @@ async fn oauth_finish(State(app): State<AppState>, Extension(c): Extension<Calle
     r.map(|v| Json(v).into_response()).map_err(ApiError::invalid)
 }
 
-// ---------------- which email account: Gmail or Proton Mail (src/proton.rs) ----------------
+// ---------------- Spotify listening history (opt-in) ----------------
+
+async fn spotify_status(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    ok(crate::spotify::tracking_status(&app))
+}
+
+async fn spotify_settings(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    need_owner(&c)?;
+    let on = b["tracking"].as_bool().or_else(|| b["enabled"].as_bool()).ok_or_else(|| ApiError::invalid("tracking must be true or false"))?;
+    ok(crate::spotify::set_tracking(&app, on))
+}
+
+async fn spotify_history(State(app): State<AppState>, Extension(c): Extension<Caller>, Query(q): Query<std::collections::HashMap<String, String>>) -> ApiResult {
+    need_owner(&c)?;
+    let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let days = q.get("days").and_then(|v| v.parse().ok()).unwrap_or(30);
+    ok(crate::spotify::history(&app, limit, days))
+}
+
+// ---------------- which email account: Gmail, Outlook or Proton Mail ----------------
 
 async fn email_status(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
     need_owner(&c)?;

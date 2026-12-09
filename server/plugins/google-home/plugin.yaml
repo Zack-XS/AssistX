@@ -1,0 +1,23 @@
+id: google-home
+version: 0.1.0
+requires_core: ">=0.1"
+summary: Devices in the user's Google Home - list and read supported lights, outlets and sensors, and control on/off or brightness through the Android phone connector.
+words: [google home, nest home, google light, google lights, matter light, matter outlet]
+needs:
+  network: []
+  secrets: []
+tools:
+  - name: devices
+    tags: [reads]
+    autonomy: auto
+  - name: status
+    tags: [reads]
+    autonomy: auto
+  - name: sync
+    tags: [reads]
+    autonomy: auto
+  - name: control
+    tags: [writes]
+    autonomy: ask
+runtime:
+  builtin: core

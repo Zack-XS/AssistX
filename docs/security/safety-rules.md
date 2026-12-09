@@ -42,6 +42,7 @@ This is the "how to keep the rules true" layer, folded from `server/docs/17-safe
 | Risk comes from tags, never from the model | T8 | `src/gate.rs` `risk` (:79) | `gate::risk_from_tags`; `gate::no_tags_or_unknown_tool_is_ask` |
 | A yes is bound to tool, args and version | T8 | `src/gate.rs` `call_hash` (:95) | `gate::hash_changes_with_args_and_version`; `edit_changes_args_before_running`; `late_yes_runs_exact_call_and_starts_follow_up` |
 | Home Assistant device/command allow/block lists | T8 | `src/home_assistant.rs` `check_access`, `save_access_settings` | `home_assistant_access_rules_filter_devices_and_commands` |
+| Google Home phone snapshots and access lists | T5, T8 | `src/google_home.rs` `checked_device`, `sanitize_phone_result`, `save_access_settings` | `google_home::tests`; `google_home_snapshots_access_rules_and_scopes_are_enforced` |
 | Voice never answers high risk | T8 | `src/engine.rs:1562` (`voice_ok`) | `voice_may_answer_questions_and_low_risk_calls_but_never_high_risk` |
 | Token, `Host`, `Origin` on every route | T6, T7 | `src/api.rs` `guard` (:178), `src/config.rs` `host_ok` | `auth_host_origin_and_scopes`; `config::host_header_must_be_local_or_listed`; `a_listed_host_name_is_accepted_and_others_are_not` |
 | Narrow tokens reach only their routes | T6, T7 | `src/api.rs` `guard` (:211-226) | `trigger_tokens_reach_only_their_source_and_bodies_are_outside`; `a_device_token_uploads_text_and_can_do_nothing_else` |

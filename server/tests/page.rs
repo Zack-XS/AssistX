@@ -118,7 +118,7 @@ fn page_bridge_calls_stay_inside_the_frozen_contract() {
     let all: BTreeSet<String> = calls.union(&native).cloned().collect();
     let allowed: BTreeSet<String> = [
         "alarmStatus", "captureState", "checkUpdate", "clearConfig", "forgetDevice", "getConfig", "haptic",
-        "hasDictation", "healthState", "holdEnd", "holdStart", "installUpdate", "locationState", "notifyApps",
+        "googleHomeConnect", "googleHomeState", "googleHomeSync", "hasDictation", "healthState", "holdEnd", "holdStart", "installUpdate", "locationState", "notifyApps",
         "notifyState", "openAlarmSettings", "openAssistantSettings", "openNotifySettings", "openOverlaySettings",
         "openUrl", "pageReady", "phoneActions", "postNotice", "readPhoto", "saveConfig", "saveDevice", "scanLan",
         "setAutoUpdate", "setCapture", "setDevMode", "setHaptics", "setHealth", "setLocation", "setSfx", "setSpeech", "setTheme", "setWake", "setupFix",

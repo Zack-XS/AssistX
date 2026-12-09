@@ -97,6 +97,7 @@ One page per shipped plugin, with its tools and limits.
 - [email](plugins/email.md): Your Gmail - recent and unread mail, search, read one mail, a short inbox summary, drafts and replies; sending always asks first.
 - [files](plugins/files.md): Browse, read, write, move and find files inside one allowed folder.
 - [google-health](plugins/google-health.md): Your Fitbit and Pixel Watch data via Google - steps, heart rate, sleep, exercise, weight and more. Read only.
+- [google-home](plugins/google-home.md): Supported lights, outlets and sensors from Google Home, controlled through the Android Home APIs connector.
 - [health](plugins/health.md): The user's body numbers per day from their phone - steps, sleep, heart rate, weight, workouts.
 - [hevy](plugins/hevy.md): Your Hevy workout log - recent workouts, routines, exercises; log a finished workout.
 - [home-assistant](plugins/home-assistant.md): Your smart home through Home Assistant - list devices, read their state, turn lights and switches on or off, run scenes and other services.

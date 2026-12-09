@@ -111,6 +111,7 @@ impl Db {
         c.execute_batch(crate::location::SCHEMA)?;
         c.execute_batch(crate::health::SCHEMA)?;
         c.execute_batch(crate::phone::SCHEMA)?;
+        c.execute_batch(crate::google_home::SCHEMA)?;
         c.execute_batch(crate::audit::SCHEMA)?;
         c.execute_batch(crate::mind::SCHEMA)?;
         c.execute_batch(crate::signals::SCHEMA)?;

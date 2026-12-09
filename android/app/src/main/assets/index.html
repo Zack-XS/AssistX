@@ -2131,7 +2131,7 @@ async function oauthCheck() {
 window.__oauthCheck = oauthCheck;
 const SKILL_ICONS = {
   calendar: "calendar", computers: "monitor", email: "mail", files: "file",
-  "google-health": "watch", health: "heart", hevy: "dumbbell",
+  "google-health": "watch", "google-home": "device", health: "heart", hevy: "dumbbell",
   "home-assistant": "home", lists: "list", location: "pin",
   "memory-tools": "archive", phone: "phone", "plugin-maker": "wrench",
   scheduler: "clock", spotify: "music", terminal: "terminal",
@@ -2144,6 +2144,7 @@ const SKILL_BLURBS = {
   email: "Read and search Gmail, Outlook or Proton Mail. Sending always asks you first.",
   files: "Browse and manage the files in one folder you allow.",
   "google-health": "Steps, heart rate and sleep from your Fitbit or Pixel Watch.",
+  "google-home": "See and control supported lights, outlets and sensors in Google Home.",
   health: "Your steps, sleep and heart rate from this phone.",
   hevy: "Look up your workouts and log a finished one.",
   "home-assistant": "Control your smart home: lights, switches and scenes.",
@@ -2161,7 +2162,7 @@ const SKILL_BLURBS = {
 // A third-party skill has no written blurb: its first sentence, spoken to "you" instead of "the user".
 const skillBlurb = p => SKILL_BLURBS[p.id] || ((String(p.summary || "").match(/^.*?[.!?](?=\s|$)/) || [String(p.summary || "")])[0]).replace(/\bthe user's\b/gi, "your").replace(/\bthe user\b/gi, "you") || "No description";
 const SKILL_NAMES = {
-  "google-health": "Google Health", "home-assistant": "Home Assistant",
+  "google-health": "Google Health", "google-home": "Google Home", "home-assistant": "Home Assistant",
   "memory-tools": "Memory", "plugin-maker": "Skill maker",
 };
 let skillQuery = "", skillFilter = "all";
@@ -2240,6 +2241,42 @@ function homeAccessBlock() {
   draw();
   return box;
 }
+
+// Google Home runs through Google's Android-only Home APIs SDK. The server stores only the device
+// snapshot and access rules; Google credentials stay in Google Play services on the phone.
+function googleHomeBlock(serverState) {
+  const box = h("div", { class: "card", style: "margin-top:var(--space-4)" });
+  const nativeState = () => { try { return NA && NA.googleHomeState ? JSON.parse(NA.googleHomeState()) : { sdk: false, connected: false }; } catch (e) { return { sdk: false, connected: false }; } };
+  const draw = async () => {
+    const ns = nativeState();
+    const d = await api("GET", "/v1/google-home/devices");
+    const devices = d.devices || [], st = (serverState && serverState.access) || d.access || {};
+    const picked = new Set(st.devices || []), actions = new Set(st.actions || []);
+    const mode = (label, value) => { const s = h("select", { "aria-label": label },
+      ["off", "allow", "block"].map(v => h("option", { value: v, text: v === "off" ? "Off — no restriction" : v === "allow" ? "Allow only selected" : "Block selected", selected: value === v }))); s.value = value || "off"; return s; };
+    const deviceMode = mode("Google Home device access", st.device_mode), actionMode = mode("Google Home action access", st.action_mode);
+    const list = h("div", { class: "skill-tools", style: "max-height:240px;overflow:auto" });
+    if (!devices.length) list.append(h("div", { class: "sub", text: "No devices saved yet. Connect and sync on this phone." }));
+    for (const dev of devices) { const cb = h("input", { type: "checkbox", checked: picked.has(dev.id), "aria-label": "Select " + dev.name }); cb.onchange = () => cb.checked ? picked.add(dev.id) : picked.delete(dev.id);
+      list.append(h("label", { class: "skill-tool", style: "cursor:pointer" }, h("span", {}, h("b", { text: dev.name }), h("div", { class: "sub", text: [dev.room, dev.kind, dev.state, dev.online ? "online" : "offline"].filter(Boolean).join(" · ") })), cb)); }
+    const actionList = h("div", { class: "skill-tools" });
+    for (const a of [["on", "Turn on"], ["off", "Turn off"], ["toggle", "Toggle"], ["set_brightness", "Set brightness"]]) { const cb = h("input", { type: "checkbox", checked: actions.has(a[0]), "aria-label": "Select " + a[1] }); cb.onchange = () => cb.checked ? actions.add(a[0]) : actions.delete(a[0]); actionList.append(h("label", { class: "skill-tool", style: "cursor:pointer" }, h("span", { text: a[1] }), cb)); }
+    const out = h("div", { class: "sub", role: "status", style: "margin-top:var(--space-2)" });
+    const connect = h("button", { class: "pill solid", type: "button", disabled: !ns.sdk, onclick: () => { out.textContent = "Opening Google Home permission…"; NA.googleHomeConnect(); } }, ns.connected ? "Choose another home" : "Connect Google Home");
+    const sync = h("button", { class: "pill", type: "button", disabled: !ns.connected, onclick: () => { out.textContent = "Syncing…"; NA.googleHomeSync(); } }, "Sync devices");
+    const save = h("button", { class: "pill solid", type: "button", onclick: async () => { const x = await api("PATCH", "/v1/google-home", { device_mode: deviceMode.value, devices: [...picked], action_mode: actionMode.value, actions: [...actions] }); if (x.error) return out.textContent = x.error.message; out.textContent = "Saved. These rules apply now."; } }, "Save access rules");
+    box.replaceChildren(h("div", { class: "t", text: "Google Home connection" }),
+      h("div", { class: "sub", text: ns.sdk ? (ns.connected ? "Connected on this phone. Google credentials stay on the phone." : "The SDK is ready. Allow a home to share supported devices with the assistant.") : "This app build does not include Google's open-beta Home APIs SDK. Follow the setup guide, then publish a Google Home-enabled APK." }),
+      ns.error ? h("div", { class: "sub", style: "color:var(--bad);margin-top:var(--space-2)", text: ns.error }) : null,
+      h("div", { class: "row" }, connect, sync), out,
+      h("div", { class: "sect", style: "margin-top:var(--space-4)", text: "Device access" }), deviceMode, list,
+      h("div", { class: "sect", style: "margin-top:var(--space-4)", text: "Action access" }), actionMode, actionList,
+      h("div", { class: "sub", text: "Allow only selected with an empty list allows nothing. Locks, cameras, doorbells and thermostats are read-only." }), save);
+  };
+  window.__googleHomeChanged = text => { try { const s = JSON.parse(text); toast(s.error || (s.connected ? "Google Home connected." : "Google Home is not connected."), !!s.error); } catch (e) {} draw(); };
+  draw(); return box;
+}
+
 async function subIntegrations(b) {
   b.append(skel());
   const [r, sec] = await Promise.all([api("GET", "/v1/plugins"), api("GET", "/v1/secrets")]); b.replaceChildren();
@@ -2251,9 +2288,10 @@ async function subIntegrations(b) {
   const items = (r.items || []).slice();
   const have = new Map((sec.items || []).map(x => [x.name, x.updated]));
   const providers = [...new Set(items.map(p => p.needs && p.needs.oauth).filter(Boolean))];
-  const [oauthPairs, emailSt] = await Promise.all([
+  const [oauthPairs, emailSt, googleHomeSt] = await Promise.all([
     Promise.all(providers.map(async prov => [prov, await api("GET", "/v1/oauth/" + prov)])),
     items.some(p => p.id === "email") ? api("GET", "/v1/email") : Promise.resolve(null),
+    items.some(p => p.id === "google-home") ? api("GET", "/v1/google-home") : Promise.resolve(null),
   ]);
   const oauth = Object.fromEntries(oauthPairs);
   const records = items.map(p => {
@@ -2265,11 +2303,13 @@ async function subIntegrations(b) {
     if (p.id === "email") {
       const st = emailSt || {};
       connected = st.provider === "proton" ? !!(st.proton && st.proton.connected) : !!(st.gmail && st.gmail.connected);
-    } else if (prov) connected = !!(oauth[prov] && oauth[prov].connected);
+    } else if (p.id === "google-home") connected = !!(googleHomeSt && googleHomeSt.connected);
+    else if (prov) connected = !!(oauth[prov] && oauth[prov].connected);
     const off = p.status === "disabled";
-    const needs = !off && (missing.length > 0 || ((prov || p.id === "email") && !connected));
+    const specialConnection = p.id === "google-home";
+    const needs = !off && (missing.length > 0 || ((prov || p.id === "email" || specialConnection) && !connected));
     const state = off ? "off" : needs ? "setup" : "ready";
-    const badge = off ? "Off" : needs ? "Needs setup" : (prov || p.id === "email") ? "Connected" : "Ready";
+    const badge = off ? "Off" : needs ? "Needs setup" : (prov || p.id === "email" || specialConnection) ? "Connected" : "Ready";
     const name = skillTitle(p.id);
     const search = [p.id, name, p.summary, SKILL_BLURBS[p.id], ...tools.flatMap(t => [t.name, t.desc, ...(t.tags || [])])].join(" ").toLowerCase();
     return { p, tools, prov, wanted, missing, connected, needs, state, badge, name, search };
@@ -2307,7 +2347,7 @@ async function subIntegrations(b) {
   search.onkeydown = e => { if (e.key === "Escape" && (search.value || skillFilter !== "all")) { e.preventDefault(); clearSearch(); } };
   for (const rec of records) {
     const { p, tools, prov, wanted, needs, state, badge, name } = rec;
-    const connection = p.id === "email" ? await emailBlock(emailSt, oauth.gmail) : prov ? oauthBlock(prov, oauth[prov] || {}) : [];
+    const connection = p.id === "email" ? await emailBlock(emailSt, oauth.gmail) : p.id === "google-home" ? [googleHomeBlock(googleHomeSt)] : prov ? oauthBlock(prov, oauth[prov] || {}) : [];
     const tokens = wanted.length ? [h("div", { class: "sect", style: "margin:var(--space-4) 0 var(--space-2)", text: "Access tokens" }), ...wanted.map(name => {
       const isUrl = name.endsWith("_URL"); // an address, not a secret: show it as typed
       const input = h("input", { type: isUrl ? "url" : "password", placeholder: isUrl ? "http://homeassistant.local:8123" : have.has(name) ? "Paste a new value to replace it" : "Paste the value", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": name });

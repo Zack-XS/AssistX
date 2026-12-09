@@ -21,7 +21,7 @@ pub enum Backend {
     Script(Vec<String>),
 }
 
-pub const CORE_PLUGINS: &[&str] = &["scheduler", "calendar", "lists", "location", "health", "computers", "plugin-maker", "memory-tools", "spotify", "google-health", "hevy", "home-assistant", "phone", "email"];
+pub const CORE_PLUGINS: &[&str] = &["scheduler", "calendar", "lists", "location", "health", "computers", "plugin-maker", "memory-tools", "spotify", "google-health", "google-home", "hevy", "home-assistant", "phone", "email"];
 
 pub fn backend(app: &App, m: &Manifest) -> Option<Backend> {
     match m.runtime.builtin.as_deref() {

@@ -241,3 +241,17 @@ async fn the_model_adds_items_sees_counts_in_the_index_and_undo_removes_them() {
     assert_eq!(code, 200, "{u}");
     assert!(t.call("GET", "/v1/lists", None).await.1["lists"].as_array().unwrap().is_empty(), "the list made by the call went with it");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn guide_examples_multi_item_quantity_due_alias_and_already_there() {
+    let t = start("guide-examples");
+    // "add 2 kg of rice" and a due date, both in one call, on an alias name
+    let a = t.tool("add_items", json!({ "list": "groceries", "items": ["milk", { "text": "rice", "quantity": "2 kg" }, { "text": "Call the bank", "due": "2026-12-04" }] })).unwrap();
+    assert_eq!(a["added"].as_array().map(|v| v.len()).unwrap_or(0), 3);
+    // the same item again is not added twice
+    let b = t.tool("add_items", json!({ "list": "shopping list", "items": ["milk"] })).unwrap();
+    assert_eq!(b["already_there"].as_array().unwrap().len(), 1);
+    // words that match nothing come back in not_found
+    let c = t.tool("check_items", json!({ "list": "shopping", "items": ["rice", "caviar"] })).unwrap();
+    assert_eq!(c["not_found"], json!(["caviar"]));
+}

@@ -1,0 +1,23 @@
+=== cargo test -j1 --test memory_fixes
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+=== cargo test -j1 --lib
+error: couldn't read `src/../tests/fixtures/bridge-test-cert.der`: No such file or directory (os error 2)
+error: couldn't read `src/../tests/fixtures/bridge-test-key.der`: No such file or directory (os error 2)
+error: couldn't read `src/../tests/fixtures/bridge-test-cert.der`: No such file or directory (os error 2)
+error: could not compile `agent-core` (lib test) due to 3 previous errors
+=== cargo test -j1 --test golden memor
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 137 filtered out; finished in 0.46s
+=== cargo test -j1 --test golden remember
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 145 filtered out; finished in 0.17s
+=== cargo test -j1 --test golden dream
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 142 filtered out; finished in 0.29s
+=== cargo test -j1 --test golden search
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 144 filtered out; finished in 0.20s
+=== lib tests with names in memory:
+bridge-test-cert.der
+bridge-test-key.der
+README.md
+=== cargo test -j1 --lib
+test result: ok. 185 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.79s
+=== cargo test -j1 --test golden (whole)
+test result: ok. 148 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.61s

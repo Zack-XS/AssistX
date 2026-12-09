@@ -53,6 +53,9 @@ pub fn router(hub: H) -> Router {
         .route("/v1/server/admin/logout", post(admin_logout))
         .route("/v1/server/admin/totp", post(admin_totp))
         .route("/v1/server/admin/password", post(admin_password))
+        .route("/v1/server/admin/skill-requests", get(skill_requests))
+        .route("/v1/server/admin/skill-requests/approve", post(skill_approve))
+        .route("/v1/server/admin/skill-requests/reject", post(skill_reject))
         .route("/admin", get(admin_page))
         .fallback(dispatch)
         .layer(middleware::from_fn_with_state(hub.clone(), cross_origin))
@@ -147,7 +150,7 @@ fn with_cors(mut r: Response, origin: Option<HeaderValue>) -> Response {
 /// Behind a proxy on this same computer (for example `tailscale serve`), every caller would be 127.0.0.1 and one
 /// person's typos would slow down everyone (security review #18). With `AGENT_TRUST_PROXY=1`, and only when the peer
 /// is loopback, the first `X-Forwarded-For` address is used instead.
-fn caller(req: &Request) -> String {
+pub(crate) fn caller(req: &Request) -> String {
     let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
     if peer.is_some_and(|ip| ip.is_loopback()) && std::env::var("AGENT_TRUST_PROXY").is_ok_and(|v| v == "1")
         && let Some(f) = req.headers().get("x-forwarded-for").and_then(|h| h.to_str().ok()).and_then(|v| v.split(',').next())
@@ -339,6 +342,15 @@ async fn overview(State(h): State<H>, req: Request) -> Response {
 async fn admin_log(State(h): State<H>, req: Request) -> Response {
     let limit = req.uri().query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("limit="))).and_then(|n| n.parse().ok()).unwrap_or(50);
     admin(h, req, move |h, _| Ok(json!({ "items": h.admin_log(limit) }))).await
+}
+async fn skill_requests(State(h): State<H>, req: Request) -> Response {
+    admin(h, req, |h, _| Ok(json!({ "items": h.skill_requests() }))).await
+}
+async fn skill_approve(State(h): State<H>, req: Request) -> Response {
+    admin(h, req, |h, b| h.skill_decide(s(&b, "account"), s(&b, "id"), true, "").map_err(invalid)).await
+}
+async fn skill_reject(State(h): State<H>, req: Request) -> Response {
+    admin(h, req, |h, b| h.skill_decide(s(&b, "account"), s(&b, "id"), false, s(&b, "reason")).map_err(invalid)).await
 }
 async fn admin_status(State(h): State<H>, req: Request) -> Response {
     serve(h, req, |h, _| Ok(json!({ "admin": h.admin_exists(), "code": h.admin_totp_on() }))).await

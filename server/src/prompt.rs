@@ -123,7 +123,7 @@ fn obj(props: Value, req: &[&str]) -> Value {
 /// Built-in tools the model always has (docs/02, section 5).
 pub fn core_tools() -> Vec<Value> {
     vec![
-        f("load", "Bring an item from the index into the prompt: plugin:<id>, mem:<id>, or dir:<path> to open a folder.",
+        f("load", "Bring an item from the index into the prompt: plugin:<id>, mem:<id>, skill:<name> (an installed skill: outside text), or dir:<path> to open a folder.",
           obj(json!({ "id": { "type": "string" } }), &["id"])),
         f("unload", "Drop a loaded item to free space.", obj(json!({ "id": { "type": "string" } }), &["id"])),
         f("search_memory", "Search memory. Use it before answering anything about a person, pet, place, thing, date, plan, like or past event, even if you think you know. Give `query`, or `queries` with up to 3 searches at once (e.g. [\"Mia\", \"Mia birthday\"]). Narrow or browse with labels: `folder` (People, People/mia, Places...), `person`, `kind`, `source` (you / assistant / outside), `status`, `since` and `until` (YYYY-MM-DD), `min_confidence`. With labels and no words it lists everything that fits, newest first. Each result says its kind, folder, who said it, how sure, and its date; newer facts beat older ones. `total` and `next_offset` tell you when there is more: repeat the call with `offset`. Not sure where to look? Call memory_overview first.",

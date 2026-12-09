@@ -21,10 +21,12 @@ pub fn migrate(db: &crate::db::Db) {
     crate::ambient::ensure_noticed_column(db);
     let c = db.lock();
     for col in ["ring INTEGER NOT NULL DEFAULT 0", "sound TEXT", "event_id TEXT", "name TEXT", "last_result TEXT", "last_thread TEXT", "runs INTEGER NOT NULL DEFAULT 0", "fired_at INTEGER", "description TEXT"] {
-        let _ = c.execute(&format!("ALTER TABLE jobs ADD COLUMN {col}"), []);
+        let (name, def) = col.split_once(' ').unwrap_or((col, ""));
+        let _ = crate::db::add_column(&c, "jobs", name, def);
     }
     for col in ["title TEXT", "silent INTEGER NOT NULL DEFAULT 0", "thread_id TEXT", "job_id TEXT", "rating TEXT", "rating_note TEXT"] {
-        let _ = c.execute(&format!("ALTER TABLE notices ADD COLUMN {col}"), []);
+        let (name, def) = col.split_once(' ').unwrap_or((col, ""));
+        let _ = crate::db::add_column(&c, "notices", name, def);
     }
     let _ = c.execute_batch(
         "CREATE TABLE IF NOT EXISTS alarm_rings (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, text TEXT NOT NULL, sound TEXT, started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);",
@@ -277,6 +279,32 @@ pub struct JobExtra {
     pub description: Option<String>,
 }
 
+/// A plain one-line description from a task prompt: its first sentence, markup stripped, at most 90 characters.
+/// The stored prompt is never changed. shortcut: sentence ends are found by punctuation plus a space, so "e.g. " ends early.
+pub fn derive_description(text: &str) -> String {
+    let line = util::clean_line(text, 400);
+    let mut end = line.len();
+    for (i, c) in line.char_indices() {
+        if matches!(c, '.' | '!' | '?') && line[i + c.len_utf8()..].starts_with(' ') {
+            end = i + c.len_utf8();
+            break;
+        }
+    }
+    let first = line[..end].trim_end_matches(['.', '!', '?']).trim();
+    if first.chars().count() <= 90 {
+        return first.to_string();
+    }
+    let cut: String = first.chars().take(89).collect();
+    let cut = cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut).trim_end_matches([',', ';', ':']);
+    format!("{cut}\u{2026}")
+}
+
+/// An explicit description wins; a task without one gets a derived line; other kinds get none.
+fn job_description(kind: &str, explicit: Option<&str>, text: &str) -> Option<String> {
+    explicit.map(|d| util::clean_line(d, 90)).filter(|d| !d.is_empty())
+        .or_else(|| if kind == "task" { Some(derive_description(text)).filter(|d| !d.is_empty()) } else { None })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outside: bool, created_by: &str, origin: Option<&str>, x: &JobExtra) -> Result<Value, String> {
     let tzname = schedule["timezone"].as_str().map(String::from).unwrap_or_else(|| app.cfg.timezone.clone());
@@ -298,6 +326,8 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
         crate::sounds::check(app, s)?;
     }
     let id = util::new_id("job");
+    // A task with no description gets a short one made from its prompt, so lists never show the prompt itself.
+    let desc = job_description(kind, x.description.as_deref(), text);
     // Reminders are read by the user: "Remind the user to take my vitamins" becomes "Take your vitamins".
     let tidy = if kind == "task" { text.to_string() } else { reminder_words(text) };
     let text = tidy.as_str();
@@ -305,7 +335,7 @@ pub fn create_job_with(app: &App, kind: &str, text: &str, schedule: &Value, outs
     let ring = x.ring && !outside;
     app.db.lock().execute(
         "INSERT INTO jobs (id, kind, text, schedule, timezone, next_run, outside, created, created_by, origin_thread, ring, sound, event_id, name, description) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
-        params![id, kind, util::clean_line(text, if kind == "task" { 300 } else { 80 }), schedule.to_string(), tzname, next, outside as i64, util::now_iso(), created_by, origin, ring as i64, x.sound, x.event_id, x.name, x.description.as_deref().map(|d| util::clean_line(d, 90)).filter(|d| !d.is_empty())],
+        params![id, kind, util::clean_line(text, if kind == "task" { 300 } else { 80 }), schedule.to_string(), tzname, next, outside as i64, util::now_iso(), created_by, origin, ring as i64, x.sound, x.event_id, x.name, desc],
     ).map_err(|e| e.to_string())?;
     if on_event && schedule["on"] == "place" {
         fences_changed(app);
@@ -1528,6 +1558,32 @@ fn deliver_held(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_prompt_gets_a_short_first_sentence() {
+        let p = "Check my inbox for anything from the school and tell me what needs a reply today. Then look at the calendar and list the three most important things for tomorrow, including travel time and weather.";
+        assert_eq!(derive_description(p), "Check my inbox for anything from the school and tell me what needs a reply today");
+        let long = "word ".repeat(80);
+        let d = derive_description(&long);
+        assert!(d.chars().count() <= 90 && d.ends_with('\u{2026}'), "{d}");
+    }
+
+    #[test]
+    fn explicit_description_wins_and_missing_or_empty_is_derived() {
+        assert_eq!(job_description("task", Some("Daily school mail check"), "Long prompt. More."), Some("Daily school mail check".into()));
+        assert_eq!(job_description("task", Some("  "), "Check the weather. Then tell me."), Some("Check the weather".into()));
+        assert_eq!(job_description("task", None, "Check the weather."), Some("Check the weather".into()));
+        assert_eq!(job_description("task", None, ""), None);
+        assert_eq!(job_description("reminder", None, "Buy milk"), None);
+    }
+
+    #[test]
+    fn empty_prompt_gives_empty_description_and_special_characters_are_stripped() {
+        assert_eq!(derive_description("   "), "");
+        assert_eq!(derive_description(""), "");
+        let d = derive_description("<script>alert(1)</script> check `rm -rf` {now}");
+        assert!(!d.contains('<') && !d.contains('>') && !d.contains('`') && !d.contains('{'), "{d}");
+    }
 
     #[test]
     fn reminders_that_need_work_are_told_apart() {

@@ -8,7 +8,7 @@ order: 9
 
 AI agents write much of this code. These rules are for them. People follow them too.
 
-`server/AGENTS.md` sends agents here. Its hard rules are the same as [Code style](../contributing/code-style.md); this page adds how to work.
+`server/AGENTS.md` sends agents here. Its 11 hard rules are listed in [Code style](../contributing/code-style.md) (rule 2 there says the same as AGENTS rule 2: no forced product name in code); this page adds how to work.
 
 ## Top rule
 

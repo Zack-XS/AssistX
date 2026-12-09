@@ -3,6 +3,7 @@
 
 pub mod ambient;
 pub mod audit;
+pub mod backup;
 pub mod autoreport;
 pub mod eval;
 pub mod api;
@@ -50,6 +51,10 @@ pub mod recipes;
 pub mod reports;
 pub mod scheduler;
 pub mod signals;
+pub mod skill_fetch;
+pub mod skill_pack;
+pub mod skill_requests;
+pub mod skills;
 pub mod sounds;
 pub mod spotify;
 pub mod google_health;
@@ -192,6 +197,10 @@ pub struct App {
     pub down: Mutex<Option<std::collections::BTreeSet<String>>>,
     /// Set when the account is locked or removed: its background loop ends.
     pub shutdown: AtomicBool,
+    /// True for an account on a multi-account server: its token is not the server's admin (src/skill_requests.rs).
+    pub hub_account: AtomicBool,
+    /// Tests only: url -> bytes served instead of the network for a skill request. Empty in production.
+    pub skill_fake: Mutex<std::collections::HashMap<String, Vec<u8>>>,
 }
 
 pub const MAX_LOADED_ITEMS: usize = 8;
@@ -230,20 +239,23 @@ impl App {
             clock: Default::default(),
             down: Mutex::new(None),
             shutdown: AtomicBool::new(false),
+            hub_account: AtomicBool::new(false),
+            skill_fake: Default::default(),
         });
         memory::normalize_topics(&app.db);
         // Plain files left by older versions (security review #3, #4): move them into the database, then delete them.
         memory::remove_plain_copies(&app.db, &app.cfg.data_dir);
         reports::move_into_db(&app);
+        skills::clean_quarantine(&app);
         eval::move_into_db(&app);
         // Which model wrote each reply (shown under a message on the page).
-        let _ = app.db.lock().execute("ALTER TABLE messages ADD COLUMN model TEXT", []);
+        let _ = db::add_column(&app.db.lock(), "messages", "model", "TEXT");
         scheduler::migrate(&app.db);
         usage::migrate(&app.db);
         // A chat may pick its own model (docs/12); empty = the default.
-        let _ = app.db.lock().execute("ALTER TABLE threads ADD COLUMN model TEXT", []);
+        let _ = db::add_column(&app.db.lock(), "threads", "model", "TEXT");
         // Tokens a cloud model used in a turn; only these count toward the daily cap.
-        let _ = app.db.lock().execute("ALTER TABLE turns ADD COLUMN cloud_tokens INTEGER NOT NULL DEFAULT 0", []);
+        let _ = db::add_column(&app.db.lock(), "turns", "cloud_tokens", "INTEGER NOT NULL DEFAULT 0");
         // A restart ends every turn that was still going: nothing runs it any more, and a client
         // waiting on it must not wait forever. Its cards stay, so a late yes still works.
         let _ = app.db.lock().execute(
@@ -449,6 +461,29 @@ impl App {
         }
         e.1 += 1;
         e.1 <= per_minute
+    }
+
+    /// True while `source` has used up its wrong-token tries for this minute.
+    pub fn auth_blocked(&self, source: &str) -> bool {
+        let max = self.cfg.limits.auth_fails_per_minute;
+        let minute = util::unix_now() / 60;
+        max > 0 && self.rate.lock().unwrap().get(&format!("authfail:{source}")).is_some_and(|e| e.0 == minute && e.1 >= max)
+    }
+
+    /// Count one wrong token from `source`.
+    pub fn auth_failed(&self, source: &str) {
+        let minute = util::unix_now() / 60;
+        let mut m = self.rate.lock().unwrap();
+        let e = m.entry(format!("authfail:{source}")).or_insert((minute, 0));
+        if e.0 != minute {
+            *e = (minute, 0);
+        }
+        e.1 += 1;
+    }
+
+    /// A good token clears that source's count.
+    pub fn auth_ok(&self, source: &str) {
+        self.rate.lock().unwrap().remove(&format!("authfail:{source}"));
     }
 
     /// Create a system or user thread if missing (system threads have fixed ids).

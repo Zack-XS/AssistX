@@ -67,6 +67,9 @@ src/scheduler.rs         jobs, core timer, scheduler tools, alarms (ring, snooze
 src/sounds.rs            built-in sound names and custom ringtones (data/sounds/)
 src/remember.rs          `remember`: one folder per person/place/thing (profile + timeline), exact dates (Fri 2026-11-20, upcoming -> done), group member lists
 src/calendar.rs          calendar events, repeats, reminders as `event` jobs, index lines
+src/skills.rs            imported skills: quarantine, preview, owner approve with hash pin, disable, remove, outside wrapping, `/v1/skills` routes (docs/skills/marketplace.md)
+src/skill_pack.rs        skill checks: names, paths, inert SKILL.md frontmatter, bundle hash, preview scan (pure)
+src/skill_fetch.rs       install by HTTPS URL: one SKILL.md through the proxy path, size cap, no redirects
 src/lists.rs             lists (shopping, to-do, any name): items, tick, undo, index counts, `/v1/lists` routes, plain-text share
 src/location.rs          phone points, stays, visits, places, OpenStreetMap names (docs/10)
 src/signals.rs           phone signals (`woke`) and the morning brief (docs/14)

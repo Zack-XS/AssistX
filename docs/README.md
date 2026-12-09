@@ -10,6 +10,19 @@ AssistX is an AI assistant that acts like a buddy who runs your life. It remembe
 
 New here? Read [What AssistX is](overview/what-is-assistx.md), then [Getting started](getting-started/README.md).
 
+## Find your way
+
+| You want to | Go to |
+|---|---|
+| Know what it is | [What AssistX is](overview/what-is-assistx.md) |
+| Try it fast | [First 10 minutes](getting-started/first-10-minutes.md) |
+| Run it | [Getting started](getting-started/README.md) |
+| Use it away from home | [HTTPS and remote use](security/https-remote.md) |
+| See how it looks | [Design](design/README.md) |
+| See what each skill does | [Plugins](plugins/README.md) |
+| See what is built and what is next | [Roadmap](roadmap/README.md) |
+| Browse a sample skill catalog | The Skills page in the top bar of the docs site. It is a static sample. It cannot install anything. |
+
 ## Top rule
 
 All backend code is Rust: server, API, plugins, tools, tests, and build tools like the docs site and the token generator. The Android app stays Kotlin; the app's web page stays HTML/CSS/JS. See [Code style](contributing/code-style.md) rule 1.
@@ -26,6 +39,7 @@ What AssistX is, the rules it follows, and the words it uses.
 
 Run the server, run the Android app, and set it up.
 
+- [First 10 minutes](getting-started/first-10-minutes.md): Install, start, first chat, first skill and a backup.
 - [Run the server](getting-started/run-server.md): Build, test and start the Rust server, and make tokens.
 - [Run the Android app](getting-started/run-android.md): Build or install the app and connect it to your server.
 - [Configuration](getting-started/configuration.md): Every environment setting, its default, and what changes at run time.
@@ -45,6 +59,7 @@ How the server is built, part by part.
 - [Scheduler and notices](architecture/scheduler-and-notices.md): Jobs, alarms, reminders, tasks, sounds and unasked notices.
 - [Voice](architecture/voice.md): Live mode, spoken answers and the voice screen.
 - [Models](architecture/models.md): Model profiles, auto mode, cloud rules and model tests.
+- [Using Kiro as the model](kiro-model.md): Run AssistX replies through kiro-cli.
 - [Accounts and encryption](architecture/accounts.md): Several people on one server, keys, sign-in and remembered phones.
 - [Multi-device plan](architecture/multi-device.md): A plan for one owner with many devices. Not built yet.
 - [Location](architecture/location.md): Phone points, visits, places, place triggers, geofences, noticing and travel time.
@@ -100,6 +115,7 @@ One page per shipped plugin, with its tools and limits.
 
 Threat model, safety rules, and how to report a problem.
 
+- [HTTPS and remote use](security/https-remote.md): Put the server behind HTTPS, with token and rate limit settings.
 - [Threat model](security/threat-model.md): What we protect, who attacks, and what stops them.
 - [Safety rules](security/safety-rules.md): The rules every change must keep: core, plugins, page and app.
 - [Reporting a problem](security/reporting.md): How to report a security problem, scope and safe harbor.
@@ -172,3 +188,9 @@ Specs for work that is not built yet.
 ## Archive
 
 - [Retired docs](RETIRED.md): Where the old server docs went and what supersedes them.
+
+## [Skills](skills/README.md)
+
+Skills a user imports from outside, and how they are kept safe.
+
+- [Imported skills (local install slice)](skills/marketplace.md): Local install of outside skills: quarantine, hash pin, owner approval, outside wrapping.

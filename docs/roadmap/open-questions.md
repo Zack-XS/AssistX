@@ -31,7 +31,7 @@ Status of each: **Decided**, **Proposed** (suggestion, needs a yes), or **Open**
 - Backup format and schedule.
 - How a front end that holds only a `client` token handles a `high` approval. Proposed: the owner token is traded for a 5-minute token that can answer one approval, so the front end never stores the owner token.
 - Whether SQLCipher and `sqlite-vec` build and work together. Check this in step 2; it decides the storage answer.
-- Database migrations: how the schema is versioned, and a backup taken before each migration.
+- Database migrations: the schema is versioned with `PRAGMA user_version` (`db.rs` `MIGRATIONS`, currently 2). Open: a backup taken before each migration.
 - What `sandbox-exec` replaces on macOS, if Apple removes it. Until then, document that this layer may break on new OS versions.
 
 ## Multi-device questions

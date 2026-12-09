@@ -23,6 +23,7 @@ Status: the language is written. The app follows most of it. Each page ends with
 - [Smart UI](smart-ui.md): How screens adapt to time, place and what you are doing.
 - [Accessibility](accessibility.md): Contrast, touch size, text size, screen readers and motion.
 - [Tokens](tokens.md): One table of design values for the app page, Android and the docs site.
+- [App polish](app-polish.md): The roomier Home, Chat and Plan pass: tap size, wrapping and focus.
 - [Screens](screens.md): The four tabs, where every screen lives, the states each screen shows, and how to add one.
 
 Where the tokens live in code, and how the docs site shows this language, is in [Docs site](../plans/docs-site.md).

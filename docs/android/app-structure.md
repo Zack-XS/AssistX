@@ -60,7 +60,7 @@ The page and the app talk through these names. Renaming one breaks the app silen
 
 The page must also work in a plain browser with no `NativeApp`. Check a method exists before calling it.
 
-**`pageReady`:** the page calls it as soon as its script starts, before any API call. If it does not come within 8 s, the app shows the rescue dialog. Nothing that can throw runs before it.
+**`pageReady`:** the page calls it at the end, after `init()` has started. If it does not come within 8 s, the app shows the rescue dialog. `__ready` is different: the page sets it, and the app reads it.
 
 **App to page** (`window.__*`, called by `MainActivity`): `__open` `__ready` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Page-only, free to change: `__acct` `__lost`.
 
@@ -115,4 +115,4 @@ The mp3 files in `SOUND EFFECTS/` are copied into the Android app (`res/raw`, lo
 | `Notifcation Freindly.mp3` | The sound of normal notices and quiet reminders (a new notification channel, because Android fixes a channel's sound when it is made) |
 | `ALARM REPEAT.mp3` | The ring sound of an alarm whose sound is `default` (it loops until stopped) |
 
-They are silent when the phone is on silent or vibrate. One switch, Settings > General > Sound effects. To change a sound, replace the file in the folder and run `assistantx-app-release` (copy it to the same name under `AssistantX-Android/app/src/main/res/raw/`).
+They are silent when the phone is on silent or vibrate. One switch, Settings > General > Sound effects. To change a sound, replace the file in the folder and run `assistantx-app-release` (copy it to the same name under `android/app/src/main/res/raw/`).

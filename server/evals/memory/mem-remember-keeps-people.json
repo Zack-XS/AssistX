@@ -1,0 +1,12 @@
+{
+  "name": "mem-remember-keeps-people",
+  "about": "Needs a real model (say). A second remember about Mia, with no 'with', must not clear the link to Nathan from the first.",
+  "steps": [
+    { "do": "account", "name": "a" },
+    { "do": "say", "as": "a", "thread": "one", "text": "Mia is my friend. She has a solo with Nathan on 2026-12-04.", "wait_secs": 120 },
+    { "do": "memory", "note": "Mia profile links Nathan", "as": "a", "folder": "People/mia", "q": "Mia profile", "min": 1, "expect": { "json": [ { "path": "/0/people", "contains": "Nathan" } ] } },
+    { "do": "say", "as": "a", "thread": "two", "text": "Mia likes tap dance.", "wait_secs": 120 },
+    { "do": "memory", "note": "the link to Nathan is still there", "as": "a", "folder": "People/mia", "q": "Mia profile", "min": 1, "expect": { "has": ["tap"], "json": [ { "path": "/0/people", "contains": "Nathan" } ] } },
+    { "do": "drop_account", "name": "a" }
+  ]
+}

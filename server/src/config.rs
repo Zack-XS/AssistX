@@ -67,7 +67,7 @@ pub struct Config {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ModelConfig {
-    /// `openai` (any OpenAI-compatible server) or `mock` (tests and demos).
+    /// `openai` (any OpenAI-compatible server), `kiro` (kiro-cli headless) or `mock` (tests and demos).
     pub kind: String,
     pub base_url: String,
     pub name: String,
@@ -106,6 +106,8 @@ pub struct Limits {
     pub tool_cpu_secs: u64,
     pub tool_output_bytes: usize,
     pub build_fetches_per_minute: u32,
+    /// Wrong-token tries per source per minute before that source is refused (0 = no limit).
+    pub auth_fails_per_minute: u32,
 }
 
 impl Default for Limits {
@@ -132,6 +134,7 @@ impl Default for Limits {
             tool_cpu_secs: 20,
             tool_output_bytes: 200_000,
             build_fetches_per_minute: 20,
+            auth_fails_per_minute: 10,
         }
     }
 }
@@ -181,6 +184,9 @@ impl Config {
         }
         if let Some(v) = env("AGENT_MAX_TOOL_CALLS_PER_TURN").and_then(|v| v.parse::<u32>().ok()).filter(|v| *v > 0) {
             limits.max_tool_calls_per_turn = v.min(2_000);
+        }
+        if let Some(v) = env("AGENT_AUTH_FAILS_PER_MINUTE").and_then(|v| v.parse().ok()) {
+            limits.auth_fails_per_minute = v;
         }
         // Long chats are summed up (src/summary.rs). 0 = never.
         if let Some(v) = env("AGENT_SUMMARY_AT_TOKENS").and_then(|v| v.parse().ok()) {

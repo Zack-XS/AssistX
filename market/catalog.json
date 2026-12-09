@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "catalog": {
+    "name": "Skill market",
+    "updated": "2026-12-02",
+    "note": "Usernames are claims, not verified. Anyone can use any name. The three skills here are samples."
+  },
+  "skills": [
+    {
+      "id": "meal-planner",
+      "name": "meal-planner",
+      "description": "SAMPLE: plans a week of dinners from the user's shopping list and saved likes.",
+      "tags": [
+        "food",
+        "lists"
+      ],
+      "version": "1.0.0",
+      "released": "2026-12-02",
+      "author": "alice",
+      "sample": true,
+      "license": "MIT",
+      "path": "skills/meal-planner/SKILL.md",
+      "sha256": "a94f4cf747a2bf15ad89b4c240d8fddab50687e8cacf4c1c2ca74cb34cb6c24d",
+      "size": 705,
+      "has_scripts": false,
+      "requests": {
+        "tools": [
+          "lists.add_items"
+        ],
+        "hosts": [],
+        "paths": []
+      },
+      "changelog": "First version."
+    },
+    {
+      "id": "packing-list",
+      "name": "packing-list",
+      "description": "SAMPLE: builds a packing list for a trip from its length, weather and activities.",
+      "tags": [
+        "travel",
+        "lists"
+      ],
+      "version": "1.0.0",
+      "released": "2026-12-02",
+      "author": "bob",
+      "sample": true,
+      "license": "MIT",
+      "path": "skills/packing-list/SKILL.md",
+      "sha256": "e088da01036b9aacaa74207bd68ac7099d98fcb86e425c8b9aabf59c26a40a89",
+      "size": 714,
+      "has_scripts": false,
+      "requests": {
+        "tools": [],
+        "hosts": [],
+        "paths": []
+      },
+      "changelog": "First version."
+    },
+    {
+      "id": "weekly-review",
+      "name": "weekly-review",
+      "description": "SAMPLE: helps the user look back on the week and pick three things for the next one.",
+      "tags": [
+        "planning",
+        "tasks"
+      ],
+      "version": "1.0.0",
+      "released": "2026-12-02",
+      "author": "carol",
+      "sample": true,
+      "license": "MIT",
+      "path": "skills/weekly-review/SKILL.md",
+      "sha256": "d127a5902ec2e00e8b375c6c01dc8805efc42214bde45657d8a50865b0aeb703",
+      "size": 688,
+      "has_scripts": false,
+      "requests": {
+        "tools": [],
+        "hosts": [],
+        "paths": []
+      },
+      "changelog": "First version."
+    }
+  ]
+}

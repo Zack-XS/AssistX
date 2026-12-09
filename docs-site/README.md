@@ -38,6 +38,9 @@ buttons, bubbles, cards, a sheet and a toast. The `.md` pages stay plain.
 - **Home page.** Two real screens on one flat stage in the hero (the stage crops them on purpose), the app strip (eight screens), "One account on every device" (phone, server and computer, plus a sample Your devices list), what it does, how to run it, and GitHub activity.
 
 The "One account on every device" section says only what exists: sign-in with a server address, then username and password (or an invite code to make an account), `GET /v1/devices`, and `agent-node` computers. The Server Access Code is for the admin dashboard and never appears as a sign-in step.
+## Skill browser
+
+`build` also writes `out/market/` (`index.html`, `market.css`, `market.js`) from `docs-site/market/`, plus `out/market/data/`, a copy of the repo-root `market/` folder (the source of truth: `catalog.json` and `skills/<id>/SKILL.md`). `check` and `build` refuse a catalog that fails validation or whose hashes do not match the files. The page tries the GitHub raw catalog first (one constant in `market.js`), then `data/catalog.json`, and shows which one loaded. It has no form and cannot install anything. Usernames are claims, not verified. See `market/README.md` and `docs/skills/marketplace.md`.
 
 ## Tests
 

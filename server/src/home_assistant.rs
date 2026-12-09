@@ -276,7 +276,13 @@ async fn resolve(app: &Arc<App>, name: &str, action: &str) -> Result<(String, St
             None => hits,
             Some(prev) => {
                 let both: Vec<_> = prev.iter().filter(|p| hits.iter().any(|h| h.0 == p.0)).cloned().collect();
-                if both.is_empty() { prev } else { both }
+                if both.is_empty() {
+                    // Words point at different devices: never keep one silently, let the caller ask.
+                    let new: Vec<_> = hits.into_iter().filter(|h| !prev.iter().any(|p| p.0 == h.0)).collect();
+                    [prev, new].concat()
+                } else {
+                    both
+                }
             }
         });
     }
@@ -285,8 +291,9 @@ async fn resolve(app: &Arc<App>, name: &str, action: &str) -> Result<(String, St
         0 => Err(format!("No device matches \"{name}\". Try status or entities with one short word to see the names.")),
         1 => Ok(found[0].clone()),
         _ => {
-            if let Some(x) = found.iter().find(|f| f.1.to_lowercase() == lower) {
-                return Ok(x.clone());
+            let exact: Vec<_> = found.iter().filter(|f| f.1.to_lowercase() == lower).collect();
+            if exact.len() == 1 {
+                return Ok(exact[0].clone());
             }
             let list: Vec<String> = found.iter().take(8).map(|f| format!("{} ({})", f.1, f.0)).collect();
             Err(format!("Several devices match: {}. Call again with the exact name or the entity_id.", list.join(", ")))
@@ -330,11 +337,9 @@ fn expected_state(action: &str, domain: &str, before: &str) -> Option<&'static s
     }
 }
 
-/// Read state, first asking Home Assistant to refresh the entity from the device. Many
-/// integrations keep a stale `off` or `unavailable` until this is done. Errors are ignored:
-/// the plain state read is still useful.
+/// Read the current Home Assistant state. Control verifies by polling this rather than
+/// assuming the service call's first response is the device's final state.
 async fn fresh_state(app: &Arc<App>, id: &str) -> Result<Value, String> {
-    let _ = call_raw(app, "call", &json!({ "domain": "homeassistant", "service": "update_entity", "entity_id": id })).await;
     call_raw(app, "state", &json!({ "entity_id": id })).await
 }
 
@@ -351,7 +356,6 @@ async fn control(app: &Arc<App>, args: &Value) -> Result<Value, String> {
     }
     let (id, friendly) = resolve(app, name, &action).await?;
     let domain = id.split('.').next().unwrap_or_default().to_string();
-    let before = call_raw(app, "state", &json!({ "entity_id": id })).await.ok().and_then(|v| v["state"].as_str().map(String::from)).unwrap_or_default();
     let (service, data): (&str, Value) = match (action.as_str(), domain.as_str()) {
         ("on" | "activate", "cover") => ("open_cover", json!({})),
         ("off", "cover") | ("close", "cover") => ("close_cover", json!({})),
@@ -370,8 +374,14 @@ async fn control(app: &Arc<App>, args: &Value) -> Result<Value, String> {
         ("set", "input_number" | "number") => ("set_value", json!({ "value": value })),
         _ => return Err(format!("Cannot {action} {friendly} ({id}).")),
     };
+    // "unknown" is normal for scenes, scripts and buttons until first used, so only "unavailable" blocks.
+    let before = call_raw(app, "state", &json!({ "entity_id": id })).await?;
+    if matches!(before["state"].as_str(), Some("unavailable")) {
+        return Err(format!("{friendly} ({id}) is unavailable right now, so nothing was changed. Tell the user it looks offline; do not retry."));
+    }
+    let before_state = before["state"].as_str().unwrap_or("").to_string();
     call_raw(app, "call", &json!({ "domain": domain, "service": service, "entity_id": id, "data": data })).await?;
-    let want = expected_state(&action, &domain, &before);
+    let want = expected_state(&action, &domain, &before_state);
     let mut st = fresh_state(app, &id).await?;
     let mut now = st["state"].as_str().unwrap_or("").to_string();
     if want.is_some_and(|w| w != now) {

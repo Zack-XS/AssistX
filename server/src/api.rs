@@ -168,6 +168,8 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/home-assistant/check", axum::routing::post(check_home_assistant))
         .route("/v1/home-assistant/settings", get(home_assistant_settings).patch(home_assistant_settings_save))
         .route("/v1/home-assistant/devices", get(home_assistant_devices))
+        .route("/v1/google-home", get(google_home_status).patch(google_home_settings))
+        .route("/v1/google-home/devices", get(google_home_devices).post(google_home_device_upload))
         .route("/v1/secrets", get(list_secrets))
         .route("/v1/secrets/{name}", axum::routing::put(set_secret).delete(delete_secret))
         .route("/v1/triggers/{source}", post(trigger))
@@ -1453,6 +1455,28 @@ async fn home_assistant_settings_save(State(app): State<AppState>, Extension(c):
 async fn home_assistant_devices(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
     need_owner(&c)?;
     crate::home_assistant::devices(&app).await.map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+// ---------------- Google Home (Android Home APIs connector) ----------------
+
+async fn google_home_status(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    need_owner(&c)?;
+    ok(crate::google_home::status(&app))
+}
+
+async fn google_home_settings(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    need_owner(&c)?;
+    crate::google_home::save_access_settings(&app,&b).map(|v|Json(json!({"settings":v})).into_response()).map_err(ApiError::invalid)
+}
+
+async fn google_home_devices(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    if !matches!(c.scope, Scope::Owner | Scope::Client) { return Err(ApiError::scope()); }
+    ok(crate::google_home::devices(&app))
+}
+
+async fn google_home_device_upload(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    if !matches!(c.scope, Scope::Owner | Scope::Client) { return Err(ApiError::scope()); }
+    crate::google_home::save_devices(&app,&b).map(|v|Json(v).into_response()).map_err(ApiError::invalid)
 }
 
 #[derive(Deserialize)]

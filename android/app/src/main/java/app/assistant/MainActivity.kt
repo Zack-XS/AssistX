@@ -2,7 +2,6 @@ package app.assistant
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
@@ -33,6 +32,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,7 +41,7 @@ import org.json.JSONObject
  * it native things: the server address and token kept in the Keystore, microphone permission,
  * dictation, always-on listening (CaptureService), vibration, dialogs, and the Back button.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var prefs: SharedPreferences
     private lateinit var root: FrameLayout
@@ -97,6 +97,7 @@ class MainActivity : Activity() {
         takeLink(intent)
         takeShare(intent)
         PhoneActions.askContacts = { runOnUiThread { if (resumed) requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_SETUP) } }
+        GoogleHome.attach(this)
         pendingThread = intent?.getStringExtra(EXTRA_THREAD)
         pendingOpen = intent?.getStringExtra(EXTRA_OPEN)
 
@@ -493,7 +494,7 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_LOC) {
             if (LocationService.allowed(this)) {
@@ -1137,6 +1138,20 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun openAlarmSettings(kind: String) {
             runOnUiThread { this@MainActivity.openAlarmSettings(kind) }
+        }
+
+        /** Google Home stays native: permission and credentials never enter the WebView. */
+        @JavascriptInterface
+        fun googleHomeState(): String = GoogleHome.state().toString()
+
+        @JavascriptInterface
+        fun googleHomeConnect() {
+            runOnUiThread { GoogleHome.connect(this@MainActivity) { r -> runOnUiThread { js("window.__googleHomeChanged&&__googleHomeChanged(${JSONObject.quote(r.toString())})") } } }
+        }
+
+        @JavascriptInterface
+        fun googleHomeSync() {
+            GoogleHome.syncServer(this@MainActivity) { r -> runOnUiThread { js("window.__googleHomeChanged&&__googleHomeChanged(${JSONObject.quote(r.toString())})") } }
         }
 
         /** The page heard `phone.action`: fetch and do the phone's waiting actions now. */

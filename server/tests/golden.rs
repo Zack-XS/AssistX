@@ -522,7 +522,7 @@ fn plugins_list_shows_effective_rules() {
     let (_, v) = s.call("GET", "/v1/plugins", None);
     let items = v["items"].as_array().unwrap();
     let ids: Vec<_> = items.iter().map(|p| p["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "spotify", "terminal", "weather", "web"]);
+    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "google-home", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "spotify", "terminal", "weather", "web"]);
     assert!(v["problems"].as_array().unwrap().is_empty(), "{v}");
     let files = items.iter().find(|p| p["id"] == "files").unwrap();
     let write = files["tools"].as_array().unwrap().iter().find(|t| t["name"] == "write").unwrap();
@@ -2224,6 +2224,35 @@ fn home_assistant_integration_dials_out_and_answers_instead_of_the_saved_address
     });
     assert_eq!(out.0.unwrap()["ok"], true);
     assert!(out.1.is_err());
+}
+
+#[test]
+fn google_home_snapshots_access_rules_and_scopes_are_enforced() {
+    let s = start("google_home", json!([]));
+    let devices = json!({"devices":[
+        {"id":"dev.light1","name":"Kitchen Light","kind":"light","room":"Kitchen","state":"on","online":true,"capabilities":["on_off","brightness"],"structure_id":"home.1","structure_name":"Home"},
+        {"id":"dev.sensor1","name":"Hall Sensor","kind":"sensor","state":"open","online":true,"capabilities":["boolean_state"]}
+    ]});
+    let (code,saved)=s.call("POST","/v1/google-home/devices",Some(devices.clone()));
+    assert_eq!((code,saved["saved"].as_i64()),(200,Some(2)),"{saved}");
+    let (_,list)=s.call("GET","/v1/google-home/devices",None);
+    assert_eq!(list["devices"].as_array().unwrap().len(),2,"{list}");
+    let (code,settings)=s.call("PATCH","/v1/google-home",Some(json!({"device_mode":"allow","devices":["dev.light1"],"action_mode":"allow","actions":["off","set_brightness"]})));
+    assert_eq!(code,200,"{settings}");
+    let (_,list)=s.call("GET","/v1/google-home/devices",None);
+    assert_eq!(list["devices"].as_array().unwrap().len(),1,"{list}");
+    assert_eq!(list["devices"][0]["id"],"dev.light1");
+    let (_,dev)=agent_core::auth::create_token(&s.app.db,agent_core::auth::Scope::Device,"phone");
+    assert_eq!(s.with_token(&dev,"POST","/v1/google-home/devices",Some(devices.clone())).0,403);
+    assert_eq!(s.with_token(&dev,"GET","/v1/google-home/devices",None).0,403);
+    assert_eq!(s.with_token(&dev,"PATCH","/v1/google-home",Some(json!({"device_mode":"off"}))).0,403);
+    let (_,client)=agent_core::auth::create_token(&s.app.db,agent_core::auth::Scope::Client,"app");
+    assert_eq!(s.with_token(&client,"POST","/v1/google-home/devices",Some(devices)).0,200);
+    assert_eq!(s.with_token(&client,"GET","/v1/google-home/devices",None).0,200);
+    assert_eq!(s.with_token(&client,"PATCH","/v1/google-home",Some(json!({"device_mode":"off"}))).0,403);
+    let m=s.app.manifest("google-home").expect("google-home manifest");
+    assert_eq!(agent_core::gate::effective(m.tool("devices"),None),agent_core::gate::Autonomy::Auto);
+    assert_eq!(agent_core::gate::effective(m.tool("control"),None),agent_core::gate::Autonomy::Ask);
 }
 
 #[test]

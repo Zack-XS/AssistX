@@ -372,6 +372,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         resumed = false
         Notices.pageOnScreen = false
+        LanScan.cancel() // a server scan is for the screen in front of the user
         super.onPause()
     }
 
@@ -391,6 +392,7 @@ class MainActivity : Activity() {
         CaptureService.listener = null
         PhoneActions.askContacts = null
         Updater.listener = null
+        LanScan.cancel(report = false)
         dictation?.destroy()
         web.destroy()
         super.onDestroy()
@@ -878,6 +880,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun saveConfig(base: String, tok: String) {
             prefs.edit().putString("base", base).putString("tok", Vault.seal(tok)).apply()
+            LanScan.remember(this@MainActivity, base) // the next scan tries this server first (Tailscale cannot be swept)
         }
 
         /** A short sound effect: send, error, approval. Off when the phone is silent or Sound effects is off. */
@@ -970,7 +973,10 @@ class MainActivity : Activity() {
             runOnUiThread { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))) }
         }
 
-        /** Look for AssistX servers on the local network. Each one found calls `__lanFound(json)`; the end calls `__lanDone()`. */
+        /**
+         * Look for AssistX servers on the Wi-Fi and on Tailscale. Each one found calls `__lanFound(json)` with
+         * `base`, `host`, `name`, `via` ("wifi" or "tailscale"), `version`, `setup`; the end calls `__lanDone()`.
+         */
         @JavascriptInterface
         fun scanLan() {
             LanScan.start(this@MainActivity,

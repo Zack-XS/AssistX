@@ -340,6 +340,10 @@ body.hm{background:var(--page);color:var(--text)}
 .hm-nav nav a svg{width:18px;height:18px}
 .hm-nav nav a.gh{margin-left:auto;width:var(--touch-min);justify-content:center;color:var(--mute)}
 .hm-nav nav a.gh span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* The GitHub mark: the cat flicks its tail when its link is hovered or focused. The tail turns about the middle of its base, down first, then a little up, then settles; it never touches the rim or the body. */
+.gh-tail{transform-box:view-box;transform-origin:6.03px 13.16px}
+@media (prefers-reduced-motion:no-preference){a:hover .gh-tail,a:focus-visible .gh-tail{animation:gh-wag 1.1s var(--ease-in-out) both}}
+@keyframes gh-wag{0%,100%{transform:none}16%{transform:rotate(-12deg)}38%{transform:rotate(9deg)}58%{transform:rotate(-7deg)}78%{transform:rotate(4deg)}}
 .hm-nav nav a:hover{color:var(--text);text-decoration:none}
 .hm-nav nav a[aria-current="page"]{color:var(--text)}
 .hm-nav .theme-btn{flex:none;width:var(--touch-min);height:var(--touch-min);min-width:var(--touch-min);color:var(--mute);margin-left:calc(var(--space-9) * -1 + var(--space-2))}

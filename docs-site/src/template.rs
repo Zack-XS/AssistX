@@ -37,7 +37,7 @@ pub fn site_nav(root: &str, current: &str, sun_svg: &str, moon_svg: &str, menu_s
   <button class="iconbtn theme-btn" type="button" aria-label="Dark theme" aria-pressed="false"><span class="icon sun">{sun_svg}</span><span class="icon moon">{moon_svg}</span></button>{cta}
 </header>"#,
         repo = crate::github::REPO_URL,
-        gh = crate::home::GH_MARK,
+        gh = crate::home::gh_mark("nav"),
         // The home page adds a button to the last section, where the download is.
         cta = if current == "home" { r##"<a class="hm-navcta" href="#get">Get the app</a>"## } else { "" },
     )

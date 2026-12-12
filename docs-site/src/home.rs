@@ -27,7 +27,20 @@ pub const CSS: &str = include_str!("../home/home.css");
 /// Home page script, written to `out/assets/home.js`.
 pub const JS: &str = include_str!("../home/home.js");
 
-pub const GH_MARK: &str = r#"<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>"#;
+/// The GitHub mark (a circle with the cat cut out), built so the tail can
+/// move. A mask holds three of the mark's own shapes: the circle (its outer
+/// edge; the straight line along the bottom hides under the body, which opens
+/// out of the circle there), the cat without its tail (a straight edge where
+/// the tail was, closed below the circle), and the tail (closed a little inside
+/// the body, so the join never shows a seam). `.gh-tail` in theme.rs turns the
+/// tail about (6.03, 13.16), the middle of its base, when the link around it is
+/// hovered or focused.
+const GH_SVG: &str = r##"<svg class="gh-mark" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" focusable="false"><mask id="ax-gh-{id}"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59H10.55A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" fill="#fff"/><path d="M5.47 15.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49l.04-1.12c.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38V17H5.47z" fill="#000"/><path class="gh-tail" d="M6.01 13.72c-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66H7v1.12z" fill="#000"/></mask><rect width="16" height="16" fill="currentColor" mask="url(#ax-gh-{id})"/></svg>"##;
+
+/// The GitHub mark with its own mask. `id` names the mask and must be unique in the page.
+pub fn gh_mark(id: &str) -> String {
+    GH_SVG.replace("{id}", id)
+}
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
@@ -942,24 +955,26 @@ pub fn page(gh: &Data, screens: &[String], icons: &HashMap<String, String>, plug
     <p class="hm-lede" data-r>Download the app, enter your server address, and sign in. Your memory, your plans and your model stay on a machine you own.</p>
     <div class="hm-ctas" data-r>
       <a class="hm-btn hm-primary" href="{dl}" target="_blank" rel="noopener noreferrer">Download for Android</a>
-      <a class="hm-btn hm-ghost" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">{GH_MARK} View on GitHub</a>
+      <a class="hm-btn hm-ghost" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">{gh_cta} View on GitHub</a>
     </div>
     <p class="hm-meta" data-r>{note}</p>
   </div>
 </section>
 "##,
         note = download_note,
+        gh_cta = gh_mark("cta"),
     ));
 
     // ---- Footer
     s.push_str(&format!(
         r##"</main>
-<footer class="hm-foot"><div class="hm-wrap hm-foot-in"><span class="hm-foot-brand">{mark}AssistX</span><nav aria-label="Footer"><a href="docs.html">Docs</a><a href="roadmap/index.html">Roadmap</a><a href="market/index.html">Skills</a><a href="security/reporting.html">Report a security problem</a><a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">{GH_MARK} GitHub</a></nav><p class="hm-foot-note">Open source under Apache 2.0. Your data stays on your server.</p></div></footer>
+<footer class="hm-foot"><div class="hm-wrap hm-foot-in"><span class="hm-foot-brand">{mark}AssistX</span><nav aria-label="Footer"><a href="docs.html">Docs</a><a href="roadmap/index.html">Roadmap</a><a href="market/index.html">Skills</a><a href="security/reporting.html">Report a security problem</a><a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">{gh_foot} GitHub</a></nav><p class="hm-foot-note">Open source under Apache 2.0. Your data stays on your server.</p></div></footer>
 <script src="assets/app.js" defer></script>
 <script src="assets/home.js" defer></script>
 </body>
 </html>
-"##
+"##,
+        gh_foot = gh_mark("foot"),
     ));
     s
 }
@@ -1109,6 +1124,32 @@ mod tests {
         let email = pl.iter().find(|p| p.id == "email").expect("email plugin");
         assert!(email.tools.iter().any(|t| t.name == "send" && t.asks), "sending mail asks first");
         assert!(pl.windows(2).all(|w| w[0].id < w[1].id), "sorted by id");
+    }
+
+    #[test]
+    fn the_github_mark_is_cut_from_the_real_mark() {
+        // GitHub's own mark: one path, a circle with the cat cut out.
+        const MARK: &str = r#"<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>"#;
+        let mark = MARK.trim_start_matches(r#"<path d=""#).trim_end_matches(r#""/>"#);
+        let d: Vec<&str> = GH_SVG.split(r#" d=""#).skip(1).map(|s| s.split('"').next().unwrap()).collect();
+        let [disc, body, tail] = d[..] else { panic!("the mark has a circle, a body and a tail") };
+        let (left, right) = disc.split_once("H10.55").unwrap();
+        assert!(mark.starts_with(left) && mark.ends_with(right), "the circle is the mark's own edge");
+        // Put the leg, the tail and the rest of the body back together: it must be the mark's cat, unchanged.
+        let (leg, rest) = body.strip_prefix("M5.47 15.59c").unwrap().strip_suffix("V17H5.47z").unwrap().split_once("l.04-1.12c").unwrap();
+        let tail = tail.strip_prefix("M6.01 13.72c").unwrap().strip_suffix("H7v1.12z").unwrap();
+        assert!(mark.contains(&format!("5.47 7.59{leg}{tail}{rest}A8.013")), "body and tail are the mark's own curves");
+    }
+
+    #[test]
+    fn every_github_mark_has_its_own_mask_and_tail() {
+        let p = page(&Data::default(), &[], &HashMap::new(), &[]);
+        for id in ["nav", "cta", "foot"] {
+            assert_eq!(p.matches(&format!(r#"<mask id="ax-gh-{id}">"#)).count(), 1, "{id} mask made once");
+            assert_eq!(p.matches(&format!("url(#ax-gh-{id})")).count(), 1, "{id} mask used once");
+        }
+        assert_eq!(p.matches(r#"class="gh-tail""#).count(), 3);
+        assert!(crate::theme::MAIN_CSS.contains("a:hover .gh-tail"), "the docs pages get the wag too");
     }
 
     #[test]

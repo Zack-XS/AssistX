@@ -55,7 +55,7 @@ On Android these map to `SpringForce` (or Compose `spring()`). On the web, use t
 - **Mind map:** branches grow in when it opens. Tapping a name flies to it.
 - **Toast:** rises in, fades out after about 3 s.
 - **Ringing alarm:** the bell shakes on the top card.
-- **Docs site:** no scroll or page-load animation. Content is just there. Only the theme switch eases between light and dark.
+- **Docs site:** no scroll or page-load animation. Content is just there. The theme switch eases between light and dark, and the GitHub mark flicks its cat's tail when its link is hovered or focused.
 - **Home page:** the one page that moves on its own, because it shows the product instead of a document. The headline rises in once. A sample chat plays on the phone while at least half of it is on screen, with the server's events beside it. The sample day's 24-hour dial follows the scroll, and the stage turns dark for quiet hours. Sections rise and fade in as they come into view. The plugin rows drift, and stop on hover or with Pause. These moves use a longer curve than the app (`cubic-bezier(.16,1,.3,1)`, up to about 1.4 s). Under reduced motion or without scripts none of it plays: the chat shows where its first conversation ends, the day is a plain list, and the rows hold still. The sample requests and the approval card still answer a click.
 - **Haptics** go with motion: a click on press, a confirm when an answer finishes. See [Haptics](haptics.md).
 

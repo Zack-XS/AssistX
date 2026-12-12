@@ -35,7 +35,13 @@ buttons, bubbles, cards, a sheet and a toast. The `.md` pages stay plain.
 - **Code.** Every block has a copy button (always visible on touch). Wide code scrolls and can be focused by keyboard.
 - **Tables.** On a phone, tables with four or more columns turn into stacked rows (the first cell is the title, the others carry their column name).
 - **Docs home.** Each folder is a block with an icon. On a phone its page list folds.
-- **Home page.** Two real screens on one flat stage in the hero (the stage crops them on purpose), the app strip (eight screens), "One account on every device" (phone, server and computer, plus a sample Your devices list), what it does, how to run it, and GitHub activity.
+- **Home page.** Its own style sheet and script (`docs-site/home/home.css` and `home.js`, written to `out/assets/`), so the docs pages do not change with it. It sets type in the system font on Apple devices, like the app, and in the bundled Inter elsewhere. Top to bottom:
+  - **Hero.** The headline, the download button, and a phone that plays four sample requests (plan the day, a shopping list, a reminder by place, an email that waits for your yes) beside the server's event stream, using the real event names. Without scripts or under reduced motion the phone shows where the first chat ends.
+  - **Your day.** A sample day on a 24-hour dial that follows the scroll: the morning brief, a leave-now alert, the quiet 30-minute check, a place reminder, quiet hours and dreaming. Without scripts it is a plain list.
+  - **Memory, safety, plugins.** The four memory layers, the risk levels with a sample approval card and action log you can click, and rows of real tool names. The plugin list, its tool names and which tools ask first are read from `server/plugins/*/plugin.yaml` at build time.
+  - **One account on every device, the app, run it yourself, built in the open.** The devices story, the eight screenshots in phone frames, the commands, and GitHub activity.
+
+  Every claim on it is in the docs, and sample data says so.
 
 The "One account on every device" section says only what exists: sign-in with a server address, then username and password (or an invite code to make an account), `GET /v1/devices`, and `agent-node` computers. The Server Access Code is for the admin dashboard and never appears as a sign-in step.
 ## Skill browser

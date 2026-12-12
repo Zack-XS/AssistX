@@ -102,6 +102,15 @@ pub fn check(tool: &str, a: &Value) -> Result<Value, String> {
             }
             Ok(json!({ "destination": text_arg(a, "destination", 200)?, "mode": mode }))
         }
+        "google_home_sync" => Ok(json!({})),
+        "google_home_control" => {
+            let id=text_arg(a,"device_id",200)?;
+            if !id.chars().all(|c|c.is_ascii_alphanumeric()||"-_.:".contains(c)) { return Err("device_id is invalid".into()); }
+            let action=a["action"].as_str().unwrap_or("");
+            if !matches!(action,"on"|"off"|"toggle"|"set_brightness") { return Err("invalid Google Home action".into()); }
+            let value=if action=="set_brightness" { Some(a["value"].as_f64().ok_or("brightness value is required")?.clamp(0.0,100.0)) } else { None };
+            Ok(json!({"device_id":id,"action":action,"value":value}))
+        }
         _ => Err(format!("no such tool '{tool}'")),
     }
 }
@@ -122,6 +131,11 @@ pub async fn call(app: &App, thread: &str, tool: &str, args: &Value) -> Result<V
     let secs = WAIT_SECS.load(Ordering::Relaxed);
     match tokio::time::timeout(Duration::from_secs(secs), rx).await {
         Ok(Ok(Ok(r))) => {
+            if matches!(tool, "google_home_sync" | "google_home_control") {
+                let mut out=r;
+                out["done"]=json!(true); out["action_id"]=json!(id);
+                return Ok(out);
+            }
             let mut out = json!({ "done": true, "action_id": id, "on_phone": what(tool, &a), "shown": r["shown"] });
             if matches!(tool, "call" | "text") {
                 out["note"] = json!(if tool == "call" { "The dialer is open with the number. The user presses call." } else { "The message is written in the messages app. The user presses send." });
@@ -154,6 +168,8 @@ fn what(tool: &str, a: &Value) -> String {
         "set_timer" => format!("timer for {} seconds", a["seconds"]),
         "set_phone_alarm" => format!("alarm at {:02}:{:02} in the phone's clock app", a["hour"].as_u64().unwrap_or(0), a["minute"].as_u64().unwrap_or(0)),
         "navigate_to" => format!("route to {} ({})", a["destination"].as_str().unwrap_or(""), a["mode"].as_str().unwrap_or("")),
+        "google_home_sync" => "sync Google Home devices".into(),
+        "google_home_control" => format!("{} Google Home device {}",a["action"].as_str().unwrap_or("control"),a["device_id"].as_str().unwrap_or("")),
         _ => tool.to_string(),
     }
 }
@@ -178,16 +194,24 @@ pub fn take(app: &App, device: &str) -> Vec<Value> {
 
 /// The phone's answer. `Ok(false)` when it was already answered; `Err` when there is no such action.
 pub fn answer(app: &App, id: &str, body: &Value) -> Result<bool, String> {
-    let ok = body["ok"] == true;
-    let error: Option<String> = if ok { None } else { Some(body["error"].as_str().unwrap_or("it did not work").chars().take(300).collect()) };
-    // Only what the core expects from the phone is kept.
-    let shown = body["shown"].as_str().filter(|s| matches!(*s, "screen" | "notification")).map(String::from);
-    let contact = body["contact"].as_str().map(|s| s.chars().take(80).collect::<String>());
-    let result = json!({ "shown": shown, "contact": contact });
-    let status: Option<String> = app.db.lock().query_row("SELECT status FROM phone_actions WHERE id = ?1", [id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-    match status.as_deref() {
-        None => return Err("no such action".into()),
-        Some("done" | "failed" | "expired") => return Ok(false),
+    let mut ok = body["ok"] == true;
+    let mut error: Option<String> = if ok { None } else { Some(body["error"].as_str().unwrap_or("it did not work").chars().take(300).collect()) };
+    let row: Option<(String,String)> = app.db.lock().query_row("SELECT status,tool FROM phone_actions WHERE id = ?1", [id], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e| e.to_string())?;
+    let Some((status,tool))=row else { return Err("no such action".into()) };
+    // Only what the core expects from the phone is kept. A malformed native result fails the
+    // action instead of leaving it stuck in `sent` until the caller times out.
+    let result = if ok && matches!(tool.as_str(),"google_home_sync"|"google_home_control") {
+        match crate::google_home::sanitize_phone_result(&tool,body) {
+            Ok(v) => v,
+            Err(e) => { ok=false; error=Some(e); json!({}) }
+        }
+    } else {
+        let shown = body["shown"].as_str().filter(|s| matches!(*s, "screen" | "notification")).map(String::from);
+        let contact = body["contact"].as_str().map(|s| s.chars().take(80).collect::<String>());
+        json!({ "shown": shown, "contact": contact })
+    };
+    match status.as_str() {
+        "done" | "failed" | "expired" => return Ok(false),
         _ => {}
     }
     app.db.lock().execute(
@@ -229,6 +253,10 @@ mod tests {
         assert!(check("text", &json!({ "to": "Mia" })).is_err(), "a text needs words");
         assert!(check("call", &json!({ "to": "x".repeat(81) })).is_err());
         assert!(check("call", &json!({ "to": "Mia\u{0}" })).is_err());
+        assert!(check("google_home_sync", &json!({})).is_ok());
+        assert_eq!(check("google_home_control", &json!({"device_id":"dev.1","action":"off"})).unwrap()["action"],"off");
+        assert!(check("google_home_control", &json!({"device_id":"../x","action":"off"})).is_err());
+        assert!(check("google_home_control", &json!({"device_id":"dev.1","action":"unlock"})).is_err());
         assert!(check("delete_everything", &json!({})).is_err());
     }
 

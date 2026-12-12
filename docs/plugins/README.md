@@ -17,6 +17,7 @@ Each plugin folder is `server/plugins/<id>/` with `plugin.yaml` and `guide.md`. 
 | [email](email.md) | core | Your Gmail - recent and unread mail, search, read one mail, a short inbox summary, drafts and replies; sending always asks first. |
 | [files](files.md) | rust | Browse, read, write, move and find files inside one allowed folder. |
 | [google-health](google-health.md) | core | Your Fitbit and Pixel Watch data via Google - steps, heart rate, sleep, exercise, weight and more. Read only. |
+| [google-home](google-home.md) | core + Android | Supported lights, outlets and sensors from Google Home, with on/off and brightness through the phone connector. |
 | [health](health.md) | core | The user's body numbers per day from their phone - steps, sleep, heart rate, weight, workouts. |
 | [hevy](hevy.md) | core | Your Hevy workout log - recent workouts, routines, exercises; log a finished workout. |
 | [home-assistant](home-assistant.md) | core | Your smart home through Home Assistant - list devices, read their state, run services. |
@@ -54,6 +55,7 @@ Built on local branches, not merged or deployed yet.
 | home-assistant | core | entities, state / call | Your Home Assistant through its REST API. Needs secrets `HA_URL` and `HA_TOKEN`. `call` asks first; restart, stop and shell-type services are refused. |
 | email | core | inbox, search, read, summarize_inbox, draft, reply_draft (+ undo: delete_draft) / send | Gmail, Outlook (Microsoft 365) or Proton Mail (Settings, Skills, Email picks). Everything read is outside content. `send` always asks, with the exact mail on the card. Details: [email](email.md). |
 | google-health | core | data | Read only, through Google Health (the Fitbit Web API's replacement, `health.googleapis.com/v4`). Sign in under Settings, Skills with a Google Cloud OAuth Client ID and Client Secret. Data types and filter names are not checked against a live account yet. |
+| google-home | core + Android | devices, status, sync / control | Supported Google Home lights, outlets, switches and sensors. Google's Android Home APIs SDK stays on the phone; the server stores checked snapshots and queues exact actions. Owner device/action allow or block lists apply in Rust. |
 | health | core | summary | Daily body numbers sent by the Android app from Health Connect (steps, sleep, heart rate, weight, workouts). `POST /v1/health/days` (device or client token), `GET /v1/health/days`. Table `health_days`, one row per day and metric; raw readings stay on the phone. |
 | scheduler | core | create_alarms (many at once), remind_at_place (arrive/leave a named place), run_task_at_place / ask, create_reminder, create_alarm, schedule_task, update_job, list_jobs, list_sounds, snooze_alarm, dismiss_alarm, cancel_job (+ undo) / create_recurring, schedule_recurring_task | Jobs after outside content are marked `outside`; they never ring and cannot be alarms. |
 | calendar | core | list_events, find_events, get_event, add_event, update_event (+ undo) / delete_event | Events with repeats and reminders (`event` jobs that follow the event, may ring). Next 24 h shown in the index. |

@@ -218,6 +218,10 @@ POST   /v1/home-assistant/check             test the saved Home Assistant addres
 GET    /v1/home-assistant/settings          access rules + fetched device list + command suggestions (owner)
 PATCH  /v1/home-assistant/settings          set device/command allow or block lists  (owner)
 GET    /v1/home-assistant/devices           every HA entity and command suggestion (owner)
+GET    /v1/google-home                      cache status and owner access rules (owner)
+PATCH  /v1/google-home                      set Google Home device/action allow or block lists (owner)
+GET    /v1/google-home/devices              filtered cached devices (owner or client)
+POST   /v1/google-home/devices              checked snapshot from the Android connector (owner or client)
 GET    /v1/spotify                          listening-history setting and play count (owner)
 PATCH  /v1/spotify                          turn listening history on or off (owner)
 GET    /v1/spotify/history                  recorded plays with completion/skips (owner)
@@ -342,4 +346,4 @@ The page is `examples/panel/` (throwaway, calls the API only).
 Status: `GET /v1/status` (owner; each local model, the voice and the sandbox: ok or the problem in plain words)
 Morning and travel ([Mind](mind.md), [Location](location.md)): `POST,GET /v1/signals` (`{kind: "woke", at, source}`; POST also device scope) · `GET,PATCH /v1/brief` · `POST /v1/brief/run` · `GET,PATCH /v1/travel`
 Recipes: `GET /v1/recipes` · `DELETE /v1/recipes/{id}`
-Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,POST /v1/tokens` · `DELETE /v1/tokens/{id}` · `GET,PATCH /v1/home-assistant/settings` · `GET /v1/home-assistant/devices` · `GET,PATCH /v1/spotify` · `GET /v1/spotify/history`
+Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,POST /v1/tokens` · `DELETE /v1/tokens/{id}` · `GET,PATCH /v1/home-assistant/settings` · `GET /v1/home-assistant/devices` · `GET,PATCH /v1/google-home` · `GET,POST /v1/google-home/devices` · `GET,PATCH /v1/spotify` · `GET /v1/spotify/history`

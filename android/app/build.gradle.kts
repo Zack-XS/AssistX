@@ -2,6 +2,16 @@ plugins {
     id("com.android.application")
 }
 
+val googleHomeSdkRequested = providers.gradleProperty("googleHomeSdk").orNull == "true"
+val googleHomeSdkPresent = run {
+    val repo = file(System.getProperty("user.home") + "/.m2/repository/com/google/android/gms")
+    file("$repo/play-services-home/17.12.0").isDirectory && file("$repo/play-services-home-types/17.12.0").isDirectory
+}
+if (googleHomeSdkRequested && !googleHomeSdkPresent) {
+    throw GradleException("Google Home SDK 17.12.0 is not in Maven Local. See docs/plugins/google-home.md.")
+}
+val googleHomeSdkEnabled = googleHomeSdkRequested || googleHomeSdkPresent
+
 android {
     namespace = "app.assistant"
     compileSdk = 36
@@ -37,6 +47,10 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    if (googleHomeSdkEnabled) {
+        sourceSets.getByName("main").java.srcDir("src/googleHome/java")
+    }
+
     // Pinned. Health Connect reads body numbers on the phone; coroutines run its suspend calls.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -51,6 +65,14 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // FileProvider: hands the camera app a file to save the photo in.
     implementation("androidx.core:core:1.13.1")
+    // Activity result registration is required by the optional Google Home connector.
+    implementation("androidx.activity:activity:1.10.1")
+    if (googleHomeSdkEnabled) {
+        // Open-beta Home APIs are downloaded to Maven Local from Google Home Developers.
+        implementation("com.google.android.gms:play-services-home:17.12.0")
+        implementation("com.google.android.gms:play-services-home-types:17.12.0")
+        implementation("com.google.android.gms:play-services-auth:21.6.0")
+    }
     // Local unit tests: the pure Safety checks (URL, chat id, text cap) need no phone.
     testImplementation("junit:junit:4.13.2")
 }

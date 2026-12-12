@@ -51,9 +51,9 @@ The server's rules call it a reference client: the backend never depends on it.
 
 The page and the app talk through these names. Renaming one breaks the app silently. Change both sides in the same release. Safety for each call: [Safety rules](../security/safety-rules.md#android).
 
-**Page to app** (`NativeApp.*`, also `NA.*`): 50 methods in `MainActivity.Bridge`.
+**Page to app** (`NativeApp.*`, also `NA.*`): 53 methods in `MainActivity.Bridge`.
 
-`alarmStatus` `captureState` `checkUpdate` `clearConfig` `forgetDevice` `getConfig` `haptic` `hasDictation` `healthState` `holdEnd` `holdStart` `installUpdate`
+`alarmStatus` `captureState` `checkUpdate` `clearConfig` `forgetDevice` `getConfig` `googleHomeConnect` `googleHomeState` `googleHomeSync` `haptic` `hasDictation` `healthState` `holdEnd` `holdStart` `installUpdate`
 `locationState` `notifyApps` `notifyState` `openAlarmSettings` `openAssistantSettings` `openNotifySettings` `openOverlaySettings` `openUrl` `pageReady` `phoneActions` `postNotice` `readPhoto`
 `saveConfig` `saveDevice` `scanLan` `setAutoUpdate` `setCapture` `setDevMode` `setHaptics` `setHealth` `setLocation` `setSfx` `setSpeech` `setTheme` `setWake` `setupFix` `setupState` `sfx`
 `sfxEnabled` `shareText` `syncAlarms` `syncHealth` `syncNotify` `takeOauth` `talk` `unlockNow` `updateInfo` `voiceState`
@@ -62,7 +62,7 @@ The page must also work in a plain browser with no `NativeApp`. Check a method e
 
 **`pageReady`:** the page calls it at the end, after `init()` has started. If it does not come within 8 s, the app shows the rescue dialog. `__ready` is different: the page sets it, and the app reads it.
 
-**App to page** (`window.__*`, called by `MainActivity`): `__open` `__ready` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Page-only, free to change: `__acct` `__lost`.
+**App to page** (`window.__*`, called by `MainActivity`): `__open` `__ready` `__captureChanged` `__updateChanged` `__locationChanged` `__voiceChanged` `__healthChanged` `__googleHomeChanged` `__dictation` `__dictationState` `__oauthCheck` `__shared` `__photoText` `__setupChanged`. Page-only, free to change: `__acct` `__lost`.
 
 **Open names** (`window.__open(name)`, allowed list `OPEN_VIEWS` in `MainActivity`, shortcuts in `res/xml/shortcuts.xml`): `calendar` `alarms` `new-event` `new-alarm` `new-chat`. `lists` works in the page only; add it to `OPEN_VIEWS` before a shortcut uses it.
 

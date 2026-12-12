@@ -8,6 +8,8 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Google Home APIs open-beta artifacts are installed here by Google's signed-in SDK download.
+        mavenLocal()
         google()
         mavenCentral()
     }

@@ -101,6 +101,7 @@ object PhoneActions {
                 val i = if (nav.resolveActivity(ctx.packageManager) != null) nav else Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(dest)))
                 i to ctx.getString(R.string.pa_directions, dest)
             }
+            "google_home_sync", "google_home_control" -> return GoogleHome.run(tool, a)
             else -> return fail("this app does not know '$tool' yet; update the app")
         }
         if (intent.resolveActivity(ctx.packageManager) == null) return fail("No app on the phone can do that.")

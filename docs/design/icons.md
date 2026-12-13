@@ -79,6 +79,7 @@ Small, short, and only to show a change.
 | Done | the check draws itself (stroke dash), `dur-slow` |
 | Bell with a new notice | one small swing, then still |
 | Menu → close | lines turn into an X |
+| GitHub link on the site, hovered or focused | the cat's tail flicks down, up, and settles (1.1 s) |
 
 How: on the web, animate the SVG `stroke-dashoffset`, `transform` or swap paths with a cross-fade. On Android, turn the same Lucide SVG into an `AnimatedVectorDrawable`. All icon motion stops under reduced motion.
 

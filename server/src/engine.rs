@@ -1212,7 +1212,11 @@ impl Turn {
                 return Ok(("[core] Nobody is here to allow a cloud model. Do your best with this one.".into(), "core"));
             }
             let why: String = reason.chars().take(200).collect();
-            let q = format!("Use {} for this? This chat and what it needs go to that cloud service.", next.label);
+            let q = if next.id == crate::models::KIRO_SMART {
+                format!("Use {} for this? It is smarter, and uses more of your Kiro credits than the usual model.", next.label)
+            } else {
+                format!("Use {} for this? This chat and what it needs go to that cloud service.", next.label)
+            };
             let apr = create_approval_raw(&self.app, &self.thread, &self.id, "model_upgrade", Risk::Medium, &q,
                 Some(why.clone()).filter(|w| !w.is_empty()),
                 json!({ "from": self.profile, "to": next.id, "label": next.label }), &util::sha256_hex(format!("{}>{}", self.id, next.id).as_bytes()));

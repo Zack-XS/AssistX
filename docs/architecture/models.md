@@ -49,6 +49,8 @@ Kiro has two model picks, returned by `GET /v1/models/kiro` and stored as `kiro.
 
 Every chat and job uses the selected Kiro model. Any other source or model id is rejected.
 
+**One step up for a hard request.** When the model calls `use_bigger_model {reason}` in a chat, the turn may move to Claude Sonnet through Kiro (profile `kiro-smart`, model `claude-sonnet-5.5`, `kiro::SMART_MODEL`) for the rest of that turn. It always asks first with a `model_upgrade` card ("Use Claude Sonnet (Kiro) for this? It is smarter, and uses more of your Kiro credits than the usual model."), and an unattended turn never moves. Sonnet is never a pick of its own: the picker keeps the owner's two.
+
 ## Choosing
 
 `PATCH /v1/models` (owner):

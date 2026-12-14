@@ -118,9 +118,17 @@ fn catalog(app: &App, all: bool) -> Vec<Profile> {
     if app.cfg.model.kind == "kiro" || s["source"].as_str().is_some() {
         v.push(Profile { id: "kiro".into(), label: "Kiro CLI".into(), base_url: crate::kiro::bin_path(), model: kiro_default(&s), key_secret: None,
             key_from_env: false, key_optional: true, local: false, tier: "cloud", warning: None });
+        // One step up for a hard request (`use_bigger_model`, always with the user's yes): Claude Sonnet through Kiro.
+        if kiro_default(&s) != crate::kiro::SMART_MODEL {
+            v.push(Profile { id: KIRO_SMART.into(), label: "Claude Sonnet (Kiro)".into(), base_url: crate::kiro::bin_path(), model: crate::kiro::SMART_MODEL.into(), key_secret: None,
+                key_from_env: false, key_optional: true, local: false, tier: "cloud-smart", warning: None });
+        }
     }
     v
 }
+
+/// The Kiro profile a turn moves up to for a hard request.
+pub const KIRO_SMART: &str = "kiro-smart";
 
 /// The top-level choice of who answers. AssistX has one source: Kiro CLI.
 pub const SOURCES: &[(&str, &str, bool)] = &[("kiro", "Kiro CLI", true)];
@@ -252,7 +260,7 @@ fn key(app: &App, p: &Profile) -> Option<String> {
 
 /// Can this profile be used now (it has the key it needs)?
 pub fn ready(app: &App, p: &Profile) -> bool {
-    if p.id == "kiro" {
+    if p.id == "kiro" || p.id == KIRO_SMART {
         return crate::kiro::installed();
     }
     p.local || p.key_optional || key(app, p).is_some()
@@ -341,6 +349,8 @@ pub fn next_up(app: &App, from: &str, mode: &str) -> Option<(Profile, bool)> {
     let cur = get(app, from)?;
     let local = |id: &str| get(app, id).map(|p| (p, false));
     match cur.tier {
+        // Kiro: the owner's pick, then Claude Sonnet. It uses more credits, so it always needs a yes.
+        "cloud" if cur.id == "kiro" => get(app, KIRO_SMART).map(|p| (p, true)),
         "light" => local("local"),
         "default" => local("local-smart"),
         "strong" => {
@@ -427,9 +437,10 @@ impl Router {
             "lumo" => "Proton Bridge is not set up on this server. Run the Lumo browser bridge and set AGENT_LUMO_URL, or pick another source in Settings, Intelligence.".to_string(),
             _ => format!("no model profile '{id}'"),
         })?;
-        if p.id == "kiro" {
-            // Kiro CLI is not an OpenAI-compatible HTTP endpoint: run the CLI with the owner's pick.
-            return Ok(Arc::new(crate::kiro::Kiro::from_env_with(Some(kiro_default(&settings(app))))));
+        if p.id == "kiro" || p.id == KIRO_SMART {
+            // Kiro CLI is not an OpenAI-compatible HTTP endpoint: run the CLI with the owner's pick (or Sonnet, one step up).
+            let model = if p.id == KIRO_SMART { crate::kiro::SMART_MODEL.to_string() } else { kiro_default(&settings(app)) };
+            return Ok(Arc::new(crate::kiro::Kiro::from_env_with(Some(model))));
         }
         let k = key(app, &p);
         if !p.local && !p.key_optional && k.is_none() {

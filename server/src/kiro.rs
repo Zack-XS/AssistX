@@ -36,6 +36,10 @@ pub const PICKABLE_MODELS: &[(&str, &str)] = &[
     ("claude-haiku-5.5", "Claude Haiku"),
 ];
 
+/// The smarter Kiro model one turn may move up to for a hard request (`use_bigger_model`), only after the user says
+/// yes on a card: it uses far more Kiro credits than the two picks, so it is never a default.
+pub const SMART_MODEL: &str = "claude-sonnet-5.5";
+
 /// May this Kiro model be chosen in AssistX?
 pub fn pickable_model(id: &str) -> bool {
     PICKABLE_MODELS.iter().any(|(m, _)| *m == id)

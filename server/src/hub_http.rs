@@ -377,13 +377,17 @@ async fn signup(State(h): State<H>, req: Request) -> Response {
 async fn confirm(State(h): State<H>, req: Request) -> Response {
     public(h, req, |h, b| {
         let kind = crate::hub::device_kind(&b).map_err(invalid)?;
-        h.confirm_kind(s(&b, "username"), s(&b, "passphrase"), s(&b, "tail"), s(&b, "label"), b["enroll"] == true, &kind).map_err(invalid)
+        let uid = crate::hub::device_uid(&b).map_err(invalid)?;
+        let dev = crate::hub::SignIn { label: s(&b, "label"), enroll: b["enroll"] == true, kind: &kind, uid: uid.as_deref() };
+        h.confirm_with(s(&b, "username"), s(&b, "passphrase"), s(&b, "tail"), &dev).map_err(invalid)
     }).await
 }
 async fn login(State(h): State<H>, req: Request) -> Response {
     public(h, req, |h, b| {
         let kind = crate::hub::device_kind(&b).map_err(invalid)?;
-        h.login_kind(s(&b, "username"), s(&b, "passphrase"), s(&b, "label"), b["enroll"] == true, &kind).map_err(|e| (StatusCode::UNAUTHORIZED, e))
+        let uid = crate::hub::device_uid(&b).map_err(invalid)?;
+        let dev = crate::hub::SignIn { label: s(&b, "label"), enroll: b["enroll"] == true, kind: &kind, uid: uid.as_deref() };
+        h.login_with(s(&b, "username"), s(&b, "passphrase"), &dev).map_err(|e| (StatusCode::UNAUTHORIZED, e))
     }).await
 }
 async fn recover(State(h): State<H>, req: Request) -> Response {

@@ -1262,13 +1262,32 @@ let thread = null, stream = 0, running = false, skipTurns = new Set(), health = 
 const turns = {};
 const titles = JSON.parse(localStorage.getItem("titles") || "{}");
 const hdr = () => ({ Authorization: "Bearer " + cfg.tok, "Content-Type": "application/json" });
+// The account is locked (423: the server restarted and forgot its key). A remembered phone unlocks it by itself; when
+// its key needs the phone's lock screen first (not unlocked lately, or with Smart Lock or a weak face unlock), the app
+// shows that prompt once. Several requests at once share one try. True when the account is open again.
+let unlockWait = null;
+function unlockAccount() {
+  if (unlockWait) return unlockWait;
+  unlockWait = (async () => {
+    try { if (NA && NA.unlockNow && NA.unlockNow()) return true; } catch (e) { /* not in the app */ }
+    if (!NA || !NA.confirmUnlock) return false;
+    return await new Promise(res => {
+      let over = false;
+      const end = ok => { if (over) return; over = true; window.__unlockDone = null; res(!!ok); };
+      window.__unlockDone = end;
+      let started = false; try { started = NA.confirmUnlock(); } catch (e) { started = false; }
+      if (!started) end(false); else setTimeout(() => end(false), 120000);
+    });
+  })().finally(() => { setTimeout(() => { unlockWait = null; }, 3000); });
+  return unlockWait;
+}
 const api = async (method, path, body, again) => {
   let r;
   try { r = await fetch(cfg.base + path, { method, headers: hdr(), body: body && JSON.stringify(body) }); }
   catch (e) { netState(false); throw e; }
   netState(true);
   // 423: the server restarted and forgot the account's key. A remembered phone unlocks it by itself and tries again.
-  if (r.status === 423 && !again && NA && NA.unlockNow) { let ok = false; try { ok = NA.unlockNow(); } catch (e) { /* not in the app */ } if (ok) return api(method, path, body, true); }
+  if (r.status === 423 && !again && NA && NA.unlockNow && await unlockAccount()) return api(method, path, body, true);
   // 423: the server restarted and forgot this account's key. Sign in again to unlock it.
   if ((r.status === 423 || r.status === 401) && window.__acct && $("connect").hidden) { cfg.tok = ""; try { NA && NA.clearConfig(); } catch (e) { /* not in the app */ } window.__lost && window.__lost(r.status); }
   return r.json();
@@ -4233,10 +4252,19 @@ function deviceInfo() {
   const ua = navigator.userAgent || "";
   const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux|X11/.test(ua) ? "Linux" : "";
   const kind = window.__desktopShell ? "desktop" : NA ? "android" : "browser";
-  if (kind === "desktop") return { kind, label: "Desktop app" + (os ? " on " + os : "") };
-  if (kind === "android") { const m = /Android [\d.]+; ([^;)]+?)(?: Build|[;)])/.exec(ua); return { kind, label: (m && m[1].trim() !== "K" ? m[1].trim() : "Android phone") + " (app)" }; }
+  const uid = deviceUid();
+  if (kind === "desktop") return { kind, uid, label: "Desktop app" + (os ? " on " + os : "") };
+  if (kind === "android") { const m = /Android [\d.]+; ([^;)]+?)(?: Build|[;)])/.exec(ua); return { kind, uid, label: (m && m[1].trim() !== "K" ? m[1].trim() : "Android phone") + " (app)" }; }
   const br = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  return { kind, label: br + (os ? " on " + os : "") };
+  return { kind, uid, label: br + (os ? " on " + os : "") };
+}
+// This device's lasting id, so signing in again on it never makes a second device. The app takes it from the phone;
+// a browser keeps a random one. Signing out never clears it. It is not a secret: it only picks the device row.
+function deviceUid() {
+  try { const u = NA && NA.deviceUid && NA.deviceUid(); if (u && /^[0-9a-zA-Z_-]{16,64}$/.test(u)) return u; } catch (e) { /* an older app */ }
+  let u = localStorage.getItem("deviceUid");
+  if (!u || !/^[0-9a-f]{32}$/.test(u)) { const b = new Uint8Array(16); crypto.getRandomValues(b); u = [...b].map(x => x.toString(16).padStart(2, "0")).join(""); localStorage.setItem("deviceUid", u); }
+  return u;
 }
 // Servers used before, newest first. Only addresses are kept here, never a token or a password.
 const knownServers = () => { try { const l = JSON.parse(localStorage.getItem("servers") || "[]"); return Array.isArray(l) ? l.filter(x => x && typeof x.base === "string").slice(0, 5) : []; } catch (e) { return []; } };
@@ -4414,7 +4442,7 @@ function showAccount(tab, note) {
   const go = h("button", { class: "pill solid wide", type: "submit", text: "Sign in" });
   const submit = () => run(go, async () => { err.textContent = "";
     if (!user.value.trim() || !pass.value) return fail(err, user.value.trim() ? pass : user, "Type your username and password.");
-    const x = await srv("POST", "/v1/server/login", { username: user.value.trim(), passphrase: pass.value, kind: dev.kind, label: dev.label, enroll: !!(NA && NA.saveDevice) });
+    const x = await srv("POST", "/v1/server/login", { username: user.value.trim(), passphrase: pass.value, kind: dev.kind, label: dev.label, device_uid: dev.uid, enroll: !!(NA && NA.saveDevice) });
     const e = await finishLogin(x, user.value.trim().toLowerCase()); if (e) fail(err, pass, e); });
   connectPage([serverChip(), h("h1", { text: "Welcome back" }), tabs("in"), h("form", { onsubmit: e => { e.preventDefault(); submit(); } }, fld("Username", user), pw.el, go), err,
     h("button", { class: "link cx-forgot", type: "button", onclick: () => showForgot(user.value.trim()) }, "I forgot my password")], foot, 2);
@@ -4488,7 +4516,7 @@ function showKey(user, pass, key, warning) {
   go.onclick = () => run(go, async () => {
     err.textContent = ""; if (!saved.checked) { saved.setAttribute("aria-invalid", "true"); saved.setAttribute("aria-describedby", err.id); return fail(err, saved.parentNode, "Switch it on once you have saved the key."); }
     saved.removeAttribute("aria-invalid");
-    const x = await srv("POST", "/v1/server/signup/confirm", { username: user, passphrase: pass, tail: tail.value, kind: deviceInfo().kind, label: deviceInfo().label, enroll: !!(NA && NA.saveDevice) });
+    const dev = deviceInfo(); const x = await srv("POST", "/v1/server/signup/confirm", { username: user, passphrase: pass, tail: tail.value, kind: dev.kind, label: dev.label, device_uid: dev.uid, enroll: !!(NA && NA.saveDevice) });
     const e = await finishLogin(x, user); if (e) fail(err, tail, e);
   });
   connectView(h("h1", { text: "Save your recovery key" }), h("p", { class: "sub", text: warning }),
@@ -4531,7 +4559,7 @@ async function connect() {
   try {
     health = await (await fetch(cfg.base + "/v1/health")).json(); window.__acct = !!health.accounts; reached = true;
     let r = await fetch(cfg.base + "/v1/threads", { headers: hdr() });
-    if (r.status === 423 && NA && NA.unlockNow) { try { if (NA.unlockNow()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
+    if (r.status === 423 && NA && NA.unlockNow) { try { if (await unlockAccount()) r = await fetch(cfg.base + "/v1/threads", { headers: hdr() }); } catch (e) { /* not in the app */ } }
     if (!r.ok) throw new Error(String(r.status));
     $("connect").hidden = true; appBehind(false); srvTok = ""; try { NA && NA.saveConfig(cfg.base, cfg.tok); } catch (e) { /* not in the app */ }
     show(view); window.__ready = true; firstRun().finally(tourWelcome); return true;

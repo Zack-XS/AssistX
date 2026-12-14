@@ -123,7 +123,7 @@ fn page_bridge_calls_stay_inside_the_frozen_contract() {
         "openUrl", "pageReady", "phoneActions", "postNotice", "readPhoto", "saveConfig", "saveDevice", "scanLan",
         "setAutoUpdate", "setCapture", "setDevMode", "setHaptics", "setHealth", "setLocation", "setSfx", "setSpeech", "setTheme", "setWake", "setupFix",
         "setupState", "sfx", "sfxEnabled", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
-        "updateInfo", "voiceState",
+        "updateInfo", "voiceState", "deviceUid", "confirmUnlock", "calendarSync", "calendarState",
     ].into_iter().map(String::from).collect();
     let extra: Vec<_> = all.difference(&allowed).collect();
     assert!(extra.is_empty(), "new bridge calls need the Android side and docs: {extra:?}");

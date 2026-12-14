@@ -859,6 +859,34 @@ async fn a_devices_last_seen_moves_with_requests_but_is_written_at_most_once_a_m
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_signs_in_again_with_its_id_stays_one_device() {
+    let t = T::new("deviceuid");
+    t.make("ola", "ola has a long phrase").await;
+    let login = |uid: Value| t.srv("/v1/server/login", json!({ "username": "ola", "passphrase": "ola has a long phrase", "label": "Pixel 8 (app)", "kind": "android", "enroll": true, "device_uid": uid }));
+    // A bad id is refused before the passphrase is checked, so it says nothing about the account.
+    for bad in [json!("short"), json!("not ok because of spaces"), json!(7)] {
+        let (c, v) = login(bad.clone()).await;
+        assert_eq!(c, StatusCode::BAD_REQUEST, "{bad}");
+        assert!(v["error"]["message"].as_str().unwrap().contains("device_uid"), "{v}");
+    }
+    let uid = json!("0123456789abcdef0123456789abcdef");
+    let (c, first) = login(uid.clone()).await;
+    assert_eq!(c, StatusCode::OK, "{first}");
+    assert_eq!(first["same_device"], false);
+    let (tok1, did) = (first["token"].as_str().unwrap().to_string(), first["device_id"].as_str().unwrap().to_string());
+    // Signed in again on the same phone (the old sign-in was lost): the same device, and the old sign-in ends.
+    let (c, again) = login(uid).await;
+    assert_eq!(c, StatusCode::OK, "{again}");
+    assert_eq!((again["device_id"].as_str(), again["same_device"].as_bool()), (Some(did.as_str()), Some(true)), "{again}");
+    let tok2 = again["token"].as_str().unwrap().to_string();
+    assert_eq!(t.call("GET", "/v1/threads", Some(&tok1), None).await.0, StatusCode::UNAUTHORIZED, "the old sign-in ended");
+    let (_, list) = t.call("GET", "/v1/devices", Some(&tok2), None).await;
+    let phones: Vec<&Value> = list["items"].as_array().unwrap().iter().filter(|d| d["kind"] == "android").collect();
+    assert_eq!(phones.len(), 1, "one phone shows once: {list}");
+    assert_eq!((phones[0]["id"].as_str(), phones[0]["current"].as_bool()), (Some(did.as_str()), Some(true)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_skill_request_from_an_account_is_decided_in_the_admin_dashboard() {
     let t = T::new("skillreq");
     let (tok, _) = t.make("ann", "a long enough passphrase").await;

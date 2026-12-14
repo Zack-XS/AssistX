@@ -440,7 +440,7 @@ impl Router {
         if p.id == "kiro" || p.id == KIRO_SMART {
             // Kiro CLI is not an OpenAI-compatible HTTP endpoint: run the CLI with the owner's pick (or Sonnet, one step up).
             let model = if p.id == KIRO_SMART { crate::kiro::SMART_MODEL.to_string() } else { kiro_default(&settings(app)) };
-            return Ok(Arc::new(crate::kiro::Kiro::from_env_with(Some(model))));
+            return Ok(crate::kiro::adapter(Some(model)));
         }
         let k = key(app, &p);
         if !p.local && !p.key_optional && k.is_none() {
@@ -456,7 +456,8 @@ impl Router {
             let fallback = get(app, "local").filter(|l| l.local).map(|l| Arc::new(OpenAiCompat::new(&l.base_url, &l.model, None)) as Arc<dyn Adapter>);
             Arc::new(crate::lumo::Lumo::new(&p.base_url, fallback))
         } else {
-            Arc::new(OpenAiCompat::new(&p.base_url, &p.model, k))
+            let sees = p.id == "gemini" || std::env::var("AGENT_MODEL_VISION").is_ok_and(|v| v == "1");
+            Arc::new(OpenAiCompat::new(&p.base_url, &p.model, k).with_vision(sees))
         };
         c.retain(|key, _| !key.starts_with(&format!("{}|", p.id)));
         c.insert(cache_key, a.clone());
@@ -486,10 +487,20 @@ pub fn describe(app: &App) -> Value {
         "source_is_server_default": src.is_some() && !s["source"].as_str().is_some_and(|x| source_profile_id(x).is_some()),
         "sources": sources,
         "kiro": { "default": kiro_default(&s), "models": kiro_models() },
+        // Can the model in use look at pictures (the chat's picker and the `screen` skill)? Kiro over ACP with a
+        // model that sees, or a profile marked so. The older Kiro adapter (AGENT_KIRO_TRANSPORT=cli) cannot.
+        "vision": vision(app, src.as_deref(), &kiro_default(&s)),
         "mode": s["mode"], "cloud": s["cloud"], "cloud_upgrade": s["cloud_upgrade"], "local_only": local_only(app), "keep_light_loaded": s["keep_light_loaded"] != false, "profiles": list, "can_add": can_add,
         "modes": MODES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "tasks": tasks, "plugin_models": s["tasks"].as_object().map(|o| o.iter().filter(|(k, _)| k.starts_with("plugin:"))
             .map(|(k, v)| (k.trim_start_matches("plugin:").to_string(), v.clone())).collect::<serde_json::Map<_, _>>()).unwrap_or_default() })
+}
+
+fn vision(app: &App, source: Option<&str>, kiro_model: &str) -> bool {
+    match source {
+        Some(_) => std::env::var("AGENT_KIRO_TRANSPORT").map(|t| t != "cli").unwrap_or(true) && crate::acp::sees_images(kiro_model),
+        None => app.cfg.model.kind == "openai" && std::env::var("AGENT_MODEL_VISION").is_ok_and(|v| v == "1"),
+    }
 }
 
 /// PATCH /v1/models: `{add?, remove?, mode?, cloud?, cloud_upgrade?, set?: {profile: {model}}, tasks?: {job: profile | null}}`.

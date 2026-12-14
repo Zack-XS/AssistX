@@ -137,6 +137,8 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/notices", get(list_notices))
         .route("/v1/notices/{n}/snooze", post(snooze_notice))
         .route("/v1/notices/{n}/done", post(done_notice))
+        .route("/v1/attachments", post(upload_attachment).layer(axum::extract::DefaultBodyLimit::max(crate::attachments::MAX_IMAGE * 4 / 3 + 64 * 1024)))
+        .route("/v1/attachments/{id}", get(get_attachment))
         .route("/v1/notices/{n}/feedback", post(notice_feedback))
         .route("/v1/audit/review", get(audit_review))
         .route("/v1/power", get(get_power).put(set_power).post(set_power))
@@ -187,6 +189,8 @@ pub fn router(app: AppState) -> Router {
         .fallback(|| async { ApiError::not_found("Route") })
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
+        // Kiro reaches the turn's tools here with the session's own secret, never an account token (src/mcp.rs).
+        .merge(crate::mcp::routes())
 }
 
 /// Host check (DNS rebinding), Origin allowlist (CSRF), bearer token on every route but health.
@@ -530,6 +534,9 @@ struct NewMessage {
     /// The user is talking out loud (the voice screen): the model is told, its words are spoken, and it may ask to listen.
     #[serde(default)]
     live: bool,
+    /// Pictures or text files sent first with `POST /v1/attachments` (at most 8): each becomes an outside message.
+    #[serde(default)]
+    attachments: Vec<String>,
 }
 
 async fn send_message(State(app): State<AppState>, Extension(c): Extension<Caller>, Path(id): Path<String>, Json(b): Json<NewMessage>) -> ApiResult {
@@ -539,6 +546,12 @@ async fn send_message(State(app): State<AppState>, Extension(c): Extension<Calle
     }
     if b.text.trim().is_empty() || b.text.len() > 100_000 {
         return Err(ApiError::invalid("text must be 1 to 100000 bytes"));
+    }
+    if b.attachments.len() > 8 {
+        return Err(ApiError::invalid("at most 8 attachments in one message"));
+    }
+    if let Some(bad) = b.attachments.iter().find(|a| crate::attachments::meta(&app, a).is_none()) {
+        return Err(ApiError::invalid(format!("no attachment '{}': send it with POST /v1/attachments first", bad.chars().take(40).collect::<String>())));
     }
     if !app.rate_ok(&c.token_id, app.cfg.limits.messages_per_minute) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many messages. Wait a minute."));
@@ -558,7 +571,7 @@ async fn send_message(State(app): State<AppState>, Extension(c): Extension<Calle
     let turn = util::new_id("turn");
     app.db.lock().execute(
         "INSERT INTO turns (id, thread_id, source, status, client_msg_id, input, created) VALUES (?1, ?2, 'message', 'queued', ?3, ?4, ?5)",
-        params![turn, id, b.client_msg_id, json!({ "text": b.text, "live": b.live }).to_string(), util::now_iso()],
+        params![turn, id, b.client_msg_id, json!({ "text": b.text, "live": b.live, "attachments": b.attachments }).to_string(), util::now_iso()],
     ).map_err(|e| ApiError::invalid(e.to_string()))?;
     let queued = app.enqueue(&id, &turn);
     if queued {
@@ -1135,6 +1148,25 @@ async fn audit_turn(State(app): State<AppState>, Extension(c): Extension<Caller>
 async fn snooze_notice(State(app): State<AppState>, Path(n): Path<i64>, body: Option<Json<Value>>) -> ApiResult {
     let m = body.and_then(|b| b.0["minutes"].as_i64()).unwrap_or(10);
     crate::scheduler::snooze_notice(&app, n, m).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// A picture or a small text file for the next message: `{data: base64, mime?, name?, source?: upload|share}`.
+/// The bytes decide what it is (src/attachments.rs). Answers `{id, mime, size, width?, height?}`.
+async fn upload_attachment(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    if !matches!(c.scope, Scope::Owner | Scope::Client) {
+        return Err(ApiError::scope());
+    }
+    let data = b["data"].as_str().map(|d| d.split_once("base64,").map(|(_, x)| x).unwrap_or(d)).unwrap_or("");
+    let bytes = crate::email::unb64(data);
+    let source = b["source"].as_str().filter(|s| *s == "share").unwrap_or("upload");
+    crate::attachments::save(&app, &bytes, b["mime"].as_str().unwrap_or(""), b["name"].as_str().unwrap_or(""), source)
+        .map(|v| (StatusCode::CREATED, Json(v)).into_response()).map_err(ApiError::invalid)
+}
+
+/// One attachment's bytes, for the page to show it (any of the user's tokens).
+async fn get_attachment(State(app): State<AppState>, Path(id): Path<String>) -> Result<Response, ApiError> {
+    let (mime, _, bytes) = crate::attachments::get(&app, &id).ok_or_else(|| ApiError::not_found("Attachment"))?;
+    Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, max-age=86400".into()), (header::HeaderName::from_static("x-content-type-options"), "nosniff".into())], bytes).into_response())
 }
 
 /// Done on a reminder's notice (the phone's Done button): it and its repeats count as done, and it stops coming again.

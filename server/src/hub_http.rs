@@ -57,6 +57,8 @@ pub fn router(hub: H) -> Router {
         .route("/v1/server/admin/skill-requests/approve", post(skill_approve))
         .route("/v1/server/admin/skill-requests/reject", post(skill_reject))
         .route("/admin", get(admin_page))
+        // Kiro reaches a turn's tools here with that session's own secret (src/mcp.rs), not an account token.
+        .route_service("/v1/mcp", crate::mcp::routes())
         .fallback(dispatch)
         .layer(middleware::from_fn_with_state(hub.clone(), cross_origin))
         .with_state(hub)

@@ -458,7 +458,7 @@ fn find_one(app: &App, words: Option<&str>) -> Result<String, String> {
 // come from other people's invitations too, so they are outside content.
 
 /// One event from the phone, checked. `begin`/`end` are epoch milliseconds; an all-day event's are UTC midnights.
-fn phone_event(e: &Value) -> Result<(String, String, i64, i64, bool, Option<String>, Option<String>), String> {
+fn phone_event(e: &Value) -> Result<PhoneRow, String> {
     let uid = e["uid"].as_str().map(str::trim).filter(|u| !u.is_empty() && u.len() <= 80 && u.chars().all(|c| c.is_ascii_alphanumeric() || ":-_.".contains(c)))
         .ok_or("each event needs a uid of up to 80 letters, digits, : - _ or .")?;
     let title = util::clean_line(e["title"].as_str().unwrap_or(""), 40).chars().take(200).collect::<String>();

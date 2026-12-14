@@ -152,7 +152,7 @@ pub fn request(prev: Option<&Summary>, rows: &[Row]) -> model::Request {
         text.push_str(&format!("The summary so far:\n{}\n\n", p.text));
     }
     text.push_str(&format!("The chat after that:\n{}", transcript(rows)));
-    model::Request { purpose: model::Purpose::Background, system: SYSTEM.into(), messages: vec![json!({ "role": "user", "content": text })], tools: vec![] }
+    model::Request { purpose: model::Purpose::Background, system: SYSTEM.into(), messages: vec![json!({ "role": "user", "content": text })], tools: vec![], ..Default::default() }
 }
 
 /// Save the new summary. Returns it, or None when the model wrote nothing usable.

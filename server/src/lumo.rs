@@ -264,7 +264,7 @@ mod tests {
                 json!({ "role": "user", "content": "wake me at 7" }),
                 json!({ "role": "assistant", "content": null, "tool_calls": [{ "id": "c1", "type": "function", "function": { "name": "create_alarm", "arguments": "{\"time\":\"07:00\"}" } }] }),
                 json!({ "role": "tool", "tool_call_id": "c1", "content": "[core] RESULT: DONE" }),
-            ],
+            ], ..Default::default()
         };
         let p = flatten(&req);
         assert!(p.contains("Be brief."));
@@ -312,7 +312,7 @@ mod tests {
     fn a_bridge_that_is_down_hands_over_to_the_local_model() {
         // Port 9 on loopback: nothing listens there.
         let l = Lumo::new("http://127.0.0.1:9", Some(Arc::new(Local)));
-        let req = Request { purpose: Default::default(), system: String::new(), messages: vec![json!({ "role": "user", "content": "hi" })], tools: vec![] };
+        let req = Request { purpose: Default::default(), system: String::new(), messages: vec![json!({ "role": "user", "content": "hi" })], tools: vec![], ..Default::default() };
         let mut notes = Vec::new();
         let r = l.chat_stream(&req, &mut |_| true, &mut |n| notes.push(n.to_string())).unwrap();
         assert_eq!(r.text.as_deref(), Some("from local"));

@@ -14,6 +14,8 @@ pub struct OpenAiCompat {
     agent: ureq::Agent,
     /// Waits between tries. Three waits = four tries in all.
     retry_delays: Vec<Duration>,
+    /// The model can look at pictures (OpenAI `image_url` parts): `AGENT_MODEL_VISION=1`, or `with_vision`.
+    vision: bool,
 }
 
 impl OpenAiCompat {
@@ -29,7 +31,13 @@ impl OpenAiCompat {
             api_key,
             agent,
             retry_delays: vec![Duration::from_secs(2), Duration::from_secs(6), Duration::from_secs(15)],
+            vision: std::env::var("AGENT_MODEL_VISION").is_ok_and(|v| v == "1"),
         }
+    }
+
+    pub fn with_vision(mut self, on: bool) -> Self {
+        self.vision = on;
+        self
     }
 
     pub fn with_retry_delays(mut self, delays: Vec<Duration>) -> Self {
@@ -70,12 +78,28 @@ impl OpenAiCompat {
     fn body(&self, req: &Request, stream: bool) -> Value {
         let mut messages = vec![json!({ "role": "system", "content": req.system })];
         // Some servers (Ollama) refuse a message whose content is null. An empty reply is "".
-        messages.extend(req.messages.iter().cloned().map(|mut m| {
+        for mut m in req.messages.iter().cloned() {
             if m["content"].is_null() {
                 m["content"] = json!("");
             }
-            m
-        }));
+            // Pictures (src/attachments.rs) become `image_url` parts. A tool message cannot carry them in this
+            // format, so its pictures follow it as a user message.
+            let images: Vec<Value> = m.as_object_mut().and_then(|o| { o.remove("images"); o.remove("image_data") }).and_then(|v| v.as_array().cloned()).unwrap_or_default();
+            let parts: Vec<Value> = images.iter().filter_map(|i| Some(json!({ "type": "image_url", "image_url": { "url": format!("data:{};base64,{}", i["mime"].as_str()?, i["data"].as_str()?) } }))).collect();
+            if parts.is_empty() || !self.vision {
+                messages.push(m);
+            } else if m["role"] == "tool" {
+                messages.push(m);
+                let mut c = vec![json!({ "type": "text", "text": "(The picture from the tool result above.)" })];
+                c.extend(parts);
+                messages.push(json!({ "role": "user", "content": c }));
+            } else {
+                let mut c = vec![json!({ "type": "text", "text": m["content"].as_str().unwrap_or("") })];
+                c.extend(parts);
+                m["content"] = Value::Array(c);
+                messages.push(m);
+            }
+        }
         let mut body = json!({ "model": self.model, "messages": messages });
         if stream {
             body["stream"] = json!(true);
@@ -108,6 +132,10 @@ impl OpenAiCompat {
 impl Adapter for OpenAiCompat {
     fn name(&self) -> String {
         format!("openai-compatible:{}", self.model)
+    }
+
+    fn vision(&self) -> bool {
+        self.vision
     }
 
     fn chat(&self, req: &Request) -> Result<Reply, String> {
@@ -170,7 +198,7 @@ mod tests {
     }
 
     fn req() -> Request {
-        Request { purpose: Default::default(), system: "s".into(), messages: vec![json!({ "role": "user", "content": "hi" })], tools: vec![] }
+        Request { purpose: Default::default(), system: "s".into(), messages: vec![json!({ "role": "user", "content": "hi" })], tools: vec![], ..Default::default() }
     }
 
     fn fast(url: &str) -> OpenAiCompat {
@@ -181,9 +209,24 @@ mod tests {
 
     #[test]
     fn empty_replies_go_out_as_empty_text_not_null() {
-        let r = Request { purpose: Default::default(), system: "s".into(), messages: vec![json!({ "role": "user", "content": "hi" }), json!({ "role": "assistant", "content": null })], tools: vec![] };
+        let r = Request { purpose: Default::default(), system: "s".into(), messages: vec![json!({ "role": "user", "content": "hi" }), json!({ "role": "assistant", "content": null })], tools: vec![], ..Default::default() };
         let b = fast("http://x").body(&r, false);
         assert_eq!(b["messages"][2]["content"], "", "Ollama answers 400 to a null content");
+    }
+
+    #[test]
+    fn pictures_become_image_parts_only_for_a_model_that_sees() {
+        let mut r = req();
+        r.messages.push(json!({ "role": "user", "content": "[core] A picture", "images": ["att_1"], "image_data": [{ "mime": "image/png", "data": "AAAA" }] }));
+        r.messages.push(json!({ "role": "tool", "tool_call_id": "c1", "content": "screen", "images": ["att_2"], "image_data": [{ "mime": "image/jpeg", "data": "BBBB" }] }));
+        let blind = OpenAiCompat::new("http://x", "m", None).with_vision(false).body(&r, false);
+        assert!(blind.to_string().find("image_url").is_none() && blind.to_string().find("image_data").is_none(), "{blind}");
+        let sees = OpenAiCompat::new("http://x", "m", None).with_vision(true).body(&r, false);
+        let msgs = sees["messages"].as_array().unwrap();
+        assert_eq!(msgs[2]["content"][1]["image_url"]["url"], "data:image/png;base64,AAAA");
+        assert_eq!(msgs[3]["role"], "tool");
+        assert_eq!(msgs[4]["role"], "user", "a tool's picture follows it as a user message");
+        assert_eq!(msgs[4]["content"][1]["image_url"]["url"], "data:image/jpeg;base64,BBBB");
     }
 
     #[test]

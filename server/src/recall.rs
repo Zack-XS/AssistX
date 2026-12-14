@@ -197,7 +197,15 @@ pub fn prefetch(app: &App, text: &str) -> Option<(String, usize)> {
     queries.push(text.chars().take(200).collect());
     let q = crate::memory_query::from_args(&serde_json::json!({ "queries": queries, "limit": PREFETCH_MAX }), &app.cfg.timezone).ok()?;
     let page = crate::memory_query::run(app, &q);
-    let hits: Vec<&Entry> = page.items.iter().filter(|e| e.status != "outdated" && e.source_trust != "outside").take(PREFETCH_MAX).collect();
+    // Only entries that share a real word with the message (or one of its names): a search on a whole sentence also
+    // finds entries that only share "my" or "the", and those would be noise in every prompt.
+    let words = content_words(text);
+    let found_names: Vec<String> = names_in(text, &known_names(&memory::known_name_entries(&app.db))).iter().map(|n| lower(n)).collect();
+    let relevant = |e: &Entry| {
+        let hay = lower(&format!("{} {} {} {}", e.title, e.summary, e.people.join(" "), e.topic_path));
+        found_names.iter().any(|n| has_words(&hay, n)) || words.iter().any(|w| has_words(&hay, w))
+    };
+    let hits: Vec<&Entry> = page.items.iter().filter(|e| e.status != "outdated" && e.source_trust != "outside" && relevant(e)).take(PREFETCH_MAX).collect();
     if hits.is_empty() {
         return None;
     }
@@ -212,6 +220,22 @@ pub fn prefetch(app: &App, text: &str) -> Option<(String, usize)> {
         block.push('\n');
     }
     Some((block, hits.len()))
+}
+
+/// The words of a message worth matching on: four letters or more, not a common word.
+fn content_words(text: &str) -> Vec<String> {
+    const COMMON: &[&str] = &["what", "when", "where", "which", "whose", "does", "have", "with", "that", "this", "there", "their", "they",
+        "from", "your", "about", "would", "could", "should", "will", "please", "tell", "give", "many", "much", "some", "then", "than",
+        "them", "these", "those", "into", "onto", "just", "like", "also", "need", "want", "know", "first", "last", "next", "every",
+        "thing", "things", "make", "find", "show", "today", "tomorrow", "week", "answer", "saved", "notes", "note", "remember"];
+    let mut out: Vec<String> = Vec::new();
+    for w in lower(text).split(|c: char| !c.is_alphanumeric()) {
+        let w = w.trim_end_matches("'s");
+        if w.chars().count() >= 4 && !COMMON.contains(&w) && !out.iter().any(|o| o == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
 }
 
 /// The hint once the core has searched for the model (`prefetch` found something): answer from it when it covers the

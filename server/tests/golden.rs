@@ -901,6 +901,9 @@ fn memory_found_up_front_rides_with_the_message_so_no_search_step_is_needed() {
     assert!(texts.iter().any(|t| t.contains("May 12")) && !texts.iter().any(|t| t.contains("Memory that may help")), "the block is never stored: {texts:?}");
     let ev = s.app.db.lock().query_row("SELECT detail FROM audit_events WHERE kind = 'memory.search_check' ORDER BY n DESC LIMIT 1", [], |r| r.get::<_, String>(0)).unwrap_or_default();
     assert!(ev.contains("\"prefetched\":1"), "{ev}");
+    // A message that only shares common words with memory gets nothing up front (no noise in the prompt).
+    assert!(agent_core::recall::prefetch(&s.app, "How many things are on my to-do list? Give the number and the first two.").is_none());
+    assert!(agent_core::recall::prefetch(&s.app, "who is in theatre with me?").is_some(), "a real word (theatre) still finds Mia");
 }
 
 #[test]

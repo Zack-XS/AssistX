@@ -234,7 +234,7 @@ pub(crate) fn b64(bytes: &[u8], t: &[u8; 64], pad: bool) -> String {
 }
 
 /// Decodes standard or URL-safe base64, with or without padding. Skips whitespace.
-pub(crate) fn unb64(s: &str) -> Vec<u8> {
+pub fn unb64(s: &str) -> Vec<u8> {
     let val = |c: u8| -> Option<u32> {
         Some(match c {
             b'A'..=b'Z' => c - b'A',

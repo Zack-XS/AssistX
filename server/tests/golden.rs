@@ -522,7 +522,7 @@ fn plugins_list_shows_effective_rules() {
     let (_, v) = s.call("GET", "/v1/plugins", None);
     let items = v["items"].as_array().unwrap();
     let ids: Vec<_> = items.iter().map(|p| p["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "google-home", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "spotify", "terminal", "weather", "web"]);
+    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "google-home", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "screen", "spotify", "terminal", "weather", "web"]);
     assert!(v["problems"].as_array().unwrap().is_empty(), "{v}");
     let files = items.iter().find(|p| p["id"] == "files").unwrap();
     let write = files["tools"].as_array().unwrap().iter().find(|t| t["name"] == "write").unwrap();

@@ -887,6 +887,23 @@ async fn a_phone_that_signs_in_again_with_its_id_stays_one_device() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_kiro_tool_door_is_on_the_front_door_and_wants_a_session_secret() {
+    let t = T::new("mcpdoor");
+    let (tok, _) = t.make("vic", "vic has a long phrase").await;
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    assert_eq!(t.call("POST", "/v1/mcp", None, Some(body.clone())).await.0, StatusCode::UNAUTHORIZED, "no secret");
+    assert_eq!(t.call("POST", "/v1/mcp", Some(&tok), Some(body.clone())).await.0, StatusCode::UNAUTHORIZED, "an account token is not a Kiro session secret");
+    assert_eq!(t.call("POST", "/v1/mcp", Some(&"b".repeat(64)), Some(body.clone())).await.0, StatusCode::NOT_FOUND, "no such session");
+    // A live session's secret works here, before any account routing, and lists that session's tools only.
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let secret = agent_core::mcp::open(vec![json!({ "name": "notify", "description": "d", "inputSchema": { "type": "object" } })], tx);
+    let (c, v) = t.call("POST", "/v1/mcp", Some(&secret), Some(body)).await;
+    assert_eq!(c, StatusCode::OK, "{v}");
+    assert_eq!(v["result"]["tools"][0]["name"], "notify");
+    agent_core::mcp::close(&secret);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_skill_request_from_an_account_is_decided_in_the_admin_dashboard() {
     let t = T::new("skillreq");
     let (tok, _) = t.make("ann", "a long enough passphrase").await;

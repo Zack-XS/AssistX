@@ -50,3 +50,15 @@ Times are local wall time (`2026-11-14 15:00`, or `2026-11-14` for all day) plus
 `[10, 60]` or `[{"minutes": 10, "ring": true, "sound": "bell"}]`, up to 5. Each reminder is a job of kind `event` that follows its event: moving the event moves it, deleting the event cancels it, and the job itself cannot be changed directly.
 
 The next 24 hours of events appear in the index, wrapped as outside content.
+
+## The phone's own calendars
+
+The Android app can share the calendars on the phone (school, sports, shared family calendars; the user turns it on at the bottom of Plan, Calendar). It reads about two weeks ahead (and one day back) from the phone's calendar provider, at most 600 events, skips cancelled and declined ones, and sends only title, times, place and calendar name (no descriptions, no attendees). It sends again when they change or every six hours, on the app's existing checks.
+
+```
+POST   /v1/calendar/phone     {from, to, tz, events: [{uid, title, begin, end, all_day, location?, calendar?}]}  (epoch ms; replaces what it sent before)
+DELETE /v1/calendar/phone     switched off: all of it is removed
+GET    /v1/calendar/phone     {on, count, calendars, synced}
+```
+
+These events show beside the assistant's own in every list (`source: "phone"`, `read_only: true`, `outside: true`, with the calendar's name), so they reach the index, the morning brief, the mind and leave-now alerts too. They are never changed here: `update_event`, `delete_event` and `skip_occurrence` on one, by id or by its title, answer that it must be changed in the phone's calendar app. Table `phone_events`.

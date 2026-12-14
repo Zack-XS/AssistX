@@ -3128,17 +3128,34 @@ async function planCalendar(body, gen) {
       h("div", { class: "cardhead" }, h("h3", { class: "grow", text: dayName(calSel) }), h("button", { class: "link", type: "button", onclick: () => editEvent(null, calSel) }, icon("plus", 16), "Add")),
       rows.length ? rows : h("div", { class: "empty", text: "Nothing planned. Tap Add, or ask the assistant." }));
     const next = evs.filter(e => !e.skipped && e.start.slice(0, 10) > calSel).slice(0, 6);
-    settle(body, [month, dayCard, next.length ? h("div", { class: "sect", role: "heading", "aria-level": "2", text: "Coming up" }) : null, next.length ? h("div", { class: "card" }, next.map(e => evRow(e, true))) : null]);
+    settle(body, [month, dayCard, next.length ? h("div", { class: "sect", role: "heading", "aria-level": "2", text: "Coming up" }) : null, next.length ? h("div", { class: "card" }, next.map(e => evRow(e, true))) : null, phoneCalCard()]);
     if (keep) { const f = body.querySelector('[data-k="' + keep + '"]'); if (f && document.activeElement !== f) f.focus({ preventScroll: true }); } // a rebuild must not drop keyboard focus
   };
   draw();
 }
 function evRow(e, withDay) {
   const t = e.all_day ? "All day" : hm12(e.start.slice(11, 16)) + (e.end && e.end.slice(0, 10) === e.start.slice(0, 10) ? "–" + hm12(e.end.slice(11, 16)) : "");
+  // From a calendar on the phone: shown here, changed only in the phone's calendar app.
+  if (e.source === "phone") return h("div", { class: "item ro" },
+    h("span", { class: "chip" }, icon("phone", 18)),
+    h("span", { class: "grow" }, h("div", { class: "t", text: e.title }),
+      h("div", { class: "sub", text: (withDay ? dayName(e.start.slice(0, 10)) + " · " : "") + t + (e.location ? " · " + e.location : "") + " · " + (e.calendar || "Phone calendar") })));
   return h("button", { class: "item", type: "button", onclick: () => editEvent(e.event_id) },
     h("span", { class: "chip" }, icon("calendar", 18)),
     h("span", { class: "grow" }, h("div", { class: "t", text: e.title }),
       h("div", { class: "sub", text: (withDay ? dayName(e.start.slice(0, 10)) + " · " : "") + t + (e.location ? " · " + e.location : "") + (e.repeat !== "none" ? " · repeats" : "") })), icon("chev", 18));
+}
+/* the phone's own calendars (school, sports, family): read on the phone, sent to the assistant, never changed by it */
+const calState = () => { try { return NA && NA.calendarState ? JSON.parse(NA.calendarState()) : null; } catch (e) { return null; } };
+window.__calendarChanged = () => { if (view === "plan" && planTab === "cal") renderPlan(); else if (!$("subpage").hidden && subRebuild) subRebuild(); };
+function phoneCalCard() {
+  const st = calState(); if (!st) return null; // not in the Android app
+  const what = st.error ? st.error : !st.on ? "Show the events from the calendars on this phone (school, sports, family) here, so the assistant knows them too. It can read them, not change them."
+    : !st.granted ? "Calendar access is off for this app. Turn it on to share your calendars." : st.count + (st.count === 1 ? " event" : " events") + " from your phone" + (st.last_sync ? ", updated " + agoText(st.last_sync) : "") + ".";
+  return h("div", { class: "card" }, h("div", { class: "item", style: "border:0;padding:0" },
+    h("span", { class: "chip" + (st.on ? " on" : "") }, icon("phone", 18)),
+    h("span", { class: "grow" }, h("div", { class: "t", text: st.on ? "Your phone's calendars are on" : "Your phone's calendars" }), h("div", { class: "sub", text: what })),
+    h("button", { class: "pill" + (st.on ? "" : " solid"), type: "button", onclick: () => { hap("click"); NA.calendarSync(!st.on); } }, st.on ? "Turn off" : "Turn on")));
 }
 function switchEl(label, on) { const i = h("input", { type: "checkbox", role: "switch", "aria-label": label }); i.checked = !!on; return [i, h("span", { class: "switch" }, i)]; }
 function editEvent(id, day) {
@@ -4134,24 +4151,15 @@ async function refreshSight() {
   $("pick").hidden = !canSee;
   if ($("pick").dataset.ready !== "1") { $("pick").dataset.ready = "1"; $("pick").append(icon("image", 20)); }
 }
-function shrink(file, longSide = 1600) {
-  return new Promise((ok, bad) => {
-    const rd = new FileReader();
-    rd.onerror = () => bad(new Error("read"));
-    rd.onload = () => {
-      const img = new Image();
-      img.onerror = () => bad(new Error("decode"));
-      img.onload = () => {
-        const k = Math.min(1, longSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-        const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-        const url = c.toDataURL("image/jpeg", 0.85);
-        ok({ url, data: url.split(",")[1] });
-      };
-      img.src = rd.result;
-    };
-    rd.readAsDataURL(file);
-  });
+// The user's own file is decoded straight from its bytes (no image element, nothing loaded from a URL).
+async function shrink(file, longSide = 1600) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, longSide / Math.max(bmp.width || 1, bmp.height || 1));
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+  const url = c.toDataURL("image/jpeg", 0.85);
+  return { url, data: url.split(",")[1] };
 }
 const fileB64 = file => new Promise((ok, bad) => { const rd = new FileReader(); rd.onerror = () => bad(new Error("read")); rd.onload = () => ok(String(rd.result).split(",")[1] || ""); rd.readAsDataURL(file); });
 async function addFiles(files) {

@@ -173,6 +173,9 @@ The app is `android/`. Screens are listed in [App structure](../android/app-stru
 - **Exported parts:** any app can send to them, so every extra and `data` URI is untrusted. `app.assistant://` links carry only `code`, `state`, `error`. Shared text and photo text go to the server as `outside`. A new exported part needs a reason and the narrowest filter.
 - **Notifications** from other apps are outside content and reach the server only as small detected items, never codes or sign-in messages.
 - **No Google services.** Notices come by polling. ML Kit is bundled and runs on the phone.
+- **The screen picture** needs Android's own share prompt every time (MediaProjection consent); the app never keeps the permission between pictures, takes one frame, hides its own voice card first, and stops. The picture is outside content on the server and is refused there in a turn nobody watches or one that read outside content.
+- **The phone's calendars** are read only after the user turns them on (and grants `READ_CALENDAR`). Only title, times, place and calendar name leave the phone; descriptions, attendees and account names never do.
+- **The device id** (`DeviceId`, for signing in again as the same device) is a hash of the phone's app-scoped id, kept apart from the sign-in data. It is not a secret and proves nothing: it only picks the device row after the passphrase was checked.
 
 ## Every change ships with a test
 

@@ -330,7 +330,9 @@ Model tests ([Models](models.md)): `POST /v1/evals/run {cloud?, profiles?, only?
 Notices: `POST /v1/notices/{n}/snooze` · `POST /v1/notices/{n}/done` (a reminder and its repeats count as done; event `notice.done`) · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
 Speech: `GET,POST /v1/speech` (`{text}` in, WAV out; the Kokoro voice of the service at `AGENT_TTS_URL`, loopback only, always engine `kokoro`; 503 when unset)
 Alarms, sounds: `GET /v1/alarms/ringing` · `POST /v1/alarms/snooze|dismiss` · `GET /v1/sounds` · `GET,PUT,DELETE /v1/sounds/{name}`
-Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}`
+Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}` · `GET,POST,DELETE /v1/calendar/phone` (the phone's own calendars, read only here)
+Attachments: `POST /v1/attachments {data, mime?, name?, source?}` · `GET /v1/attachments/{id}` (pictures and text files; a message names them with `attachments: [id]`)
+Kiro's tools: `POST /v1/mcp` (MCP for one live Kiro session; its bearer is that session's own secret, never an account token; src/mcp.rs)
 Lists: `GET,POST /v1/lists` · `GET,PATCH,DELETE /v1/lists/{id}` · `POST /v1/lists/{id}/items` · `PATCH,DELETE /v1/lists/{id}/items/{item}` · `POST /v1/lists/{id}/clear` · `GET /v1/lists/{id}/text` (plain text; the app shares it through Android's share sheet, `NativeApp.shareText`)
 Location ([Location](location.md)): `GET /v1/location/fences` · `POST /v1/location/transitions` (phone geofences) · `POST,GET /v1/location/points` · `GET /v1/location/now` · `GET /v1/location/visits` · `GET,POST /v1/places` · `GET,PATCH,DELETE /v1/places/{id}`
 Noticing ([Location](location.md), `src/detect.rs`): `POST /v1/detected {items}` (phone, device token ok) · `GET /v1/detected` · `GET,PATCH /v1/detected/settings` (switches leave_home, gym, parcel, bill, plan; device may GET)

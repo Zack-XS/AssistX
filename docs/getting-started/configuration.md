@@ -23,7 +23,9 @@ Defaults below are read from `server/src/config.rs` and the modules that use the
 | `AGENT_PROMPTS_DIR` | prompts | Prompt folder. |
 | `AGENT_SINGLE_USER` | off | `1` = old one-owner mode, no accounts. |
 | `AGENT_DB_KEY` | (key file) | DB passphrase; else `data/db.key` is made. |
-| `AGENT_MODEL_KIND` | openai | `openai` (any OpenAI-compatible API) or `mock`. |
+| `AGENT_MODEL_KIND` | openai | `openai` (any OpenAI-compatible API), `kiro` ([Kiro CLI](../kiro-model.md)) or `mock`. |
+| `AGENT_KIRO_TRANSPORT` | acp | `acp`: Kiro with native tool calls and pictures; `cli`: the older text protocol ([Kiro CLI](../kiro-model.md)). |
+| `AGENT_MODEL_VISION` | off | `1` = the `env` model can look at pictures (OpenAI `image_url` parts). |
 | `AGENT_MODEL_BASE_URL` | http://127.0.0.1:11434/v1 | Model API address for the `env` profile. |
 | `AGENT_MODEL_NAME` | llama3.1 | Model name for the `env` profile. |
 | `AGENT_MODEL_API_KEY` | (none) | Key for the `env` profile. |

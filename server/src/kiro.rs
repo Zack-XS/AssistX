@@ -36,6 +36,57 @@ pub const PICKABLE_MODELS: &[(&str, &str)] = &[
     ("claude-haiku-5.5", "Claude Haiku"),
 ];
 
+/// The smarter Kiro model one turn may move up to for a hard request (`use_bigger_model`), only after the user says
+/// yes on a card: it uses far more Kiro credits than the two picks, so it is never a default.
+pub const SMART_MODEL: &str = "claude-sonnet-5.5";
+
+/// The Kiro adapter for a model: over ACP with native tool calls (src/acp.rs) unless `AGENT_KIRO_TRANSPORT=cli`, or
+/// when `kiro-cli acp` cannot start on this server, then the older one-process-per-step adapter (`Kiro`).
+pub fn adapter(model: Option<String>) -> std::sync::Arc<dyn crate::model::Adapter> {
+    if env_get("AGENT_KIRO_TRANSPORT").is_none_or(|t| t != "cli") {
+        match crate::acp::KiroAcp::start(model.clone()) {
+            Ok(a) => return std::sync::Arc::new(a),
+            Err(e) => eprintln!("kiro: native tools over ACP are not available ({e}); using kiro-cli chat"),
+        }
+    }
+    std::sync::Arc::new(Kiro::from_env_with(model))
+}
+
+/// `adapter` made on first use, so a server that boots with Kiro does not start `kiro-cli acp` before it is needed.
+pub struct LazyKiro {
+    model: Option<String>,
+    inner: std::sync::OnceLock<std::sync::Arc<dyn crate::model::Adapter>>,
+}
+
+impl LazyKiro {
+    pub fn new(model: Option<String>) -> Self {
+        LazyKiro { model, inner: std::sync::OnceLock::new() }
+    }
+
+    fn get(&self) -> &std::sync::Arc<dyn crate::model::Adapter> {
+        self.inner.get_or_init(|| adapter(self.model.clone()))
+    }
+}
+
+impl crate::model::Adapter for LazyKiro {
+    fn name(&self) -> String {
+        // Naming the model never starts Kiro.
+        self.inner.get().map(|a| a.name()).unwrap_or_else(|| format!("kiro:{}", self.model.as_deref().unwrap_or("default")))
+    }
+    fn chat(&self, req: &Request) -> Result<Reply, String> {
+        self.get().chat(req)
+    }
+    fn chat_stream(&self, req: &Request, on_text: &mut dyn FnMut(&str) -> bool, on_note: &mut dyn FnMut(&str)) -> Result<Reply, String> {
+        self.get().chat_stream(req, on_text, on_note)
+    }
+    fn vision(&self) -> bool {
+        self.get().vision()
+    }
+    fn wants_plugin_tools(&self) -> bool {
+        self.get().wants_plugin_tools()
+    }
+}
+
 /// May this Kiro model be chosen in AssistX?
 pub fn pickable_model(id: &str) -> bool {
     PICKABLE_MODELS.iter().any(|(m, _)| *m == id)
@@ -47,7 +98,7 @@ pub fn pickable_models() -> Vec<Value> {
 }
 
 /// Only these variables reach the Kiro process, plus every `KIRO_*` one.
-fn clean_env(cmd: &mut Command) {
+pub(crate) fn clean_env(cmd: &mut Command) {
     cmd.env_clear();
     for (k, v) in std::env::vars() {
         if matches!(k.as_str(), "PATH" | "HOME" | "USER" | "LANG" | "TMPDIR" | "XDG_CONFIG_HOME" | "XDG_DATA_HOME") || k.starts_with("KIRO_") {

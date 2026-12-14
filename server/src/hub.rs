@@ -68,6 +68,51 @@ pub fn device_kind(body: &Value) -> Result<String, String> {
     }
 }
 
+/// The `device_uid` field of a sign-in body: the client's own lasting id for itself (the Android app derives it from the
+/// phone; a browser keeps a random one). Absent or empty is none (an older app). It is a claim, not a proof: it only
+/// lets the same device sign in again into its old row instead of a new one, after the passphrase was checked.
+pub fn device_uid(body: &Value) -> Result<Option<String>, String> {
+    const BAD: &str = "device_uid must be 16 to 64 letters, digits, - or _";
+    match body.get("device_uid") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+        Some(Value::String(s)) => {
+            let s = s.trim();
+            if (16..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') { Ok(Some(s.to_string())) } else { Err(BAD.into()) }
+        }
+        _ => Err(BAD.into()),
+    }
+}
+
+/// What a client says about itself when it signs in.
+#[derive(Clone, Debug, Default)]
+pub struct SignIn<'a> {
+    /// Up to 4 words naming the device ("Pixel 8 (app)").
+    pub label: &'a str,
+    /// Remember this phone: the server wraps the data key with a device key only the phone keeps.
+    pub enroll: bool,
+    /// One of `DEVICE_KINDS`.
+    pub kind: &'a str,
+    /// The client's lasting id (`device_uid`), if it sent one.
+    pub uid: Option<&'a str>,
+}
+
+/// The stored form of a device's lasting id: tied to the account, so two accounts on one phone are not linked by it.
+fn uid_hash(account: &str, uid: &str) -> String {
+    util::sha256_hex(format!("device-uid:{account}:{uid}").as_bytes())
+}
+
+/// A device row after a sign-in.
+struct Registered {
+    id: String,
+    /// `{id, key}` once, when the device is remembered.
+    key: Option<Value>,
+    /// It was this device's row from before (same lasting id), not a new one.
+    same: bool,
+    /// The sign-in token that row held before, when it was reused.
+    old_token: Option<String>,
+}
+
 /// Why a signed-in person could not sign a device out.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeviceError {
@@ -146,12 +191,15 @@ CREATE TABLE IF NOT EXISTS admin_log (
 /// `devices.kind` is `android`, `desktop` or `browser` (older rows have none: only the Android app remembered phones then).
 /// `devices.token_id` is the account sign-in token this device uses, so a request can be tied to its device.
 /// A device row with an empty `wrapped` is a signed-in session that was not remembered: it has no device key.
-const COLUMNS: [(&str, &str, &str); 5] = [
+/// `devices.uid` is the hash of the account and the client's lasting `device_uid`, so the same phone signing in again
+/// (after a sign-out, a lost token or a server restart it could not unlock) gets its old row back instead of a new one.
+const COLUMNS: [(&str, &str, &str); 6] = [
     ("accounts", "invite_hash", "TEXT"),
     ("accounts", "invite_expires", "INTEGER"),
     ("admin_log", "name", "TEXT"),
     ("devices", "kind", "TEXT"),
     ("devices", "token_id", "TEXT"),
+    ("devices", "uid", "TEXT"),
 ];
 
 pub(crate) fn open_schema(c: &Connection) -> Result<(), String> {
@@ -159,6 +207,7 @@ pub(crate) fn open_schema(c: &Connection) -> Result<(), String> {
     for (table, column, def) in COLUMNS {
         crate::db::add_column(c, table, column, def).map_err(|e| format!("{table}.{column}: {e}"))?;
     }
+    c.execute_batch("CREATE INDEX IF NOT EXISTS devices_uid ON devices (account_id, uid);").map_err(|e| format!("devices_uid: {e}"))?;
     Ok(())
 }
 
@@ -590,6 +639,11 @@ impl Hub {
 
     /// `confirm` that also says what kind of device is signing in (`DEVICE_KINDS`).
     pub fn confirm_kind(&self, username: &str, passphrase: &str, tail: &str, label: &str, enroll: bool, kind: &str) -> Result<Value, String> {
+        self.confirm_with(username, passphrase, tail, &SignIn { label, enroll, kind, uid: None })
+    }
+
+    /// `confirm` with everything the device says about itself, including its lasting id.
+    pub fn confirm_with(&self, username: &str, passphrase: &str, tail: &str, dev: &SignIn) -> Result<Value, String> {
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
         let Some((id, status, salt, wp, _, th)) = self.row(&username) else {
@@ -608,7 +662,7 @@ impl Hub {
         }
         self.sdb.lock().unwrap().execute("UPDATE accounts SET status = 'active', invite_hash = NULL, invite_expires = NULL WHERE id = ?1", [&id]).map_err(|e| e.to_string())?;
         self.log_admin("signup", &id, &username);
-        self.finish_login(&id, &username, &key, label, enroll, kind)
+        self.finish_login(&id, &username, &key, dev)
     }
 
     fn open_with_passphrase(&self, id: &str, passphrase: &str, salt: Option<&str>, wrapped: Option<&str>) -> Result<[u8; 32], String> {
@@ -627,6 +681,11 @@ impl Hub {
     /// Sign in. No server password is needed. An unknown name, a wrong passphrase and an account that is not set up all
     /// give the same answer; a switched-off or half-made account is named only to someone who knows its passphrase.
     pub fn login_kind(&self, username: &str, passphrase: &str, label: &str, enroll: bool, kind: &str) -> Result<Value, String> {
+        self.login_with(username, passphrase, &SignIn { label, enroll, kind, uid: None })
+    }
+
+    /// `login` with everything the device says about itself, including its lasting id.
+    pub fn login_with(&self, username: &str, passphrase: &str, dev: &SignIn) -> Result<Value, String> {
         let username = username.trim().to_lowercase();
         self.throttle(&username)?;
         let Some((id, status, salt, wp, ..)) = self.row(&username) else {
@@ -639,16 +698,25 @@ impl Hub {
             return Err(if status == "disabled" { "this account is switched off".into() } else { "this account is not set up yet; finish sign-up first".to_string() });
         }
         self.cleared(&username);
-        self.finish_login(&id, &username, &key, label, enroll, kind)
+        self.finish_login(&id, &username, &key, dev)
     }
 
-    fn finish_login(&self, id: &str, username: &str, key: &[u8; 32], label: &str, enroll: bool, kind: &str) -> Result<Value, String> {
+    fn finish_login(&self, id: &str, username: &str, key: &[u8; 32], dev: &SignIn) -> Result<Value, String> {
         let app = self.unlock(id, key)?;
+        let label = dev.label;
         let (tid, secret) = crate::auth::create_token_ttl(&app.db, crate::auth::Scope::Owner, if label.is_empty() { "app" } else { label }, Some(crate::auth::SIGN_IN_TTL_SECS));
-        let (device_id, device) = self.register_device(id, key, label, kind, &tid, enroll)?;
+        let reg = self.register_device(id, key, dev, &tid)?;
+        // The same device signing in again: the sign-in it held before is lost to it, so it ends here.
+        if let Some(old) = reg.old_token.as_deref().filter(|t| *t != tid) {
+            let ended = crate::auth::revoke_token(&app.db, old);
+            eprintln!("devices: account {id}: device {} signed in again; its old sign-in ended: {ended}", reg.id);
+        }
+        if dev.uid.is_some() && !reg.same {
+            self.retire_ghosts(&app, id, &reg.id, dev);
+        }
         let _ = self.sdb.lock().unwrap().execute("UPDATE accounts SET last_login = ?1 WHERE id = ?2", params![util::now_iso(), id]);
-        eprintln!("accounts: account {id} signed in on device {device_id} ({kind}, remembered: {enroll})");
-        Ok(json!({ "account": id, "username": username, "token": format!("{id}.{secret}"), "token_id": tid, "device": device, "device_id": device_id, "kind": kind }))
+        eprintln!("accounts: account {id} signed in on device {} ({}, remembered: {}, same device: {})", reg.id, dev.kind, dev.enroll, reg.same);
+        Ok(json!({ "account": id, "username": username, "token": format!("{id}.{secret}"), "token_id": tid, "device": reg.key, "device_id": reg.id, "kind": dev.kind, "same_device": reg.same }))
     }
 
     // ---------------- signed-in devices and remembered phones ----------------
@@ -658,26 +726,73 @@ impl Hub {
     // itself, so nobody types a passphrase again. A copy of the server's disk is still useless without the phone's key.
 
     /// Write the device row for a sign-in. With `enroll`, also make its device key (returned once, never stored).
-    /// Returns the device id and, when remembered, `{id, key}`.
-    fn register_device(&self, account: &str, key: &[u8; 32], label: &str, kind: &str, token_id: &str, enroll: bool) -> Result<(String, Option<Value>), String> {
-        let did = util::random_hex(8);
-        let dkey = enroll.then(vault::random_key);
+    /// A device that sends the lasting id of a row it signed in on before gets that row back (same id, new key and
+    /// token), so one phone stays one device however often it signs in.
+    fn register_device(&self, account: &str, key: &[u8; 32], dev: &SignIn, token_id: &str) -> Result<Registered, String> {
+        let uid = dev.uid.map(|u| uid_hash(account, u));
+        let c = self.sdb.lock().unwrap();
+        let before: Option<(String, Option<String>)> = match &uid {
+            Some(h) => c.query_row("SELECT id, token_id FROM devices WHERE account_id = ?1 AND uid = ?2 ORDER BY rowid DESC LIMIT 1", params![account, h], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional().map_err(|e| e.to_string())?,
+            None => None,
+        };
+        let did = before.as_ref().map(|(id, _)| id.clone()).unwrap_or_else(|| util::random_hex(8));
+        let dkey = dev.enroll.then(vault::random_key);
         let wrapped = match &dkey {
             Some(k) => vault::wrap(k, key, &format!("{did}:{account}"))?,
             None => String::new(), // a session only: no key, it cannot unlock anything after a restart
         };
-        let label: String = util::clean_line(label, 4).chars().take(60).collect();
+        let label: String = util::clean_line(dev.label, 4).chars().take(60).collect();
         let now = util::now_iso();
-        let c = self.sdb.lock().unwrap();
-        c.execute("INSERT INTO devices (id, account_id, label, wrapped, created, last_seen, kind, token_id) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7)",
-            params![did, account, label, wrapped, now, kind, token_id]).map_err(|e| e.to_string())?;
+        let old_token = match &before {
+            Some((_, old)) => {
+                // Its old key (if any) stops working: the phone keeps only the new one.
+                c.execute("UPDATE devices SET label = ?1, wrapped = ?2, last_seen = ?3, kind = ?4, token_id = ?5, revoked = 0 WHERE id = ?6 AND account_id = ?7",
+                    params![label, wrapped, now, dev.kind, token_id, did, account]).map_err(|e| e.to_string())?;
+                let extra = c.execute("DELETE FROM devices WHERE account_id = ?1 AND uid = ?2 AND id != ?3", params![account, uid, did]).unwrap_or(0);
+                if extra > 0 {
+                    eprintln!("devices: account {account}: dropped {extra} other row(s) of device {did}");
+                }
+                old.clone()
+            }
+            None => {
+                c.execute("INSERT INTO devices (id, account_id, label, wrapped, created, last_seen, kind, token_id, uid) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8)",
+                    params![did, account, label, wrapped, now, dev.kind, token_id, uid]).map_err(|e| e.to_string())?;
+                None
+            }
+        };
         // Sessions that were not remembered pile up with every sign-in: keep the newest few, none older than a sign-in lasts.
         let old = c.execute("DELETE FROM devices WHERE account_id = ?1 AND wrapped = '' AND (revoked = 1 OR COALESCE(last_seen, created) < ?2 OR id NOT IN (SELECT id FROM devices WHERE account_id = ?1 AND wrapped = '' ORDER BY COALESCE(last_seen, created) DESC, rowid DESC LIMIT ?3))",
             params![account, util::iso(util::unix_now() - crate::auth::SIGN_IN_TTL_SECS), SESSIONS_KEPT]).unwrap_or(0);
         if old > 0 {
             eprintln!("devices: account {account}: dropped {old} old session(s)");
         }
-        Ok((did.clone(), dkey.map(|k| json!({ "id": did, "key": vault::to_hex(&k) }))))
+        Ok(Registered { same: before.is_some(), key: dkey.map(|k| json!({ "id": did, "key": vault::to_hex(&k) })), id: did, old_token })
+    }
+
+    /// The first sign-in that brings a lasting id: rows this same device left behind before there were ids (same kind and
+    /// label, no id, and a sign-in that has ended, so nothing uses them) are signed out, so they stop showing up as other
+    /// phones. A row whose sign-in still works is kept: it may be a second phone of the same model.
+    fn retire_ghosts(&self, app: &App, account: &str, keep: &str, dev: &SignIn) {
+        let label: String = util::clean_line(dev.label, 4).chars().take(60).collect();
+        let rows: Vec<(String, Option<String>)> = {
+            let c = self.sdb.lock().unwrap();
+            let Ok(mut st) = c.prepare("SELECT id, token_id FROM devices WHERE account_id = ?1 AND id != ?2 AND uid IS NULL AND revoked = 0 AND COALESCE(kind, 'android') = ?3 AND COALESCE(label, '') = ?4") else { return };
+            st.query_map(params![account, keep, dev.kind, label], |r| Ok((r.get(0)?, r.get(1)?))).map(|x| x.flatten().collect()).unwrap_or_default()
+        };
+        let now = util::unix_now();
+        let live = |t: &str| -> bool {
+            app.db.lock().query_row("SELECT 1 FROM tokens WHERE id = ?1 AND revoked = 0 AND (expires IS NULL OR expires > ?2)", params![t, now], |_| Ok(())).is_ok()
+        };
+        let dead: Vec<String> = rows.into_iter().filter(|(_, t)| t.as_deref().is_none_or(|t| !live(t))).map(|(id, _)| id).collect();
+        if dead.is_empty() {
+            return;
+        }
+        let c = self.sdb.lock().unwrap();
+        for id in &dead {
+            let _ = c.execute("UPDATE devices SET revoked = 1 WHERE id = ?1 AND account_id = ?2", params![id, account]);
+        }
+        eprintln!("devices: account {account}: signed out {} row(s) the same device left before it had an id", dead.len());
     }
 
     fn device_key(&self, device_id: &str, key_hex: &str) -> Result<(String, [u8; 32]), String> {
@@ -1018,6 +1133,117 @@ mod device_tests {
     fn a_lock_out_message_carries_its_wait() {
         assert_eq!(throttled_wait("too many wrong tries; wait 42 seconds"), Some(42));
         assert_eq!(throttled_wait("wrong username or passphrase"), None);
+    }
+
+    #[test]
+    fn a_device_uid_is_optional_and_checked() {
+        assert_eq!(device_uid(&json!({})).unwrap(), None);
+        assert_eq!(device_uid(&json!({ "device_uid": null })).unwrap(), None);
+        assert_eq!(device_uid(&json!({ "device_uid": "  " })).unwrap(), None);
+        assert_eq!(device_uid(&json!({ "device_uid": " 0123456789abcdef0123456789abcdef " })).unwrap().as_deref(), Some("0123456789abcdef0123456789abcdef"));
+        for bad in [json!("short"), json!("x".repeat(65)), json!("has spaces in it ok"), json!("semi;colon-0123456789"), json!(42), json!(["a"])] {
+            assert!(device_uid(&json!({ "device_uid": bad })).unwrap_err().contains("16 to 64"), "{bad}");
+        }
+    }
+
+    /// A made account: (hub, account id, passphrase).
+    fn account(name: &str) -> (Arc<Hub>, String, String) {
+        let hub = hub(name);
+        let inv = hub.invite(name).unwrap();
+        let pass = format!("{name} has a long phrase");
+        let key = hub.signup(name, &pass, inv["invite_code"].as_str().unwrap()).unwrap()["recovery_key"].as_str().unwrap().to_string();
+        let tail: String = key.chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+        let v = hub.confirm_kind(name, &pass, &tail, "", false, "browser").unwrap();
+        let id = v["account"].as_str().unwrap().to_string();
+        (hub, id, pass)
+    }
+
+    fn phone<'a>(uid: Option<&'a str>) -> SignIn<'a> {
+        SignIn { label: "Pixel 8 (app)", enroll: true, kind: "android", uid }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_same_phone_signing_in_again_keeps_its_device() {
+        let (hub, id, pass) = account("rae");
+        let uid = "0123456789abcdef0123456789abcdef";
+        let first = hub.login_with("rae", &pass, &phone(Some(uid))).unwrap();
+        assert_eq!(first["same_device"], false, "the first sign-in makes the device");
+        let did = first["device_id"].as_str().unwrap().to_string();
+        let first_key = first["device"]["key"].as_str().unwrap().to_string();
+        let app = hub.app_of(&id).unwrap();
+        let first_tok = first["token_id"].as_str().unwrap().to_string();
+
+        // Signed out on the phone (the key is forgotten), then signed in again.
+        hub.forget_device(&did, &first_key).unwrap();
+        let again = hub.login_with("rae", &pass, &phone(Some(uid))).unwrap();
+        assert_eq!(again["device_id"].as_str(), Some(did.as_str()), "same phone, same device");
+        assert_eq!(again["same_device"], true);
+        let new_key = again["device"]["key"].as_str().unwrap().to_string();
+        assert_ne!(new_key, first_key, "a new remembered key each sign-in");
+        assert!(hub.unlock_device(&did, &first_key).is_err(), "the old key no longer unlocks");
+        assert!(hub.unlock_device(&did, &new_key).is_ok(), "the new one does");
+
+        // Logged out without signing out (the token was lost), then signed in again: still one device, old sign-in ended.
+        let third = hub.login_with("rae", &pass, &phone(Some(uid))).unwrap();
+        assert_eq!(third["device_id"].as_str(), Some(did.as_str()));
+        let ended: i64 = app.db.lock().query_row("SELECT revoked FROM tokens WHERE id = ?1", [again["token_id"].as_str().unwrap()], |r| r.get(0)).unwrap();
+        assert_eq!(ended, 1, "the sign-in the phone held before ends");
+        let rows = hub.devices(&id).into_iter().filter(|d| d["kind"] == "android").count();
+        assert_eq!(rows, 1, "one phone is one device row");
+        let listed = hub.account_devices(&app, &id, third["token_id"].as_str().unwrap());
+        assert_eq!(listed.iter().filter(|d| d["kind"] == "android").count(), 1);
+        assert!(listed.iter().any(|d| d["current"] == true && d["id"] == did.as_str()));
+        let _ = first_tok;
+
+        // Another phone, or an old app with no id, is another device.
+        let other = hub.login_with("rae", &pass, &phone(Some("fedcba9876543210fedcba9876543210"))).unwrap();
+        assert_ne!(other["device_id"].as_str(), Some(did.as_str()));
+        let old_app = hub.login_with("rae", &pass, &phone(None)).unwrap();
+        assert_ne!(old_app["device_id"].as_str(), Some(did.as_str()));
+        assert_eq!(old_app["same_device"], false);
+        let _ = std::fs::remove_dir_all(&hub.cfg.data_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_phone_on_two_accounts_is_two_unlinked_devices() {
+        let (hub, a, pass_a) = account("sol");
+        let inv = hub.invite("tam").unwrap();
+        let pass_b = "tam has a long phrase";
+        let key = hub.signup("tam", pass_b, inv["invite_code"].as_str().unwrap()).unwrap()["recovery_key"].as_str().unwrap().to_string();
+        let tail: String = key.chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+        let uid = "0123456789abcdef0123456789abcdef";
+        let b = hub.confirm_with("tam", pass_b, &tail, &phone(Some(uid))).unwrap()["account"].as_str().unwrap().to_string();
+        hub.login_with("sol", &pass_a, &phone(Some(uid))).unwrap();
+        let hashes: Vec<String> = {
+            let c = hub.sdb.lock().unwrap();
+            let mut st = c.prepare("SELECT uid FROM devices WHERE uid IS NOT NULL AND account_id IN (?1, ?2)").unwrap();
+            st.query_map(params![a, b], |r| r.get(0)).unwrap().flatten().collect()
+        };
+        assert_eq!(hashes.len(), 2);
+        assert_ne!(hashes[0], hashes[1], "the stored id is tied to the account");
+        assert!(hashes.iter().all(|h| !h.contains(uid)), "the phone's own id is never stored");
+        let _ = std::fs::remove_dir_all(&hub.cfg.data_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn rows_the_phone_left_before_it_had_an_id_are_signed_out_once() {
+        let (hub, id, pass) = account("uma");
+        // Two sign-ins from the old app (no id): the first one's token ended, the second is still in use.
+        let dead = hub.login_with("uma", &pass, &phone(None)).unwrap();
+        let live = hub.login_with("uma", &pass, &phone(None)).unwrap();
+        let app = hub.app_of(&id).unwrap();
+        assert!(crate::auth::revoke_token(&app.db, dead["token_id"].as_str().unwrap()));
+        // A browser row with the same token state is another kind: untouched.
+        let browser = hub.login_with("uma", &pass, &SignIn { label: "Chrome on Mac", enroll: false, kind: "browser", uid: None }).unwrap();
+        crate::auth::revoke_token(&app.db, browser["token_id"].as_str().unwrap());
+
+        let new = hub.login_with("uma", &pass, &phone(Some("0123456789abcdef0123456789abcdef"))).unwrap();
+        let state = |d: &Value| -> i64 { hub.sdb.lock().unwrap().query_row("SELECT revoked FROM devices WHERE id = ?1", [d["device_id"].as_str().unwrap()], |r| r.get(0)).unwrap() };
+        assert_eq!(state(&dead), 1, "the phone's old row with an ended sign-in is signed out");
+        assert_eq!(state(&live), 0, "a row whose sign-in still works may be a second phone: kept");
+        assert_eq!(state(&browser), 0, "other kinds are never touched");
+        assert_eq!(state(&new), 0);
+        let _ = std::fs::remove_dir_all(&hub.cfg.data_dir);
     }
 
     #[tokio::test(flavor = "multi_thread")]

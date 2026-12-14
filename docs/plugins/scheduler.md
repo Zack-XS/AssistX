@@ -29,6 +29,7 @@ Reminders (by time or when you arrive at or leave a place), repeating jobs, alar
 | `skip_day` | writes | no |
 | `unskip_day` | writes | no |
 | `known_apps` | reads | no |
+| `reminder_log` | reads | no |
 | `pause_task` | writes | no |
 | `resume_task` | writes | no |
 | `run_task_now` | writes | no |

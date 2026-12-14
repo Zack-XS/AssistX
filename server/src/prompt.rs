@@ -195,3 +195,25 @@ pub fn build_tools() -> Vec<Value> {
         f("draft_submit", "Ask the user to approve the draft.", obj(json!({ "summary": { "type": "string" } }), &["summary"])),
     ]
 }
+
+/// One plugin tool as a function of its own (`<plugin>__<tool>`), for a model that calls tools natively. `level` is
+/// the tool's effective autonomy (`auto`, `ask`); `example` an exact call that works.
+pub fn plugin_tool(m: &Manifest, registry: &Registry, tool: &str, level: &str, example: Option<&str>) -> Value {
+    let actions = registry.actions(&m.id);
+    let (desc, schema) = match actions.get(tool) {
+        Some(a) => {
+            let props: serde_json::Map<String, Value> = a.params.iter().map(|(k, v)| (k.to_string(), json!({ "description": v }))).collect();
+            (a.desc.to_string(), json!({ "type": "object", "properties": props }))
+        }
+        None => {
+            let p = m.dir.join("schemas").join(format!("{tool}.in.json"));
+            let schema = std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(|v| v["type"] == "object")
+                .unwrap_or_else(|| json!({ "type": "object", "properties": {}, "additionalProperties": true }));
+            (String::new(), schema)
+        }
+    };
+    let needs = if level == "auto" { "" } else { " Needs the user's yes: the app shows them a card, and a tap runs it." };
+    let example = example.map(|e| format!(" Example: {e}")).unwrap_or_default();
+    let what = if desc.trim().is_empty() { format!("{} tool of the {} plugin.", tool.replace('_', " "), m.id) } else { desc };
+    f(&format!("{}__{tool}", m.id), &format!("{}.{needs}{example} (Plugin {}: {}. For its guide, load plugin:{}.)", what.trim().trim_end_matches('.'), m.id, util::clean_line(&m.summary, 25).trim_end_matches('.'), m.id), schema)
+}

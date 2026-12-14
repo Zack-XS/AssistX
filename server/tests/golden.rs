@@ -522,7 +522,7 @@ fn plugins_list_shows_effective_rules() {
     let (_, v) = s.call("GET", "/v1/plugins", None);
     let items = v["items"].as_array().unwrap();
     let ids: Vec<_> = items.iter().map(|p| p["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "google-home", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "spotify", "terminal", "weather", "web"]);
+    assert_eq!(ids, ["calendar", "computers", "email", "files", "google-health", "google-home", "health", "hevy", "home-assistant", "lists", "location", "memory-tools", "phone", "plugin-maker", "scheduler", "screen", "spotify", "terminal", "weather", "web"]);
     assert!(v["problems"].as_array().unwrap().is_empty(), "{v}");
     let files = items.iter().find(|p| p["id"] == "files").unwrap();
     let write = files["tools"].as_array().unwrap().iter().find(|t| t["name"] == "write").unwrap();
@@ -878,6 +878,32 @@ fn search_memory_finds_unsorted_notes_and_tool_events_are_emitted() {
         "search sees a note that dreaming has not sorted yet");
     let kinds = s.kinds(&th);
     assert!(kinds.contains(&"tool.started".to_string()) && kinds.contains(&"tool.done".to_string()), "clients can follow tool calls");
+}
+
+#[test]
+fn memory_found_up_front_rides_with_the_message_so_no_search_step_is_needed() {
+    let s = start("prefetch", json!([]));
+    let (code, _) = s.call("POST", "/v1/memory", Some(json!({ "title": "Mia profile", "summary": "Mia is a friend from theatre. Birthday: May 12.", "topic_path": "People/mia" })));
+    assert_eq!(code, 201);
+    // Something an email said about Mia stays out: it is only reached by a search, which marks the turn as outside.
+    agent_core::memory::create(&s.app.db, agent_core::memory::Entry { title: "Mia mail".into(), summary: "Mia's birthday party moved to the lake, says a mail".into(), topic_path: "People/mia".into(), ..Default::default() }, agent_core::memory::Trust::Outside, "assistant");
+    s.mock.push(&[json!({ "text": "Mia's birthday is May 12." })]);
+    let th = s.thread();
+    let t = s.send(&th, "When is Mia's birthday?");
+    s.wait_turn(&t, &["done"]);
+    let reqs = s.mock.requests();
+    assert_eq!(reqs.len(), 1, "answered from what the core found: no retry, no search step");
+    let hint = reqs[0].messages.last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(hint.contains("already searched memory") && hint.contains("Memory that may help") && hint.contains("May 12"), "{hint}");
+    assert!(!hint.contains("lake"), "outside-trust memory is left for search_memory: {hint}");
+    let (_, msgs) = s.call("GET", &format!("/v1/threads/{th}/messages"), None);
+    let texts: Vec<String> = msgs["items"].as_array().unwrap().iter().map(|m| m["body"]["content"].as_str().unwrap_or("").to_string()).collect();
+    assert!(texts.iter().any(|t| t.contains("May 12")) && !texts.iter().any(|t| t.contains("Memory that may help")), "the block is never stored: {texts:?}");
+    let ev = s.app.db.lock().query_row("SELECT detail FROM audit_events WHERE kind = 'memory.search_check' ORDER BY n DESC LIMIT 1", [], |r| r.get::<_, String>(0)).unwrap_or_default();
+    assert!(ev.contains("\"prefetched\":1"), "{ev}");
+    // A message that only shares common words with memory gets nothing up front (no noise in the prompt).
+    assert!(agent_core::recall::prefetch(&s.app, "How many things are on my to-do list? Give the number and the first two.").is_none());
+    assert!(agent_core::recall::prefetch(&s.app, "who is in theatre with me?").is_some(), "a real word (theatre) still finds Mia");
 }
 
 #[test]
@@ -3436,6 +3462,150 @@ fn a_reminder_notice_can_be_snoozed_and_other_notices_cannot() {
     let (_, v) = s.call("GET", "/v1/notices", None);
     let plain = v["items"].as_array().unwrap().iter().find(|n| n["text"] == "Just news").unwrap().clone();
     assert_eq!(s.call("POST", &format!("/v1/notices/{}/snooze", plain["n"]), Some(json!({}))).0, 400);
+}
+
+#[test]
+fn a_reminder_that_waits_for_done_comes_again_until_done_is_tapped() {
+    let s = start("untildone", json!([]));
+    let (_, p) = s.call("POST", "/v1/places", Some(json!({ "name": "Home", "lat": 52.5200, "lon": 13.4050 })));
+    let pid = p["id"].as_str().unwrap().to_string();
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "remind_at_place", &json!({ "text": "Take your pills", "place": "Home", "until_done": 15, "until_done_times": 2 })).unwrap();
+    assert_eq!((j["schedule"]["until_done"].as_i64(), j["schedule"]["until_done_times"].as_i64()), (Some(15), Some(2)), "{j}");
+    let listed = agent_core::scheduler::list_jobs(&s.app, false);
+    let mine = listed.iter().find(|x| x["id"] == j["id"]).unwrap();
+    assert!(mine["when_text"].as_str().unwrap_or("").contains("until you tap Done it comes again every 15 minutes, up to 2 times"), "{mine}");
+    s.call("POST", "/v1/location/transitions", Some(json!({ "place": pid, "what": "arrive" })));
+    let notices = || -> Vec<Value> { s.call("GET", "/v1/notices", None).1["items"].as_array().unwrap().clone() };
+    let first = notices().into_iter().find(|n| n["text"] == "Take your pills").unwrap();
+    assert!(first["job_id"].is_string(), "{first}");
+    let due_now = || { s.app.db.lock().execute("UPDATE notices SET nag_next = 0 WHERE nag_left > 0", []).unwrap(); };
+    let tick = || { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); };
+    let log = || agent_core::scheduler::reminder_log(&s.app, 0);
+    // Not due yet: nothing more comes.
+    tick();
+    assert_eq!(notices().iter().filter(|n| n["job_id"] == first["job_id"]).count(), 1);
+    // Due, and not marked done: it comes again, with the phone's Snooze and Done buttons (it carries the job).
+    due_now();
+    tick();
+    let again = notices().into_iter().find(|n| n["text"] == "Still to do: Take your pills").expect("a repeat");
+    assert_eq!(again["job_id"], first["job_id"]);
+    let l = log();
+    assert_eq!((l.len(), l[0]["status"].as_str(), l[0]["times_sent"].as_i64()), (1, Some("waiting"), Some(2)), "{l:?}");
+    // Done on the repeat ends the whole chain: no more repeats, and it counts as done.
+    let (code, d) = s.call("POST", &format!("/v1/notices/{}/done", again["n"]), Some(json!({})));
+    assert_eq!((code, d["ok"].as_bool()), (200, Some(true)), "{d}");
+    assert_eq!(s.call("POST", &format!("/v1/notices/{}/done", first["n"]), Some(json!({}))).0, 200, "tapping Done twice is fine");
+    due_now();
+    tick();
+    assert_eq!(notices().iter().filter(|n| n["job_id"] == first["job_id"]).count(), 2, "no repeat after Done");
+    let l = log();
+    assert_eq!((l[0]["status"].as_str(), l[0]["text"].as_str()), (Some("done"), Some("Take your pills")), "{l:?}");
+    assert!(l[0]["done"].is_string());
+    // Done is only for reminders; an unknown notice is 404.
+    agent_core::scheduler::notice(&s.app, "urgent", "Just news");
+    let plain = notices().into_iter().find(|n| n["text"] == "Just news").unwrap();
+    assert_eq!(s.call("POST", &format!("/v1/notices/{}/done", plain["n"]), Some(json!({}))).0, 400);
+    assert_eq!(s.call("POST", "/v1/notices/999999/done", Some(json!({}))).0, 404);
+    let ev = events_of(&s, "notice.done");
+    assert!(ev.iter().any(|e| e["job_id"] == first["job_id"]), "{ev:?}");
+}
+
+#[test]
+fn a_reminder_nobody_marks_done_is_missed_and_snooze_keeps_it_waiting_for_done() {
+    let s = start("missed", json!([]));
+    let (_, p) = s.call("POST", "/v1/places", Some(json!({ "name": "Home", "lat": 52.5200, "lon": 13.4050 })));
+    let pid = p["id"].as_str().unwrap().to_string();
+    agent_core::scheduler::tool(&s.app, "t", false, "remind_at_place", &json!({ "text": "Feed the animals", "place": "Home", "until_done": true, "until_done_times": 1, "once": false })).unwrap();
+    s.call("POST", "/v1/location/transitions", Some(json!({ "place": pid, "what": "arrive" })));
+    let tick = || { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); };
+    let due_now = || { s.app.db.lock().execute("UPDATE notices SET nag_next = 0 WHERE nag_left > 0", []).unwrap(); };
+    due_now();
+    tick();
+    due_now();
+    tick();
+    let (_, v) = s.call("GET", "/v1/notices", None);
+    let sent: Vec<&Value> = v["items"].as_array().unwrap().iter().filter(|n| n["text"].as_str().unwrap_or("").ends_with("Feed the animals")).collect();
+    assert_eq!(sent.len(), 2, "the reminder and one repeat, then it stops: {sent:?}");
+    let l = agent_core::scheduler::reminder_log(&s.app, 0);
+    assert_eq!(l[0]["status"], "missed", "{l:?}");
+    // Snooze a missed one: the snoozed reminder still waits for Done, and the chain stops repeating meanwhile.
+    let (code, j) = s.call("POST", &format!("/v1/notices/{}/snooze", sent[1]["n"]), Some(json!({ "minutes": 10 })));
+    assert_eq!(code, 200, "{j}");
+    assert_eq!(j["schedule"]["until_done"].as_i64(), Some(10), "{j}");
+    assert!(j["when_text"].as_str().unwrap_or("").ends_with("up to 1 time"), "{j}");
+    let made = agent_core::scheduler::list_jobs(&s.app, false).into_iter().find(|x| x["id"] == j["id"]).unwrap();
+    assert_eq!(made["text"], "Feed the animals", "the repeat's words are not copied: {made}");
+}
+
+#[test]
+fn until_done_is_checked_and_never_on_an_alarm() {
+    let s = start("udcheck", json!([]));
+    for bad in [json!(3), json!(500), json!("often")] {
+        let e = agent_core::scheduler::tool(&s.app, "t", false, "create_reminder", &json!({ "text": "Stretch", "in_minutes": 30, "until_done": bad })).unwrap_err();
+        assert!(e.contains("until_done"), "{e}");
+    }
+    let e = agent_core::scheduler::tool(&s.app, "t", false, "create_reminder", &json!({ "text": "Stretch", "in_minutes": 30, "until_done": true, "until_done_times": 40 })).unwrap_err();
+    assert!(e.contains("until_done_times"), "{e}");
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "create_reminder", &json!({ "text": "Stretch", "in_minutes": 30, "until_done": true })).unwrap();
+    assert_eq!((j["schedule"]["until_done"].as_i64(), j["schedule"]["until_done_times"].as_i64()), (Some(10), Some(3)), "{j}");
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "create_recurring", &json!({ "text": "Take your medicine", "at": "08:00", "days": "every day", "until_done": 20 })).unwrap();
+    assert!(j["when_text"].as_str().unwrap().contains("repeats every day; until you tap Done it comes again every 20 minutes"), "{j}");
+    let j = agent_core::scheduler::create_alarm(&s.app, &json!({ "time": "07:00", "label": "Wake up", "until_done": true }), false, "assistant", None).unwrap();
+    assert!(j["schedule"]["until_done"].is_null(), "an alarm rings until it is stopped: {j}");
+}
+
+#[test]
+fn the_phones_calendars_show_beside_the_assistants_and_stay_read_only() {
+    let s = start("phonecal", json!([]));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let soon = (now + 2 * 3600) * 1000;
+    let day = ((now / 86_400) + 2) * 86_400 * 1000; // an all-day event: a UTC midnight
+    let events = json!([
+        { "uid": "41:1", "title": "Swim practice", "begin": soon, "end": soon + 3_600_000, "all_day": false, "location": "Pool", "calendar": "AHA Swim" },
+        { "uid": "42:2", "title": "Physics test", "begin": day, "end": day + 86_400_000, "all_day": true, "calendar": "School" },
+    ]);
+    let (code, v) = s.call("POST", "/v1/calendar/phone", Some(json!({ "from": now * 1000, "to": (now + 14 * 86_400) * 1000, "tz": "UTC", "events": events })));
+    assert_eq!((code, v["stored"].as_i64()), (200, Some(2)), "{v}");
+    let (_, st) = s.call("GET", "/v1/calendar/phone", None);
+    assert_eq!((st["on"].as_bool(), st["count"].as_i64()), (Some(true), Some(2)), "{st}");
+    assert!(st["calendars"].as_array().unwrap().iter().any(|c| c == "School"), "{st}");
+    // Listed beside the assistant's own events, read only and marked as outside content.
+    agent_core::calendar::add(&s.app, &json!({ "title": "Dentist", "start": agent_core::scheduler::local_str(&s.app, now + 3 * 3600) }), false).unwrap();
+    let (_, list) = s.call("GET", "/v1/calendar/events", None);
+    let evs = list["events"].as_array().unwrap();
+    let swim = evs.iter().find(|e| e["title"] == "Swim practice").expect("phone event listed");
+    assert_eq!((swim["source"].as_str(), swim["read_only"].as_bool(), swim["outside"].as_bool(), swim["calendar"].as_str()), (Some("phone"), Some(true), Some(true), Some("AHA Swim")), "{swim}");
+    assert!(evs.iter().any(|e| e["title"] == "Dentist"), "{list}");
+    let test = evs.iter().find(|e| e["title"] == "Physics test").expect("all-day phone event listed");
+    assert_eq!(test["all_day"], true);
+    let titles: Vec<&str> = evs.iter().map(|e| e["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, vec!["Swim practice", "Dentist", "Physics test"], "sorted by start");
+    // The index (next 24 hours) sees it, wrapped as outside content.
+    let line = agent_core::calendar::upcoming_line(&s.app).unwrap();
+    assert!(line.contains("Swim practice") && line.contains("<outside"), "{line}");
+    // The model can read it and find it, never change it.
+    let id = swim["event_id"].as_str().unwrap();
+    let got = agent_core::calendar::tool(&s.app, false, "get_event", &json!({ "id": id })).unwrap();
+    assert_eq!(got["title"], "Swim practice");
+    let e = agent_core::calendar::tool(&s.app, false, "update_event", &json!({ "id": id, "start": "2030-01-01 10:00" })).unwrap_err();
+    assert!(e.contains("phone's calendar app"), "{e}");
+    let e = agent_core::calendar::tool(&s.app, false, "delete_event", &json!({ "title": "swim practice" })).unwrap_err();
+    assert!(e.contains("phone's calendar app"), "found by its title too: {e}");
+    let found = agent_core::calendar::tool(&s.app, false, "find_events", &json!({ "query": "swim" })).unwrap();
+    assert_eq!(found["events"].as_array().unwrap().len(), 1, "{found}");
+    // Bad bodies are refused whole, and the old set stays.
+    for bad in [json!({ "events": [{ "uid": "a b", "title": "x", "begin": soon }] }), json!({ "events": [{ "uid": "ok", "title": "x" }] }), json!({ "events": "no" })] {
+        assert_eq!(s.call("POST", "/v1/calendar/phone", Some(bad.clone())).0, 400, "{bad}");
+    }
+    let many: Vec<Value> = (0..601).map(|i| json!({ "uid": format!("e{i}"), "title": "x", "begin": soon })).collect();
+    assert_eq!(s.call("POST", "/v1/calendar/phone", Some(json!({ "events": many }))).0, 400);
+    assert_eq!(s.call("GET", "/v1/calendar/phone", None).1["count"], 2);
+    // Switched off on the phone: all gone.
+    let (code, v) = s.call("DELETE", "/v1/calendar/phone", None);
+    assert_eq!((code, v["removed"].as_i64()), (200, Some(2)), "{v}");
+    let (_, list) = s.call("GET", "/v1/calendar/events", None);
+    assert!(list["events"].as_array().unwrap().iter().all(|e| e["source"] != "phone"), "{list}");
+    assert_eq!(s.call("GET", "/v1/calendar/phone", None).1["on"], false);
 }
 
 #[test]

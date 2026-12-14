@@ -98,6 +98,14 @@ pub fn digest(app: &App, since: i64) -> String {
     if let Ok(days) = crate::health::days(app, None, None, 2) && !days.is_empty() {
         out += &format!("\n## Health (latest days)\n{}\n", cut(&Value::Array(days).to_string(), 700));
     }
+    // Reminders since the last pass (at most a day back): which were marked done, which still wait, which were missed.
+    let log = crate::scheduler::reminder_log(app, since.max(now - 86_400));
+    if !log.is_empty() {
+        out += "\n## Reminders (done = the user tapped Done)\n";
+        for r in log.iter().take(12) {
+            out += &format!("- {} at {}: {}\n", cut(r["text"].as_str().unwrap_or(""), 80), r["sent"].as_str().unwrap_or(""), r["status"].as_str().unwrap_or(""));
+        }
+    }
     // Parcels, bills and plans the phone noticed (outside content)
     if let Some(d) = crate::detect::digest_section(app, since) {
         out += &d;

@@ -216,8 +216,13 @@ class AlarmReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> { Alarms.ensurePeriodic(ctx); LocationService.resume(ctx) }
         }
         if (intent.action == Alarms.ACTION_SYNC) Alarms.ensurePeriodic(ctx) // the next check
-        // Set the next repeat, and pick up changes made elsewhere.
+        // Set the next repeat, and pick up changes made elsewhere. The 15 minute check also carries the phone's
+        // calendars (only sent when they changed or 6 hours passed): no alarm of their own.
+        val periodic = intent.action == Alarms.ACTION_SYNC
         val p = goAsync()
-        Alarms.syncAsync(ctx) { p.finish() }
+        Alarms.syncAsync(ctx) {
+            if (periodic) CalendarSync.syncNow(ctx.applicationContext) // catches its own errors
+            p.finish()
+        }
     }
 }

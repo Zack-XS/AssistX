@@ -96,6 +96,7 @@ class WakeService : Service() {
     /** Open the voice card. From the background that needs "Display over other apps"; without it, a tap-to-open alert. */
     private fun wake() {
         val i = Intent(this, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(AssistActivity.EXTRA_WAKE, true) // a short buzz when the card opens
         if (Settings.canDrawOverlays(this)) {
             startActivity(i)
         } else {

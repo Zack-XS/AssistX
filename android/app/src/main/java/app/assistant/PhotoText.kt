@@ -8,8 +8,9 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 /**
  * Reads the text in a photo on the phone (ML Kit text recognition, the model is inside the app:
- * no Google services, no network). Only the text goes on to the chat, marked `[photo text]`;
- * the picture itself never leaves the phone.
+ * no Google services, no network). The text goes on to the chat, marked `[photo text]`. A photo from the
+ * camera button never leaves the phone; a photo shared to the app also goes as a small JPEG when the page
+ * asks for pictures (SharedImage.kt).
  */
 object PhotoText {
     /** Calls back on the main thread with the text, or null when it could not be read. */

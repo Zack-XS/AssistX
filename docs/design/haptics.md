@@ -70,6 +70,13 @@ Anything else                                  → no buzz
 | Pull to refresh passes the threshold | `haptic-tick` |
 | Alarm rings | alarm pattern |
 | Background work, Mind runs, sync | **never** |
+| Voice card ("hey AssistX" or the assistant button) opens | `haptic-confirm` |
+| Voice card: listening starts | `haptic-tick` |
+| Voice card: your words were heard and sent | `haptic-click` |
+| Voice card: the assistant is thinking | `haptic-beat` (a low tick at 0.35) about every 1.4 s, at most 45 s; it stops on the answer, an error or closing |
+| Voice card: a yes is needed | `haptic-attention` |
+| Voice card: the answer is ready | `haptic-confirm` |
+| Voice card: listening or the turn failed | `haptic-reject` (not when it simply heard nothing) |
 
 ## How to code it
 

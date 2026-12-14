@@ -105,7 +105,8 @@ fn empty_output_and_timeout_are_errors() {
 fn make_model_picks_kiro_and_keeps_mock_and_unknown() {
     let mut cfg = Config::from_env();
     cfg.model = ModelConfig { kind: "kiro".into(), base_url: String::new(), name: String::new(), api_key: None };
-    assert!(agent_core::make_model(&cfg).unwrap().name().starts_with("kiro-cli"));
+    // Made on first use (native tools over ACP, else kiro-cli chat); naming it never starts Kiro.
+    assert!(agent_core::make_model(&cfg).unwrap().name().starts_with("kiro"));
     cfg.model.kind = "mock".into();
     assert_eq!(agent_core::make_model(&cfg).unwrap().name(), "mock");
     cfg.model.kind = "nope".into();

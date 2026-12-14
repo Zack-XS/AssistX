@@ -104,6 +104,7 @@ impl Db {
         c.execute_batch(crate::extra_schema())?;
         c.execute_batch(crate::ambient::SCHEMA)?;
         c.execute_batch(crate::calendar::SCHEMA)?;
+        c.execute_batch(crate::attachments::SCHEMA)?;
         c.execute_batch(crate::lists::SCHEMA)?;
         c.execute_batch(crate::skills::SCHEMA)?;
         c.execute_batch(crate::skill_requests::SCHEMA)?;

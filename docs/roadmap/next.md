@@ -18,7 +18,7 @@ In order. The roadmap page draws these as the road ahead.
 | 4 | Skill rewrites and more skills | Rewrite older plugins to today's rules, and add new ones. |
 | 5 | Design language rework | Bring the app onto the [design language](../design/README.md), per the [rollout plan](../plans/design-language-rollout.md). |
 | 6 | AssistX website | A public home page: docs, downloads, recent pushes, contributors, info. See below. |
-| 7 | Phone screen data capture | Read what is on the phone screen into memory, only with a yes. |
+| 7 | Phone screen data capture | Read what is on the phone screen into memory, only with a yes. Started 2026-12-14: the `screen` skill looks at the screen when asked (one picture, Android's share prompt each time); keeping what it saw in memory is still open. |
 | 8 | Notification capture | Read phone notifications into memory, only with a yes. |
 | 9 | Email bridges | Proton Mail through Bridge is done (Settings, Skills, Email). Still open: other providers and plain IMAP. |
 | 10 | PC control support | Run commands and drive apps on your own computers, with approvals ([Computers](../architecture/computers.md)). |

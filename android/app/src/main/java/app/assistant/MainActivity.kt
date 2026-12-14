@@ -11,8 +11,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.os.VibrationEffect
-import android.os.VibratorManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -49,7 +47,7 @@ class MainActivity : ComponentActivity() {
     private var wantDictation = false
     private var wantCapture = false
     private var tried = 0L
-    private var resumed = false
+    @Volatile private var resumed = false
     // The page says it started (NativeApp.pageReady). If it does not, a bad update broke it: the app
     // offers its own way out (update, reload) that does not need the page.
     @Volatile private var pageOk = false
@@ -234,6 +232,7 @@ class MainActivity : ComponentActivity() {
         // The wake word comes back when the app opens (Android does not let a microphone service start from the background).
         if (prefs.getBoolean(WakeService.KEY_ON, false) && hasMic() && !WakeService.active) try { startForegroundService(Intent(this, WakeService::class.java)) } catch (e: Exception) { }
         HealthSync.listener = { runOnUiThread { js("window.__healthChanged&&__healthChanged()") } }
+        CalendarSync.listener = { j -> runOnUiThread { js("window.__calendarChanged&&window.__calendarChanged(${JSONObject.quote(j)})") } }
         // The app is on screen, so it may start even without "Allow all the time".
         if (prefs.getBoolean(LocationService.KEY_ON, false) && LocationService.allowed(this) && !LocationService.active) startLocation()
     }
@@ -319,21 +318,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A shared photo: the picture (base64 JPEG, or null when it could not be made), the text read in it, its name. */
+    private class SharedPhoto(val data: String?, val text: String?, val name: String)
+    private var pendingPhoto: SharedPhoto? = null
+
     private fun deliverShare() {
+        pendingPhoto?.let { p -> pendingPhoto = null; deliverPhoto(p) }
         val s = pendingShare ?: return
         pendingShare = null
         js("(function(k,t){var n=0;(function go(){if(window.__shared&&typeof cfg!=='undefined'&&cfg.tok){__shared(k,t)}else if(n++<30){setTimeout(go,300)}})()})(${JSONObject.quote(s.first)},${JSONObject.quote(s.second)})")
     }
 
-    /** Read the text in a photo here on the phone; only the text goes to the page. */
+    /**
+     * Read the text in a photo here on the phone. A photo from the camera button sends only the text. A photo shared
+     * to the app also goes as a small JPEG when the page can take pictures (`window.__sharedImage`), else as text.
+     */
     private fun readPhotoUri(uri: android.net.Uri, shared: Boolean, after: () -> Unit) {
         android.widget.Toast.makeText(this, getString(R.string.photo_reading), android.widget.Toast.LENGTH_SHORT).show()
         PhotoText.read(this, uri) { t ->
+            if (shared) {
+                Thread {
+                    val data = SharedImage.encode(this, uri)
+                    val name = SharedImage.name(this, uri)
+                    runOnUiThread {
+                        after()
+                        if (data == null && t == null) { info(R.string.err_photo); return@runOnUiThread }
+                        pendingPhoto = SharedPhoto(data, t?.take(20000), name)
+                        if (pageOk) deliverShare()
+                    }
+                }.start()
+                return@read
+            }
             after()
-            when {
-                t == null -> info(R.string.err_photo)
-                shared -> { pendingShare = "photo" to t.take(20000); if (pageOk) deliverShare() }
-                else -> js("window.__photoText&&__photoText(${JSONObject.quote(t.take(20000))})")
+            if (t == null) info(R.string.err_photo) else js("window.__photoText&&__photoText(${JSONObject.quote(t.take(20000))})")
+        }
+    }
+
+    /** The picture when the page has `__sharedImage(json)`, else the old `__shared("photo", text)`. */
+    private fun deliverPhoto(p: SharedPhoto) {
+        val text = p.text
+        if (p.data == null) {
+            if (text != null) { pendingShare = "photo" to text; deliverShare() } else info(R.string.err_photo)
+            return
+        }
+        web.evaluateJavascript("typeof window.__sharedImage === 'function'") { r ->
+            if (r == "true") {
+                val json = JSONObject().put("data", p.data).put("mime", "image/jpeg").put("text", text.orEmpty()).put("name", p.name).toString()
+                // One JSON text argument, quoted; the page parses it. Waits for the sign-in like __shared.
+                js("(function(j){var n=0;(function go(){if(typeof window.__sharedImage==='function'&&typeof cfg!=='undefined'&&cfg.tok){window.__sharedImage(j)}else if(n++<30){setTimeout(go,300)}})()})(${JSONObject.quote(json)})")
+                Log.i(TAG, "shared photo handed to the page as a picture")
+            } else if (text != null) {
+                pendingShare = "photo" to text
+                deliverShare()
+            } else {
+                info(R.string.err_photo)
             }
         }
     }
@@ -366,6 +404,7 @@ class MainActivity : ComponentActivity() {
         if (System.currentTimeMillis() - Updater.lastCheck > 30 * 60 * 1000) Updater.check(this, true)
         Alarms.syncAsync(this)
         HealthSync.syncSoon(this)
+        CalendarSync.syncAsync(this) // sends only when the phone's calendars changed or 6 hours passed
         PhoneActions.pollAsync(this)
         Thread { NotifyListener.refresh(this) }.start()
     }
@@ -391,6 +430,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         CaptureService.listener = null
+        CalendarSync.listener = null
         PhoneActions.askContacts = null
         Updater.listener = null
         LanScan.cancel(report = false)
@@ -515,6 +555,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (requestCode == REQ_SETUP) { js("window.__setupChanged&&__setupChanged()"); return }
+        if (requestCode == REQ_CAL) {
+            if (CalendarSync.granted(this)) CalendarSync.setOn(this, true) else CalendarSync.denied(this)
+            return
+        }
         if (requestCode == REQ_HEALTH) { finishHealth(); return }
         if (requestCode == REQ_BG) { js("window.__locationChanged&&__locationChanged()"); return }
         if (requestCode != REQ_MIC) return
@@ -788,57 +832,67 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    // ---------- the phone's calendars ----------
+
+    /** On asks for calendar access first if needed; the answer comes back through onRequestPermissionsResult. */
+    private fun calendarSync(on: Boolean) {
+        if (!on) { CalendarSync.setOn(this, false); return }
+        if (!CalendarSync.granted(this)) { requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL); return }
+        CalendarSync.setOn(this, true)
+    }
+
+    // ---------- unlock with the lock screen ----------
+
+    @Volatile private var unlockPrompt = false
+
+    private fun confirmUnlock(): Boolean {
+        if (!Unlock.has(this)) { Log.i(TAG, "confirm unlock: no remembered key"); return false }
+        if (!(getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure ?: false)) { Log.i(TAG, "confirm unlock: no screen lock"); return false }
+        if (!resumed) { Log.i(TAG, "confirm unlock: app not in front"); return false }
+        if (unlockPrompt) return true // one check at a time; the open one answers
+        unlockPrompt = true
+        runOnUiThread { showUnlockPrompt() }
+        return true
+    }
+
+    /** The platform check (fingerprint, strong face or the screen lock). No CryptoObject: a pass refreshes the time-bound keystore key. */
+    private fun showUnlockPrompt() {
+        fun done(ok: Boolean) {
+            unlockPrompt = false
+            js("window.__unlockDone&&window.__unlockDone($ok)")
+        }
+        if (isFinishing || isDestroyed) { unlockPrompt = false; return }
+        val prompt = try {
+            android.hardware.biometrics.BiometricPrompt.Builder(this)
+                .setTitle(getString(R.string.unlock_title))
+                .setSubtitle(getString(R.string.unlock_subtitle))
+                .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .build()
+        } catch (e: Exception) { Log.w(TAG, "confirm unlock: no prompt (${e.javaClass.simpleName})"); done(false); return }
+        val cb = object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                Log.i(TAG, "confirm unlock: passed, unlocking")
+                Thread {
+                    val ok = Unlock.ensure(this@MainActivity, force = true)
+                    Log.i(TAG, "confirm unlock: server unlocked=$ok")
+                    runOnUiThread { done(ok) }
+                }.start()
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                Log.i(TAG, "confirm unlock: stopped ($errorCode)")
+                done(false)
+            }
+            // onAuthenticationFailed (one wrong finger) is not the end: the prompt stays and the user tries again.
+        }
+        try {
+            prompt.authenticate(android.os.CancellationSignal(), mainExecutor, cb)
+        } catch (e: Exception) { Log.w(TAG, "confirm unlock: could not show (${e.javaClass.simpleName})"); done(false) }
+    }
+
     // ---------- vibration ----------
 
-    /**
-     * One small feel for each kind of moment. On phones with a good motor these are crisp "primitives" (short,
-     * tuned taps); on others the same moment falls back to a plain predefined effect.
-     * Names follow docs/design/haptics.md: tick: any tap or tab · click: a main button or switch · confirm: done
-     * reject: it failed (two knocks) · heavy: long press · attention: needs a look. The old names (select, toggle,
-     * success, error, warn) still work. Nothing buzzes when the Vibration switch or the phone's touch feedback is off,
-     * or faster than 10 a second.
-     */
-    private var lastHaptic = 0L
-    private var primitives: HashSet<Int>? = null
-
-    private fun haptic(kind: String) {
-        if (!prefs.getBoolean("haptics", true)) return
-        if (!(getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true)) return // screen off
-        if (getSystemService(android.media.AudioManager::class.java)?.mode.let { it == android.media.AudioManager.MODE_IN_CALL || it == android.media.AudioManager.MODE_IN_COMMUNICATION }) return // on a call
-        if (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return
-        // Do Not Disturb (priority only, alarms only or total silence): no UI buzz. Alarms buzz on their own path.
-        if (getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter.let { it != null && it >= android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY }) return
-        val nowMs = android.os.SystemClock.uptimeMillis()
-        // A weak tick right after another buzz is dropped; confirm, reject, heavy and attention always play.
-        val weak = kind == "tick" || kind == "click" || kind == "select" || kind == "toggle"
-        if (weak && nowMs - lastHaptic < 100) return
-        val v = getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
-        if (!v.hasVibrator()) return
-        lastHaptic = nowMs
-        val prims = primitives ?: HashSet<Int>().also { s -> for (p in 1..8) if (v.areAllPrimitivesSupported(p)) s.add(p); primitives = s } // asked once, not on every buzz
-        fun comp(vararg parts: Triple<Int, Float, Int>): VibrationEffect? {
-            if (!parts.all { it.first in prims }) return null
-            val c = VibrationEffect.startComposition()
-            for ((prim, scale, delay) in parts) c.addPrimitive(prim, scale, delay)
-            return c.compose()
-        }
-        val C = VibrationEffect.Composition.PRIMITIVE_CLICK
-        val T = VibrationEffect.Composition.PRIMITIVE_TICK
-        val L = VibrationEffect.Composition.PRIMITIVE_LOW_TICK
-        val rise = VibrationEffect.Composition.PRIMITIVE_QUICK_RISE
-        fun pre(e: Int) = VibrationEffect.createPredefined(e)
-        val fx = when (kind) {
-            "click", "toggle" -> comp(Triple(C, 0.7f, 0)) ?: pre(VibrationEffect.EFFECT_CLICK)
-            "confirm", "success" -> comp(Triple(T, 0.6f, 0), Triple(C, 0.9f, 70)) ?: pre(VibrationEffect.EFFECT_DOUBLE_CLICK)
-            "reject", "error" -> comp(Triple(C, 0.9f, 0), Triple(C, 0.7f, 90)) ?: pre(VibrationEffect.EFFECT_DOUBLE_CLICK)
-            "heavy" -> comp(Triple(C, 1f, 0), Triple(T, 0.5f, 40)) ?: pre(VibrationEffect.EFFECT_HEAVY_CLICK)
-            "attention", "warn" -> comp(Triple(rise, 0.6f, 0), Triple(C, 0.9f, 40)) ?: pre(VibrationEffect.EFFECT_HEAVY_CLICK)
-            else -> comp(Triple(if (kind == "select") L else T, 0.6f, 0)) ?: pre(VibrationEffect.EFFECT_TICK) // tick, select
-        }
-        // With a usage, the phone's touch-feedback setting and Do Not Disturb are respected.
-        if (Build.VERSION.SDK_INT >= 33) v.vibrate(fx, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
-        else v.vibrate(fx, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
-    }
+    /** The page's buzzes; the rules (Vibration switch, screen, calls, Do Not Disturb, 100 ms) live in [Haptics]. */
+    private fun haptic(kind: String) = Haptics.play(this, kind)
 
     // ---------- debug ----------
 
@@ -907,6 +961,18 @@ class MainActivity : ComponentActivity() {
         /** Unlock this account on the server with the remembered key (after a server restart). Waits for the answer. */
         @JavascriptInterface
         fun unlockNow(): Boolean = Unlock.ensure(this@MainActivity)
+
+        /**
+         * The unlock key needs a recent phone unlock and did not open: confirm it is the user with the phone's own lock
+         * screen check, then unlock. True when the check is shown; the answer comes as `window.__unlockDone(ok)`.
+         * False (and no callback) when there is no remembered key, no screen lock, or the app is not in front.
+         */
+        @JavascriptInterface
+        fun confirmUnlock(): Boolean = this@MainActivity.confirmUnlock()
+
+        /** This phone's own id (32 hex), the same after signing out and in again. Not a secret. */
+        @JavascriptInterface
+        fun deviceUid(): String = DeviceId.get(this@MainActivity)
 
         /** Sign out for good on this phone: the server forgets the remembered key too. */
         @JavascriptInterface
@@ -1160,10 +1226,19 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun readPhoto() { runOnUiThread { choosePhoto() } }
+
+        /** Read the phone's own calendars (school, sport, shared ones) and send the next two weeks to the server. */
+        @JavascriptInterface
+        fun calendarSync(on: Boolean) { runOnUiThread { this@MainActivity.calendarSync(on) } }
+
+        /** `{"on":bool,"granted":bool,"count":int,"last_sync":"ISO or empty","error":"text or empty"}` */
+        @JavascriptInterface
+        fun calendarState(): String = CalendarSync.state(this@MainActivity)
     }
 
     companion object {
         const val HOST = "appassets.androidplatform.net"
+        private const val TAG = "MainActivity"
         private const val REQ_MIC = 21
         private const val REQ_FILE = 22
         private const val REQ_LOC = 23
@@ -1173,6 +1248,7 @@ class MainActivity : ComponentActivity() {
         private const val REQ_SPEECH = 29
         private const val REQ_CAMERA = 27
         private const val REQ_PHOTO = 28
+        private const val REQ_CAL = 30
         const val EXTRA_THREAD = "thread_id"
         const val EXTRA_OPEN = "open"
         const val KEY_DEV_MODE = "dev_mode"

@@ -123,7 +123,7 @@ fn page_bridge_calls_stay_inside_the_frozen_contract() {
         "openUrl", "pageReady", "phoneActions", "postNotice", "readPhoto", "saveConfig", "saveDevice", "scanLan",
         "setAutoUpdate", "setCapture", "setDevMode", "setHaptics", "setHealth", "setLocation", "setSfx", "setSpeech", "setTheme", "setWake", "setupFix",
         "setupState", "sfx", "sfxEnabled", "shareText", "syncAlarms", "syncHealth", "syncNotify", "takeOauth", "talk", "unlockNow",
-        "updateInfo", "voiceState",
+        "updateInfo", "voiceState", "deviceUid", "confirmUnlock", "calendarSync", "calendarState",
     ].into_iter().map(String::from).collect();
     let extra: Vec<_> = all.difference(&allowed).collect();
     assert!(extra.is_empty(), "new bridge calls need the Android side and docs: {extra:?}");
@@ -208,6 +208,29 @@ fn chat_page_is_clean_and_chats_lives_in_settings() {
     assert!(p.contains("function sendLog()"), "send log kept in Developer settings");
 }
 
+#[test]
+fn pictures_go_with_messages_only_when_the_model_can_see_them() {
+    let p = page();
+    let s = script(&p);
+    // A picker in the composer, hidden until the server says the model in use can look at pictures.
+    assert!(p.contains("id=\"pick\" type=\"button\" aria-label=\"Add a picture or file\"") && p.contains("hidden></button>"), "the picker starts hidden");
+    assert!(p.contains("<input id=\"pickFile\" type=\"file\" accept=\"image/*,text/plain,.txt,.md,.csv\" multiple hidden>"));
+    let sight = fn_text(s, "refreshSight");
+    assert!(sight.contains("\"/v1/models\"") && sight.contains("m.vision") && sight.contains("$(\"pick\").hidden = !canSee"), "{sight}");
+    // Pictures are made smaller here, sent once, and go with the message by id.
+    assert!(fn_text(s, "shrink").contains("toDataURL(\"image/jpeg\", 0.85)"));
+    assert!(fn_text(s, "addFiles").contains("\"/v1/attachments\""));
+    let send = fn_text(s, "send");
+    assert!(send.contains("client_msg_id: id, attachments }"), "the message names its pictures");
+    // Thumbnails are data: URLs only (the page's CSP allows no other image source), and old ones are fetched with the sign-in.
+    assert!(fn_text(s, "showPics").contains("readAsDataURL") && !s.contains("URL.createObjectURL"));
+    // A photo shared to the app arrives as a picture when the model can see; the old text path stays.
+    assert!(s.contains("window.__sharedImage = async json =>") && s.contains("window.__shared(\"photo\", x.text)"));
+    // The phone's calendars: shown read-only, with a switch in the calendar.
+    assert!(fn_text(s, "evRow").contains("e.source === \"phone\""), "phone events are not editable here");
+    assert!(fn_text(s, "phoneCalCard").contains("NA.calendarSync(!st.on)"));
+}
+
 /// The text of one top-level `function name(` in the script, up to the next top-level `function`/`async function`.
 fn fn_text<'a>(s: &'a str, name: &str) -> &'a str {
     let start = s.find(&format!("function {name}(")).unwrap_or_else(|| panic!("missing function {name}"));
@@ -231,7 +254,10 @@ fn sign_in_has_no_server_access_code_step() {
     let acct = fn_text(s, "showAccount");
     assert!(acct.contains("/v1/server/login") && acct.contains("kind: dev.kind, label: dev.label"), "login sends kind and label");
     assert!(acct.contains("/v1/server/signup\"") && acct.matches("kind: dev.kind, label: dev.label").count() == 2, "signup sends kind and label");
-    assert!(fn_text(s, "showKey").contains("kind: deviceInfo().kind, label: deviceInfo().label"), "confirm sends kind and label");
+    assert!(fn_text(s, "showKey").contains("kind: dev.kind, label: dev.label, device_uid: dev.uid"), "confirm sends kind, label and the device's lasting id");
+    assert!(acct.contains("label: dev.label, device_uid: dev.uid"), "login sends the device's lasting id, so signing in again is the same device");
+    let uid = fn_text(s, "deviceUid");
+    assert!(uid.contains("NA.deviceUid") && uid.contains("localStorage.getItem(\"deviceUid\")") && uid.contains("crypto.getRandomValues"), "the app's id, else a random one kept in the browser");
     let info = fn_text(s, "deviceInfo");
     assert!(info.contains("window.__desktopShell ? \"desktop\" : NA ? \"android\" : \"browser\""), "kind: desktop shell, then app, then browser");
     // An older server answers 401 \"server token\": the page says so in plain words.

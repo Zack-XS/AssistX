@@ -1,7 +1,9 @@
 //! Core of a local, model-agnostic personal assistant backend. No UI. See docs/.
 #![forbid(unsafe_code)]
 
+pub mod acp;
 pub mod ambient;
+pub mod attachments;
 pub mod audit;
 pub mod backup;
 pub mod autoreport;
@@ -18,6 +20,7 @@ pub mod export;
 pub mod folders;
 pub mod gate;
 pub mod manifest;
+pub mod mcp;
 pub mod memory;
 pub mod memory_query;
 pub mod mind;
@@ -558,7 +561,7 @@ pub fn make_model(cfg: &config::Config) -> Result<Arc<dyn model::Adapter>, Strin
             if path.is_empty() { Arc::new(model::Mock::new(&[])) } else { Arc::new(model::Mock::from_file(&path)?) }
         }
         "openai" => Arc::new(openai_compat::OpenAiCompat::new(&cfg.model.base_url, &cfg.model.name, cfg.model.api_key.clone())),
-        "kiro" => Arc::new(kiro::Kiro::from_env()),
+        "kiro" => Arc::new(kiro::LazyKiro::new(std::env::var("AGENT_KIRO_MODEL").ok().filter(|v| !v.trim().is_empty()))),
         other => return Err(format!("unknown AGENT_MODEL_KIND '{other}' (use openai, kiro or mock)")),
     })
 }

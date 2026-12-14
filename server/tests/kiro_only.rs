@@ -1,4 +1,4 @@
-//! AssistX exposes one intelligence source (Kiro CLI) and two Kiro models.
+//! AssistX exposes one intelligence source (Kiro CLI) and two Kiro models; Claude Sonnet is only the step up for a hard request, with a yes.
 
 use agent_core::config::Config;
 use agent_core::{App, models};
@@ -32,7 +32,7 @@ fn ids(v: &Value) -> Vec<String> {
 }
 
 #[test]
-fn only_kiro_and_the_two_model_choices_are_offered() {
+fn only_kiro_and_its_model_choices_are_offered() {
     let app = boot("openai", "kiro-only-list");
     let d = models::describe(&app);
     assert_eq!(ids(&d["sources"]), ["kiro"]);
@@ -41,6 +41,18 @@ fn only_kiro_and_the_two_model_choices_are_offered() {
     assert_eq!(ids(&d["kiro"]["models"]), ["amazon-ergo", "claude-haiku-5.5"]);
     assert_eq!(d["kiro"]["models"][0]["label"], "Amazon Ergo");
     assert_eq!(d["kiro"]["models"][1]["label"], "Claude Haiku");
+}
+
+#[test]
+fn a_hard_request_may_move_up_to_sonnet_only_with_a_yes() {
+    let app = boot("openai", "kiro-step-up");
+    models::update(&app, &json!({ "source": "kiro", "kiro": { "default": "claude-haiku-5.5" } })).unwrap();
+    let (next, needs_yes) = models::next_up(&app, "kiro", "kiro").expect("Sonnet is one step up");
+    assert_eq!((next.id.as_str(), next.model.as_str(), needs_yes), ("kiro-smart", "claude-sonnet-5.5", true), "more credits: the user says yes first");
+    assert!(models::next_up(&app, "kiro-smart", "kiro").is_none(), "nothing above Sonnet");
+    assert!(models::ready(&app, &next) == agent_core::kiro::installed());
+    // Sonnet is only the step up, never a pick: the picker keeps the owner's two.
+    assert!(models::update(&app, &json!({ "kiro": { "default": "claude-sonnet-5.5" } })).is_err());
 }
 
 #[test]

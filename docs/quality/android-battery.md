@@ -26,6 +26,10 @@ Code is in `android/app/src/main/java/app/assistant/`.
 | Listening (`CaptureService`) | Foreground service, mic on | Sends text in batches every 15 s or 5 lines. Waits 60 s when the server says no |
 | Wake word (`WakeService`) | Foreground service, speech recognizer on | Costly: no low-power wake chip is open to apps. Off by default. Pauses while another app has the mic, then retries after 45 s or 3 min |
 | Ringing (`RingService`) | Foreground service with a wake lock | Wake lock has a timeout (ring time + 5 s) |
+| Phone calendars (`CalendarSync`) | Runs on the 15 min sync and when the app opens; no timer of its own | Off until the user turns it on. Sends only when the events changed (hash) or 6 hours passed |
+| Screen picture (`ScreenCaptureService`) | Foreground service of type `mediaProjection`, started only after the user taps Start on Android's share prompt | One frame, then it stops itself within seconds; gives up after 55 s. No wake lock |
+| Voice card buzzes (`AssistActivity`) | Only while the card is on screen | The thinking heartbeat stops on the answer, an error, closing, or after 45 s. Off with the Vibration switch |
+| Phone actions in the voice card | A poll about every 2 s, only while a voice turn runs and the event stream is not connected | Stops when the turn ends |
 
 The app asks to skip battery optimisation (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) so alarms and location arrive on time.
 

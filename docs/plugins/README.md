@@ -26,6 +26,7 @@ Each plugin folder is `server/plugins/<id>/` with `plugin.yaml` and `guide.md`. 
 | [memory-tools](memory-tools.md) | core | Skill for writing things down. Load it when the user shares something worth keeping, or wants memory organised, folders made or facts rated. |
 | [phone](phone.md) | core | Do things on the user's phone - open the dialer or a ready-to-send text, open an app, set a timer or a clock-app alarm, start directions. |
 | [plugin-maker](plugin-maker.md) | core | How to learn a new ability by building a plugin when nothing in the index fits. |
+| [screen](screen.md) | core + Android | Look at the user's phone screen when they ask what is on it. The phone asks them to share it each time, and only models that can see pictures can use it. |
 | [scheduler](scheduler.md) | core | Reminders (by time or when you arrive at or leave a place), repeating jobs, alarms that ring, and tasks that start the assistant later to work on its own and report. |
 | [spotify](spotify.md) | core | Music. Any music word (play, pause, resume, skip, louder, shuffle, like this song, what is playing) means this. Plays songs, artists, albums, playlists and liked songs on the user's Spotify devices. |
 | [terminal](terminal.md) | rust | Run commands in the user's work folder - allowlisted programs, or any command line after a warned yes. |

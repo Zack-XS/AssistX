@@ -9,7 +9,8 @@ order: 2
 ## Sign-in and tokens
 
 - The app keeps the server address and the account token, sealed with a Keystore key (`Vault.kt`).
-- After a server restart it unlocks the account with its device key (`Unlock.kt`). See [Accounts](../architecture/accounts.md).
+- After a server restart it unlocks the account with its device key (`Unlock.kt`). See [Accounts](../architecture/accounts.md). When that key needs a recent phone unlock and does not open, the page can call `confirmUnlock()`: the phone's own lock-screen check, then the unlock again, answered with `window.__unlockDone(ok)` ([App structure](app-structure.md#bridge-contract-frozen)).
+- `deviceUid()` gives the page this phone's own id (32 hex), the same after signing out and in, so the server can tell it is the same phone. It is derived on the phone from ANDROID_ID and the package name (hashed) and kept apart from the sign-in data.
 - Background uploads may use a `device` token, which can only upload.
 
 ## Getting news from the server
@@ -17,9 +18,11 @@ order: 2
 - Phone notifications (AssistantX-Android `Notices.kt`): no Google services. The app polls `GET /v1/notices` with its saved cursor on the alarm-sync timer (inexact, about every 15 minutes) and when it opens; the first run only stores the cursor.
 
   Channels: normal (sound), quiet (`silent`: no sound or buzz), urgent (high). Tap opens the notice's `thread_id`. Nothing pops up while the app page is on screen (it shows them itself).
+
+  A notice with a `job_id` (a reminder, or the server's "Still to do: ..." repeat) has Snooze (`POST /v1/notices/{n}/snooze`) and Done (`POST /v1/notices/{n}/done` with `{}`). Either one that fails leaves a tap-to-retry notice.
 - While the location service runs, `NoticeStream.kt` keeps `GET /v1/events` open for instant notices and `fences.changed`.
 - Alarms are copied into Android's alarm clock (`Alarms.kt`); `alarm.ring` and `alarm.stopped` keep devices in step.
-- Phone actions are fetched with `GET /v1/phone/actions` and answered with `POST /v1/phone/actions/{id}` ([phone](../plugins/phone.md)).
+- Phone actions are fetched with `GET /v1/phone/actions` and answered with `POST /v1/phone/actions/{id}` ([phone](../plugins/phone.md)). `screenshot` answers with `{"ok":true,"image":"<base64 JPEG>","mime":"image/jpeg","width":w,"height":h}` after the user's yes ([Look at the screen](app-structure.md#look-at-the-screen)). While the voice card waits for a turn and the event stream is not open, it fetches phone actions every 2 s.
 - Battery: the events stream keep-alive is 55 s (was 15 s); the phone's 15-minute check is a re-arming `setAndAllowWhileIdle` alarm (the old inexact repeating alarm was put off for hours in Doze); location slows to 15 minutes after three points within 150 m.
 
 ## Finding the server (connect screen)
@@ -49,6 +52,8 @@ The page calls `NA.scanLan()` and gets `window.__lanFound(json)` for each server
 | `POST /v1/detected` | `Detect` | [Location](../architecture/location.md), Noticing |
 | `POST /v1/automations/notify`, `GET /v1/automations/watch` | `NotifyListener` | [Scheduler and notices](../architecture/scheduler-and-notices.md) |
 | `POST /v1/signals` | `Woke` | [Mind](../architecture/mind.md) |
+| `POST /v1/calendar/phone`, `DELETE /v1/calendar/phone` | `CalendarSync` | [App structure](app-structure.md) |
+| `POST /v1/notices/{n}/done`, `/snooze`, `/feedback` | `NoticeAction` (in `Notices.kt`) | this page |
 | `GET /v1/app/version`, `GET /v1/app/apk` | `Updater` | [Updates](updates-and-release.md) |
 | `POST /v1/threads/{id}/messages {live}`, `GET,POST /v1/speech` | `AssistActivity` | [Voice](../architecture/voice.md) |
 

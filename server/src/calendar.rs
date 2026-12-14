@@ -17,7 +17,15 @@ CREATE TABLE IF NOT EXISTS calendar_events (
   remind TEXT NOT NULL DEFAULT '[]', outside INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
   created TEXT NOT NULL, updated TEXT NOT NULL, skip TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS phone_events (
+  uid TEXT PRIMARY KEY, title TEXT NOT NULL, begin INTEGER NOT NULL, end INTEGER NOT NULL, all_day INTEGER NOT NULL DEFAULT 0,
+  location TEXT, calendar TEXT
+);
+CREATE INDEX IF NOT EXISTS phone_events_begin ON phone_events (begin);
 "#;
+
+/// At most this many events from the phone's calendars are kept (the phone sends about two weeks).
+pub const PHONE_MAX: usize = 600;
 
 const REPEATS: &[&str] = &["none", "day", "week", "weekdays", "month", "year"];
 /// Upcoming events shown in the index.
@@ -399,6 +407,8 @@ pub fn list_with(app: &App, from: Option<&str>, to: Option<&str>, query: Option<
         .filter(|e| q.as_ref().is_none_or(|q| e.title.to_lowercase().contains(q) || e.location.as_deref().unwrap_or("").to_lowercase().contains(q) || e.notes.as_deref().unwrap_or("").to_lowercase().contains(q)))
         .flat_map(|e| occurrences(e, from_utc, to_utc, 200, with_skipped))
         .collect();
+    // The phone's own calendars, read only, beside the assistant's events.
+    items.extend(phone_items(app, from_utc, to_utc, q.as_deref()));
     items.sort_by(|a, b| a["start"].as_str().cmp(&b["start"].as_str()));
     items.truncate(200);
     Ok(json!({ "from": scheduler::local_str(app, from_utc), "to": scheduler::local_str(app, to_utc), "timezone": app.cfg.timezone, "events": items }))
@@ -432,9 +442,137 @@ fn find_one(app: &App, words: Option<&str>) -> Result<String, String> {
     };
     match hits.as_slice() {
         [one] => Ok(one.id.clone()),
-        [] => Err(format!("no event matches '{w}'. Use find_events to look it up.")),
+        // Only in a calendar on the phone: say it can be read, not changed, here.
+        [] => match phone_matches(app, &w).as_slice() {
+            [] => Err(format!("no event matches '{w}'. Use find_events to look it up.")),
+            [one, ..] => Err(phone_read_only(one)),
+        },
         many => Err(format!("more than one event matches '{w}': {}. Call again with the id.", many.iter().take(5).map(|e| format!("{} ({})", e.title, e.id)).collect::<Vec<_>>().join(", "))),
     }
+}
+
+// ---------------- the phone's own calendars (read only) ----------------
+// The Android app can send the events of the calendars on the phone (school, sports, shared family calendars) for
+// about the next two weeks. They are kept as they came, shown beside the assistant's own events in every list, the
+// index, the morning brief and leave-now alerts, and never changed here: the phone's calendar app owns them. Titles
+// come from other people's invitations too, so they are outside content.
+
+/// One event from the phone, checked. `begin`/`end` are epoch milliseconds; an all-day event's are UTC midnights.
+fn phone_event(e: &Value) -> Result<PhoneRow, String> {
+    let uid = e["uid"].as_str().map(str::trim).filter(|u| !u.is_empty() && u.len() <= 80 && u.chars().all(|c| c.is_ascii_alphanumeric() || ":-_.".contains(c)))
+        .ok_or("each event needs a uid of up to 80 letters, digits, : - _ or .")?;
+    let title = util::clean_line(e["title"].as_str().unwrap_or(""), 40).chars().take(200).collect::<String>();
+    let title = if title.trim().is_empty() { "(no title)".to_string() } else { title };
+    let ms = |k: &str| e[k].as_f64().filter(|v| v.is_finite()).map(|v| (v / 1000.0).floor() as i64);
+    let begin = ms("begin").ok_or("each event needs begin (epoch milliseconds)")?;
+    let all_day = e["all_day"].as_bool().unwrap_or(false);
+    let end = ms("end").unwrap_or(begin + if all_day { 86_400 } else { 3600 }).max(begin);
+    let short = |k: &str, n: usize| e[k].as_str().map(|s| util::clean_line(s, 30).chars().take(n).collect::<String>()).filter(|s| !s.trim().is_empty());
+    Ok((uid.to_string(), title, begin, end, all_day, short("location", 200), short("calendar", 60)))
+}
+
+/// `POST /v1/calendar/phone`: the phone's events for its window replace the ones it sent before.
+pub fn phone_replace(app: &App, body: &Value) -> Result<Value, String> {
+    let list = body["events"].as_array().ok_or("events is a list")?;
+    if list.len() > PHONE_MAX {
+        return Err(format!("at most {PHONE_MAX} events; send the soonest ones"));
+    }
+    let rows = list.iter().map(phone_event).collect::<Result<Vec<_>, _>>()?;
+    let calendars: std::collections::BTreeSet<String> = rows.iter().filter_map(|r| r.6.clone()).collect();
+    {
+        let mut c = app.db.lock();
+        let tx = c.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM phone_events", []).map_err(|e| e.to_string())?;
+        for (uid, title, begin, end, all_day, location, calendar) in &rows {
+            tx.execute("INSERT OR REPLACE INTO phone_events (uid, title, begin, end, all_day, location, calendar) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![uid, title, begin, end, *all_day as i64, location, calendar]).map_err(|e| e.to_string())?;
+        }
+        let state = json!({ "synced": util::now_iso(), "count": rows.len(), "calendars": calendars, "tz": body["tz"].as_str().map(|t| util::clean_line(t, 3)) });
+        tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('calendar.phone', ?1)", [state.to_string()]).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    app.force_index();
+    eprintln!("calendar: the phone sent {} event(s) from {} calendar(s)", rows.len(), calendars.len());
+    Ok(json!({ "ok": true, "stored": rows.len() }))
+}
+
+/// `DELETE /v1/calendar/phone`: the user switched it off on the phone. Everything it sent is gone.
+pub fn phone_clear(app: &App) -> Value {
+    let n = app.db.lock().execute("DELETE FROM phone_events", []).unwrap_or(0);
+    let _ = app.db.lock().execute("DELETE FROM settings WHERE key = 'calendar.phone'", []);
+    app.force_index();
+    eprintln!("calendar: the phone's calendars were switched off ({n} event(s) removed)");
+    json!({ "ok": true, "removed": n })
+}
+
+/// `GET /v1/calendar/phone`: is the phone sending its calendars, how many events, which calendars, when last.
+pub fn phone_state(app: &App) -> Value {
+    let state: Option<String> = app.db.lock().query_row("SELECT value FROM settings WHERE key = 'calendar.phone'", [], |r| r.get(0)).ok();
+    match state.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
+        Some(mut v) => { v["on"] = json!(true); v }
+        None => json!({ "on": false, "count": 0, "calendars": [] }),
+    }
+}
+
+type PhoneRow = (String, String, i64, i64, bool, Option<String>, Option<String>);
+
+fn phone_rows(app: &App, from_utc: i64, to_utc: i64) -> Vec<PhoneRow> {
+    let c = app.db.lock();
+    let Ok(mut st) = c.prepare("SELECT uid, title, begin, end, all_day, location, calendar FROM phone_events WHERE end > ?1 AND begin < ?2 ORDER BY begin LIMIT 400") else { return vec![] };
+    // Widened by a day: an all-day event is a UTC date, compared below as a local one.
+    st.query_map(params![from_utc - 86_400, to_utc + 86_400], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)? != 0, r.get(5)?, r.get(6)?)))
+        .map(|x| x.flatten().collect()).unwrap_or_default()
+}
+
+/// A phone event as local seconds (as if UTC) and its length. An all-day event's date is the same date here.
+fn phone_local(app: &App, r: &PhoneRow) -> (i64, i64) {
+    let len = (r.3 - r.2).max(if r.4 { 86_400 } else { 0 });
+    if r.4 { (r.2.div_euclid(86_400) * 86_400, len) } else { (r.2 + scheduler::zone(&app.cfg.timezone).offset_at(r.2), len) }
+}
+
+fn phone_json(app: &App, r: &PhoneRow) -> Value {
+    let (l, len) = phone_local(app, r);
+    json!({ "event_id": format!("phone:{}", r.0), "title": r.1, "day": crate::recall::day_label(l.div_euclid(86_400)), "when": when_words(l, len, r.4),
+        "start": fmt_local(l, r.4), "end": fmt_local(l + len, r.4 && len % 86_400 == 0), "all_day": r.4, "location": r.5, "repeat": "none",
+        "outside": true, "skipped": false, "source": "phone", "calendar": r.6, "read_only": true })
+}
+
+/// The phone's events that overlap `[from_utc, to_utc)`, as list items, filtered by `q` (title, place or calendar).
+fn phone_items(app: &App, from_utc: i64, to_utc: i64, q: Option<&str>) -> Vec<Value> {
+    let z = scheduler::zone(&app.cfg.timezone);
+    phone_rows(app, from_utc, to_utc).iter()
+        .filter(|r| {
+            let (l, len) = phone_local(app, r);
+            let start = if r.4 { z.local_to_utc(l) } else { r.2 };
+            start + len.max(1) > from_utc && start < to_utc
+        })
+        .filter(|r| q.is_none_or(|q| [Some(&r.1), r.5.as_ref(), r.6.as_ref()].into_iter().flatten().any(|s| s.to_lowercase().contains(q))))
+        .map(|r| phone_json(app, r))
+        .collect()
+}
+
+/// Phone events whose title has all the words of `w` (for "move my swim practice").
+fn phone_matches(app: &App, w: &str) -> Vec<Value> {
+    let now = util::unix_now();
+    let keys: Vec<&str> = w.split(|c: char| !c.is_alphanumeric()).filter(|k| k.chars().count() >= 3).collect();
+    if keys.is_empty() {
+        return vec![];
+    }
+    phone_rows(app, now - 86_400, now + 30 * 86_400).iter()
+        .filter(|r| { let t = r.1.to_lowercase(); keys.iter().all(|k| t.contains(k)) })
+        .map(|r| phone_json(app, r)).collect()
+}
+
+fn phone_read_only(e: &Value) -> String {
+    format!("\"{}\" is in a calendar on the phone ({}). It can be read here but not changed: ask the user to change it in the phone's calendar app. To add something of your own, use add_event.",
+        e["title"].as_str().unwrap_or("That event"), e["calendar"].as_str().unwrap_or("phone calendar"))
+}
+
+fn phone_get(app: &App, id: &str) -> Option<Value> {
+    let uid = id.strip_prefix("phone:")?;
+    let r: PhoneRow = app.db.lock().query_row("SELECT uid, title, begin, end, all_day, location, calendar FROM phone_events WHERE uid = ?1", [uid],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)? != 0, r.get(5)?, r.get(6)?))).ok()?;
+    Some(phone_json(app, &r))
 }
 
 
@@ -606,6 +744,14 @@ pub fn tool(app: &App, outside: bool, tool: &str, a: &Value) -> Result<Value, St
         }
     }
     let a = &aa;
+    // An event from the phone's calendars: it can be read, never changed here.
+    if let Some(e) = phone_get(app, given) {
+        return match tool {
+            "get_event" => Ok(e),
+            "list_events" | "find_events" | "agenda" | "add_event" | "quick_add" => Err("give no id for this tool".into()),
+            _ => Err(phone_read_only(&e)),
+        };
+    }
     // Small models change "my dentist appointment" without looking up its id first. With no
     // known id, an event whose title matches `title`, `query` or `event` (one match only) is used.
     let resolved;

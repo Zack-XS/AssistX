@@ -78,6 +78,9 @@ src/nodes.rs             connected computers: node tokens, long-poll work queue 
 src/phone.rs             phone actions queue (call, text, open_app, timers, directions) and the shared/photo text split
 src/models.rs            model profiles (local 4B/9B/reasoning, NIM, Gemini, OVH), auto mode, `use_bigger_model` (docs/12)
 src/lumo.rs              Proton Lumo through a loopback browser bridge (AGENT_LUMO_URL), written tool calls, cool-down to the local model (docs/12)
+src/acp.rs               Kiro over ACP: one `kiro-cli acp` process, one session per turn, native tool calls, pictures (docs/kiro-model.md)
+src/mcp.rs               the turn's tools as an MCP server for Kiro (`POST /v1/mcp`, per-session secret)
+src/attachments.rs       pictures and text files: checked by their bytes, kept in the encrypted DB, `image_data` for models that see
 node/                    agent-node, the program a computer runs (macOS, Windows, Linux)
 src/tz.rs                time zones from the system tz database (DST-safe schedules)
 src/export.rs            export zip, undo
@@ -117,10 +120,12 @@ Reports: `POST /v1/threads/{id}/report {note?}` ("Send log" in the app; any toke
 Audit (docs/13): `GET /v1/audit/review` · `GET /v1/audit/turns/{id}` · `POST /v1/notices/{n}/feedback`
 Auto reports (docs/13): a plugin tool failing 3 times in 24 h, or an attended turn ending on an error, writes a report itself (`auto: true`, note `auto: <tool> failed N times: ...`, one per tool or error code a day, `src/autoreport.rs`); `GET /v1/reports?auto=1` lists only those; `AGENT_AUTO_REPORTS=off`
 Model tests (docs/12): `POST /v1/evals/run {cloud?, profiles?, only?}` · `GET /v1/evals` · `GET /v1/evals/{id}` (owner; `src/eval.rs`, cases `evals/cases.json` + the smoke ten; results in the encrypted database (table `eval_runs`); CLI `agent-core eval [--cloud] [--server URL --token-file F]`; on the server `assistantx-eval`, token in `~/.config/assistantx/eval.token` on the Mac)
-Notices: `POST /v1/notices/{n}/snooze` · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
+Notices: `POST /v1/notices/{n}/snooze` · `POST /v1/notices/{n}/done` (a reminder and its repeats count as done; `until_done` reminders stop coming again) · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
 Speech: `GET,POST /v1/speech` (`{text}` in, WAV out; the Kokoro voice of the service at `AGENT_TTS_URL`, loopback only, always engine `kokoro`; 503 when unset)
 Alarms, sounds: `GET /v1/alarms/ringing` · `POST /v1/alarms/snooze|dismiss` · `GET /v1/sounds` · `GET,PUT,DELETE /v1/sounds/{name}`
-Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}`
+Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}` · `GET,POST,DELETE /v1/calendar/phone` (the phone's own calendars, read only here)
+Attachments: `POST /v1/attachments {data, mime?, name?, source?}` · `GET /v1/attachments/{id}` (pictures and text files; a message names them with `attachments: [id]`)
+Kiro's tools: `POST /v1/mcp` (MCP for one live Kiro session; its bearer is that session's own secret, never an account token; src/mcp.rs)
 Lists: `GET,POST /v1/lists` · `GET,PATCH,DELETE /v1/lists/{id}` · `POST /v1/lists/{id}/items` · `PATCH,DELETE /v1/lists/{id}/items/{item}` · `POST /v1/lists/{id}/clear` · `GET /v1/lists/{id}/text` (plain text; the app shares it through Android's share sheet, `NativeApp.shareText`)
 Location (docs/10): `GET /v1/location/fences` · `POST /v1/location/transitions` (phone geofences) · `POST,GET /v1/location/points` · `GET /v1/location/now` · `GET /v1/location/visits` · `GET,POST /v1/places` · `GET,PATCH,DELETE /v1/places/{id}`
 Noticing (docs/10, `src/detect.rs`): `POST /v1/detected {items}` (phone, device token ok) · `GET /v1/detected` · `GET,PATCH /v1/detected/settings` (switches leave_home, gym, parcel, bill, plan; device may GET)
@@ -157,6 +162,7 @@ Other: `GET /v1/health` · `GET,PATCH /v1/config` · `GET /v1/export` · `GET,PO
 | computers | core | list_devices, info, list, stat, read, search / write, mkdir, copy, move, delete | Runs on a computer with agent-node, inside its allowed folders; key folders always refused; `--read-only` on the computer refuses all changes. |
 | phone | core | open_app, set_timer, set_phone_alarm, navigate_to / call, text | Done by the Android app (`src/phone.rs`, queue `phone_actions`). Only opens screens: the dialer or a filled-in text, the user presses call or send. Contact names are looked up on the phone. App in the background: a notification to tap. No answer in 20 s: `sent_to_phone`. |
 | plugin-maker | core | start_build / — | Starts a build-mode turn; the draft needs the owner. |
+| screen | core + Android | look / — | One picture of the phone's screen (phone action `screenshot`); Android's share prompt asks every time. Refused when nobody watches, after outside content, or when the model cannot see. |
 | memory-tools | core | remember (person, place, thing), list_disputed / set_status | Guide for bigger memory work. `remember` is also dreaming's `dream_remember`. |
 
 ## Gaps against the docs (fix later)

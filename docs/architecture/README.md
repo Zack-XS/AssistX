@@ -17,6 +17,7 @@ The server is one Rust program. Start with the parts picture in [What AssistX is
 | [Memory](memory.md) | Stores, trust, folders, profiles, search, forget |
 | [Memory queries](memory-queries.md) | Labels, filters, paging, the overview, `about`, "my mom" |
 | [Recipes](recipes.md) | Saved multi-step runs |
+| [Attachments](attachments.md) | Pictures and files for models that can see; the screen skill |
 | [Plugin format](plugins.md) | `plugin.yaml`, tags, tools, sandbox |
 | [Scheduler and notices](scheduler-and-notices.md) | Jobs, alarms, tasks, notices |
 | [Voice](voice.md) | Live mode, speech |

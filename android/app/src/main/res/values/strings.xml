@@ -168,4 +168,18 @@
     <string name="voice_send_desc">Send</string>
     <string name="voice_sound_desc">Sound</string>
     <string name="voice_hide_keyboard">Hide keyboard</string>
+    <!-- Unlock with the phone's lock screen after a server restart (MainActivity.confirmUnlock). -->
+    <string name="unlock_title">Unlock your assistant</string>
+    <string name="unlock_subtitle">Your server restarted. Confirm it\'s you to open your account.</string>
+    <string name="notice_done_failed">Could not mark it done. Tap to try again.</string>
+    <!-- The phone's calendars (CalendarSync). Shown by the page as the switch's error line. -->
+    <string name="cal_err_denied">Calendar access was not allowed.</string>
+    <string name="cal_err_permission">Calendar access is off. Allow it in the app\'s settings to read your calendars.</string>
+    <string name="cal_err_read">Could not read the phone\'s calendars.</string>
+    <string name="cal_err_offline">Could not reach your server. It tries again later.</string>
+    <string name="cal_err_server">Your server did not take the calendar (%1$d). It tries again later.</string>
+    <!-- "What's on my screen?" (ScreenShot, ScreenCaptureService). -->
+    <string name="shot_note_title">Your assistant wants to see your screen. Tap to share it.</string>
+    <string name="ch_screen_share">Screen sharing</string>
+    <string name="shot_fgs_title">Sharing your screen once</string>
 </resources>

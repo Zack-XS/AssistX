@@ -38,6 +38,15 @@ class SafetyTest {
     }
 
     @Test
+    fun phoneActionIdsArePlain() {
+        assertEquals("pact_01HZX9", Safety.actionId("pact_01HZX9"))
+        assertNull(Safety.actionId("pact_1/../../v1/tokens"))
+        assertNull(Safety.actionId("pact 1"))
+        assertNull(Safety.actionId(""))
+        assertNull(Safety.actionId("p".repeat(81)))
+    }
+
+    @Test
     fun noticeTextIsCapped() {
         assertEquals("abcde", Safety.text("abcdefgh", 5))
         assertEquals("short", Safety.text("short", 2000))

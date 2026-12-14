@@ -4,13 +4,15 @@
 //!    dreaming from current, user-said, non-sensitive facts) and the next few upcoming dates.
 //! 2. **Search rule.** `CUES` is the one list of phrases that mean "this may be in memory" ("when is",
 //!    "last time", "my mom", ...). The turn rules tell the model to search on them, and the core adds
-//!    a short hint to a chat message that matches one, or names a known person, place or thing. The
-//!    hint names what matched; it never carries memory text.
-//! 3. **One retry.** A hinted turn that answers without `search_memory` is asked once to search and
-//!    answer again (src/engine.rs). Each hinted turn logs `memory.search_check` for the review pack.
+//!    a short hint to a chat message that matches one, or names a known person, place or thing.
+//! 3. **Memory up front.** For a hinted message the core runs the same search the model would (`prefetch`) and
+//!    puts up to five matching entries under the hint, so the model starts out knowing what memory holds and
+//!    needs no search step for most questions. Sensitive entries stay vague; outside-trust lines stay wrapped.
+//! 4. **One retry.** A hinted question whose hint found nothing, answered without `search_memory`, is asked once
+//!    to search and answer again (src/engine.rs). Each hinted turn logs `memory.search_check` for the review pack.
 
-use crate::App;
 use crate::memory::{self, Entry};
+use crate::{App, util};
 
 /// Phrases that mean the answer may be in memory. Matched on word edges, lower case.
 pub const CUES: &[&str] = &[
@@ -174,6 +176,77 @@ pub fn is_question(text: &str) -> bool {
 /// The hint for the latest chat message, using what memory holds now.
 pub fn hint(app: &App, text: &str) -> Option<String> {
     hint_for(text, &known_names(&memory::known_name_entries(&app.db)))
+}
+
+/// Most entries the core hands the model with the first step.
+pub const PREFETCH_MAX: usize = 5;
+
+/// Memory that matches a hinted chat message, found by the core before the model starts, so the model knows what
+/// memory holds without spending a step (and seconds) on a search. Up to `PREFETCH_MAX` entries, as one block that
+/// rides after the user's message: plain labels and the summary (sensitive entries stay vague, as in search results).
+/// Only what the user or the assistant said: outside-trust entries are left for `search_memory`, whose result marks
+/// the turn as holding outside content (so the gate asks first), which a block that is never stored could not do.
+/// Returns the block and how many entries it holds.
+pub fn prefetch(app: &App, text: &str) -> Option<(String, usize)> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let names = names_in(text, &known_names(&memory::known_name_entries(&app.db)));
+    let mut queries: Vec<String> = names.into_iter().take(2).collect();
+    queries.push(text.chars().take(200).collect());
+    let q = crate::memory_query::from_args(&serde_json::json!({ "queries": queries, "limit": PREFETCH_MAX }), &app.cfg.timezone).ok()?;
+    let page = crate::memory_query::run(app, &q);
+    // Only entries that share a real word with the message (or one of its names): a search on a whole sentence also
+    // finds entries that only share "my" or "the", and those would be noise in every prompt.
+    let words = content_words(text);
+    let found_names: Vec<String> = names_in(text, &known_names(&memory::known_name_entries(&app.db))).iter().map(|n| lower(n)).collect();
+    let relevant = |e: &Entry| {
+        let hay = lower(&format!("{} {} {} {}", e.title, e.summary, e.people.join(" "), e.topic_path));
+        found_names.iter().any(|n| has_words(&hay, n)) || words.iter().any(|w| has_words(&hay, w))
+    };
+    let hits: Vec<&Entry> = page.items.iter().filter(|e| e.status != "outdated" && e.source_trust != "outside" && relevant(e)).take(PREFETCH_MAX).collect();
+    if hits.is_empty() {
+        return None;
+    }
+    let line = |e: &Entry| -> String {
+        let l = crate::memory_query::label(e);
+        let summary: String = l["summary"].as_str().unwrap_or("").chars().take(300).collect();
+        format!("- {} \"{}\" ({}; said by {}; {}; updated {}): {}", l["id"].as_str().unwrap_or(""), e.title, e.topic_path, l["said_by"].as_str().unwrap_or(""), l["sure"].as_str().unwrap_or(""), l["updated"].as_str().unwrap_or(""), summary)
+    };
+    let mut block = String::from("[core] Memory that may help, found by the core for this message (newer facts win; `load` an id for the whole entry):\n");
+    for e in &hits {
+        block.push_str(&util::clean_line(&line(e), 120));
+        block.push('\n');
+    }
+    Some((block, hits.len()))
+}
+
+/// The words of a message worth matching on: four letters or more, not a common word.
+fn content_words(text: &str) -> Vec<String> {
+    const COMMON: &[&str] = &["what", "when", "where", "which", "whose", "does", "have", "with", "that", "this", "there", "their", "they",
+        "from", "your", "about", "would", "could", "should", "will", "please", "tell", "give", "many", "much", "some", "then", "than",
+        "them", "these", "those", "into", "onto", "just", "like", "also", "need", "want", "know", "first", "last", "next", "every",
+        "thing", "things", "make", "find", "show", "today", "tomorrow", "week", "answer", "saved", "notes", "note", "remember"];
+    let mut out: Vec<String> = Vec::new();
+    for w in lower(text).split(|c: char| !c.is_alphanumeric()) {
+        let w = w.trim_end_matches("'s");
+        if w.chars().count() >= 4 && !COMMON.contains(&w) && !out.iter().any(|o| o == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
+}
+
+/// The hint once the core has searched for the model (`prefetch` found something): answer from it when it covers the
+/// question, search only for more. The review rules stay.
+pub fn hint_with_memory(hint: &str, found: &str) -> String {
+    let why = hint.strip_prefix("[core] Memory check: ").and_then(|h| h.split(". Call search_memory").next()).unwrap_or("this message may be about memory");
+    format!(
+        "[core] Memory check: {why}. The core already searched memory for this message; what it found is below. Answer from it when it covers the question. \
+         Call search_memory or about only to look for more (other words, another person) or when nothing below fits; never say you do not know without one search. \
+         Review it: newer facts win, a `done` date is past, `outside` facts are what a source said, and a newer fact that says moved, now or changed replaces the older one.\n{found}"
+    )
 }
 
 const WEEKDAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];

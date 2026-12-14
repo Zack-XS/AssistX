@@ -30,10 +30,21 @@ pub struct Request {
     /// What the turn is for, so an adapter may tune itself: `Purpose::Chat` (a person is waiting),
     /// `Purpose::Deep` (dreaming), `Purpose::Background` (jobs, triggers, everything else).
     pub purpose: Purpose,
-    /// OpenAI chat format: {role, content, tool_calls?, tool_call_id?}
+    /// OpenAI chat format: {role, content, tool_calls?, tool_call_id?}. A message may also carry `images`
+    /// (attachment ids); for an adapter that can see (`Adapter::vision`) the engine adds `image_data`
+    /// (`[{mime, data}]`, base64) to the newest ones, else it says in words that an image is not shown.
     pub messages: Vec<Value>,
     /// OpenAI function tool definitions.
     pub tools: Vec<Value>,
+    /// The turn this step belongs to, so an adapter that keeps a session across steps (Kiro over ACP) finds it.
+    /// Empty for one-off calls (summaries, tests).
+    pub turn: String,
+    /// The loaded items (plugin guides, memory entries, skills) as they appear at the end of `system`, one text each,
+    /// so an adapter that sent `system` once can pass on only what was loaded since.
+    pub loaded: Vec<String>,
+    /// Every usable plugin tool as its own function (`<plugin>__<tool>`), for adapters that call tools natively
+    /// (`Adapter::wants_plugin_tools`). The engine runs one as `run_plugin_tool`.
+    pub plugin_tools: Vec<Value>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,6 +67,20 @@ pub trait Adapter: Send + Sync {
         let _ = (on_text, on_note);
         self.chat(req)
     }
+    /// Can this model see images (`image_data` on messages)? Only then does the engine hand them over.
+    fn vision(&self) -> bool {
+        false
+    }
+    /// Does this adapter want every plugin tool as its own function (`Request::plugin_tools`)?
+    fn wants_plugin_tools(&self) -> bool {
+        false
+    }
+}
+
+/// Splits a flat plugin tool name (`calendar__add_event`) into plugin and tool.
+pub fn split_plugin_tool(name: &str) -> Option<(&str, &str)> {
+    let (p, t) = name.split_once("__")?;
+    (!p.is_empty() && !t.is_empty()).then_some((p, t))
 }
 
 /// The assistant message to store in history, in the same chat format.

@@ -29,6 +29,17 @@
         <item name="android:windowAnimationStyle">@style/VoiceWindowAnim</item>
     </style>
 
+    <!-- The screen-share prompt's host: nothing of it shows, so the picture is of what is under it. -->
+    <style name="Theme.Capture" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <!-- Only fades: the voice screen never slides in or out. -->
     <style name="VoiceWindowAnim" parent="@android:style/Animation">
         <item name="android:windowEnterAnimation">@android:anim/fade_in</item>

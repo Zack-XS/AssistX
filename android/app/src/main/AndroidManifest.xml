@@ -21,6 +21,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- "What's on my screen?": one picture of the screen, after Android's own share prompt each time (ScreenShot.kt). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- Where you go (docs/10): while Location is on, about every 5 minutes, sent to your own server. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -45,6 +47,8 @@
          timers and alarms go into the phone's clock app. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Your calendars on the phone (school, sport, shared ones): read only, the next two weeks, when you turn it on (CalendarSync.kt). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -96,7 +100,7 @@
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
-            <!-- Share to the app: text and links go into a new chat; photos are read on the phone, only the text is sent. -->
+            <!-- Share to the app: text and links go into a new chat; photos are read on the phone, and go as a small picture only when the page can take one (SharedImage.kt). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -217,6 +221,20 @@
             android:name=".RingService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- The screen-share prompt for the "screenshot" phone action: see-through, no animation, not in Recents,
+             its own task so opening it never brings the app's main screen forward. -->
+        <activity
+            android:name=".ScreenCaptureActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|fontScale|keyboardHidden|layoutDirection|locale"
+            android:theme="@style/Theme.Capture" />
+        <!-- Holds the screen share for about a second: one frame, then it stops itself. -->
+        <service
+            android:name=".ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <activity
             android:name=".RingActivity"
             android:exported="false"

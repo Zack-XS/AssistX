@@ -91,6 +91,7 @@ async fn serve_accounts(cfg: Config) {
     }
     let _ = sandbox;
     let addr = hub.cfg.bind_addr();
+    agent_core::acp::set_mcp_base(&hub.cfg.bind, hub.cfg.port);
     let listener = match tokio::net::TcpListener::bind(&addr).await {
         Ok(l) => l,
         Err(e) => {
@@ -167,6 +168,7 @@ async fn serve() {
     if let Some(path) = new_token {
         println!("first run: owner token written to {path} (mode 0600)");
     }
+    agent_core::acp::set_mcp_base(&app.cfg.bind, app.cfg.port);
     let listener = match tokio::net::TcpListener::bind(app.cfg.bind_addr()).await {
         Ok(l) => l,
         Err(e) => {

@@ -148,6 +148,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/sounds", get(list_sounds))
         .route("/v1/sounds/{name}", get(get_sound).put(put_sound).delete(delete_sound).layer(axum::extract::DefaultBodyLimit::max(crate::sounds::MAX_BYTES + 1024)))
         .route("/v1/calendar/events", get(list_events).post(add_event))
+        .route("/v1/calendar/phone", get(phone_calendar_state).post(phone_calendar_put).delete(phone_calendar_clear))
         .route("/v1/calendar/events/{id}", get(get_event).patch(update_event).delete(delete_event))
         .route("/v1/calendar/events/{id}/skip", post(skip_event_day))
         .route("/v1/jobs/{id}/skip", post(skip_job_day))
@@ -1409,6 +1410,25 @@ struct EventRange {
 
 async fn list_events(State(app): State<AppState>, axum::extract::Query(r): axum::extract::Query<EventRange>) -> ApiResult {
     crate::calendar::list_with(&app, r.from.as_deref(), r.to.as_deref(), r.q.as_deref(), r.skipped.as_deref() == Some("1")).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// The phone's own calendars (read only here): the app sends about two weeks of events; they replace what it sent before.
+async fn phone_calendar_put(State(app): State<AppState>, Extension(c): Extension<Caller>, Json(b): Json<Value>) -> ApiResult {
+    if !matches!(c.scope, Scope::Owner | Scope::Client) {
+        return Err(ApiError::scope());
+    }
+    crate::calendar::phone_replace(&app, &b).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+async fn phone_calendar_clear(State(app): State<AppState>, Extension(c): Extension<Caller>) -> ApiResult {
+    if !matches!(c.scope, Scope::Owner | Scope::Client) {
+        return Err(ApiError::scope());
+    }
+    ok(crate::calendar::phone_clear(&app))
+}
+
+async fn phone_calendar_state(State(app): State<AppState>) -> ApiResult {
+    ok(crate::calendar::phone_state(&app))
 }
 
 async fn add_event(State(app): State<AppState>, Json(b): Json<Value>) -> ApiResult {

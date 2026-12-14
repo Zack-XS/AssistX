@@ -3529,6 +3529,60 @@ fn until_done_is_checked_and_never_on_an_alarm() {
 }
 
 #[test]
+fn the_phones_calendars_show_beside_the_assistants_and_stay_read_only() {
+    let s = start("phonecal", json!([]));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let soon = (now + 2 * 3600) * 1000;
+    let day = ((now / 86_400) + 2) * 86_400 * 1000; // an all-day event: a UTC midnight
+    let events = json!([
+        { "uid": "41:1", "title": "Swim practice", "begin": soon, "end": soon + 3_600_000, "all_day": false, "location": "Pool", "calendar": "AHA Swim" },
+        { "uid": "42:2", "title": "Physics test", "begin": day, "end": day + 86_400_000, "all_day": true, "calendar": "School" },
+    ]);
+    let (code, v) = s.call("POST", "/v1/calendar/phone", Some(json!({ "from": now * 1000, "to": (now + 14 * 86_400) * 1000, "tz": "UTC", "events": events })));
+    assert_eq!((code, v["stored"].as_i64()), (200, Some(2)), "{v}");
+    let (_, st) = s.call("GET", "/v1/calendar/phone", None);
+    assert_eq!((st["on"].as_bool(), st["count"].as_i64()), (Some(true), Some(2)), "{st}");
+    assert!(st["calendars"].as_array().unwrap().iter().any(|c| c == "School"), "{st}");
+    // Listed beside the assistant's own events, read only and marked as outside content.
+    agent_core::calendar::add(&s.app, &json!({ "title": "Dentist", "start": agent_core::scheduler::local_str(&s.app, now + 3 * 3600) }), false).unwrap();
+    let (_, list) = s.call("GET", "/v1/calendar/events", None);
+    let evs = list["events"].as_array().unwrap();
+    let swim = evs.iter().find(|e| e["title"] == "Swim practice").expect("phone event listed");
+    assert_eq!((swim["source"].as_str(), swim["read_only"].as_bool(), swim["outside"].as_bool(), swim["calendar"].as_str()), (Some("phone"), Some(true), Some(true), Some("AHA Swim")), "{swim}");
+    assert!(evs.iter().any(|e| e["title"] == "Dentist"), "{list}");
+    let test = evs.iter().find(|e| e["title"] == "Physics test").expect("all-day phone event listed");
+    assert_eq!(test["all_day"], true);
+    let titles: Vec<&str> = evs.iter().map(|e| e["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, vec!["Swim practice", "Dentist", "Physics test"], "sorted by start");
+    // The index (next 24 hours) sees it, wrapped as outside content.
+    let line = agent_core::calendar::upcoming_line(&s.app).unwrap();
+    assert!(line.contains("Swim practice") && line.contains("<outside"), "{line}");
+    // The model can read it and find it, never change it.
+    let id = swim["event_id"].as_str().unwrap();
+    let got = agent_core::calendar::tool(&s.app, false, "get_event", &json!({ "id": id })).unwrap();
+    assert_eq!(got["title"], "Swim practice");
+    let e = agent_core::calendar::tool(&s.app, false, "update_event", &json!({ "id": id, "start": "2030-01-01 10:00" })).unwrap_err();
+    assert!(e.contains("phone's calendar app"), "{e}");
+    let e = agent_core::calendar::tool(&s.app, false, "delete_event", &json!({ "title": "swim practice" })).unwrap_err();
+    assert!(e.contains("phone's calendar app"), "found by its title too: {e}");
+    let found = agent_core::calendar::tool(&s.app, false, "find_events", &json!({ "query": "swim" })).unwrap();
+    assert_eq!(found["events"].as_array().unwrap().len(), 1, "{found}");
+    // Bad bodies are refused whole, and the old set stays.
+    for bad in [json!({ "events": [{ "uid": "a b", "title": "x", "begin": soon }] }), json!({ "events": [{ "uid": "ok", "title": "x" }] }), json!({ "events": "no" })] {
+        assert_eq!(s.call("POST", "/v1/calendar/phone", Some(bad.clone())).0, 400, "{bad}");
+    }
+    let many: Vec<Value> = (0..601).map(|i| json!({ "uid": format!("e{i}"), "title": "x", "begin": soon })).collect();
+    assert_eq!(s.call("POST", "/v1/calendar/phone", Some(json!({ "events": many }))).0, 400);
+    assert_eq!(s.call("GET", "/v1/calendar/phone", None).1["count"], 2);
+    // Switched off on the phone: all gone.
+    let (code, v) = s.call("DELETE", "/v1/calendar/phone", None);
+    assert_eq!((code, v["removed"].as_i64()), (200, Some(2)), "{v}");
+    let (_, list) = s.call("GET", "/v1/calendar/events", None);
+    assert!(list["events"].as_array().unwrap().iter().all(|e| e["source"] != "phone"), "{list}");
+    assert_eq!(s.call("GET", "/v1/calendar/phone", None).1["on"], false);
+}
+
+#[test]
 fn the_daily_and_nightly_reports_exist_once_and_stay_gone_when_cancelled() {
     let s = start("reports", json!([]));
     // The tests build the app by hand, so run the start-up step the server runs (twice: only once counts).

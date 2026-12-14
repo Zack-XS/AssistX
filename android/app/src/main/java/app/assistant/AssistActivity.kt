@@ -194,7 +194,7 @@ class AssistActivity : Activity() {
     /** The "still thinking" heartbeat: one soft low tick about every 1.4 s, never longer than 45 s. */
     private val beat = object : Runnable {
         override fun run() {
-            if (isFinishing || isDestroyed || android.os.SystemClock.uptimeMillis() > beatUntil) return
+            if (isFinishing || isDestroyed || shotHidden || android.os.SystemClock.uptimeMillis() > beatUntil) return
             buzz("beat")
             main.postDelayed(this, BEAT_MS)
         }
@@ -212,6 +212,43 @@ class AssistActivity : Activity() {
     /** How the last turn ended, for its buzz: confirm (an answer), reject (an error), attention (it needs a tap). */
     @Volatile private var outcome = "confirm"
     private fun failed(text: String): Pair<String, Boolean> { outcome = "reject"; return text to false }
+
+    // ---------- out of the picture for a screenshot ----------
+
+    /** Hidden while the phone takes a picture of the screen (the "screenshot" phone action). */
+    private var shotHidden = false
+
+    private val shotCard = object : ScreenShot.Card {
+        override fun hideForShot() {
+            shotHidden = true
+            stopBeat()
+            Sfx.stopLoop()
+            rootView.visibility = View.INVISIBLE // the window is see-through already: nothing of the card is left
+            glow.paused = true
+        }
+
+        override fun showAfterShot() {
+            if (!shotHidden) return
+            shotHidden = false
+            rootView.visibility = View.VISIBLE
+            glow.paused = !revealed
+            // Back to its thinking state: the loop and the heartbeat, while the turn still runs.
+            if (busy && answerText == getString(R.string.voice_thinking)) { Sfx.startLoop(this@AssistActivity); startBeat() }
+        }
+
+        override fun startShot(i: Intent) = startActivity(i)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ScreenShot.card = shotCard
+    }
+
+    override fun onPause() {
+        // The share prompt covers the card for a moment: it stays registered until the picture is taken.
+        if (!ScreenShot.busy) ScreenShot.dropCard(shotCard)
+        super.onPause()
+    }
 
     /** Opened by the wake word: a short buzz says it heard you. */
     private var fromWake = false
@@ -711,6 +748,7 @@ class AssistActivity : Activity() {
         Sfx.onFocusLost = null
         Sfx.stopLoop()
         stopBeat()
+        ScreenShot.dropCard(shotCard)
         pulse?.cancel()
         revealAnim?.cancel()
         stopSpeaking()

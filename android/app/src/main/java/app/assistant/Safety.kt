@@ -45,6 +45,9 @@ object Safety {
     /** Chat ids are short and plain, so they can never carry script or extra Intent data. */
     fun chatId(raw: String): String? = raw.takeIf { CHAT_ID.matches(it) }
 
+    /** Phone action ids (`pact_...`) go into an Intent extra and a URL path, so they are plain like chat ids. */
+    fun actionId(raw: String): String? = raw.takeIf { CHAT_ID.matches(it) }
+
     /** Notification text is capped before it reaches Android. */
     fun text(raw: String, max: Int): String = raw.take(max)
 }

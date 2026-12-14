@@ -23,6 +23,7 @@ import java.util.concurrent.Executors
  *
  * Each action only opens a screen: the dialer with the number, the messages app with the words,
  * an app, the clock app's timer or alarm, or directions. Nothing is dialled or sent by itself.
+ * `screenshot` goes to [ScreenShot]: one picture of the screen, after Android's own share prompt.
  * Contact names become numbers here, on the phone; the address book never goes to the server.
  *
  * Android does not let an app open screens from the background, so when the app is not in front
@@ -53,6 +54,8 @@ object PhoneActions {
         val items = try { JSONObject(text).optJSONArray("items") } catch (e: Exception) { null } ?: return
         for (i in 0 until items.length()) {
             val a = items.getJSONObject(i)
+            // A look at the screen waits for the user's yes: it has its own worker and answers by itself.
+            if (a.optString("tool") == "screenshot") { ScreenShot.request(ctx, a.optString("id")); continue }
             val out = try { run(ctx, a.optString("tool"), a.optJSONObject("args") ?: JSONObject()) } catch (e: Exception) {
                 JSONObject().put("ok", false).put("error", e.message ?: "it did not work")
             }

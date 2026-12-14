@@ -232,6 +232,7 @@ class MainActivity : ComponentActivity() {
         // The wake word comes back when the app opens (Android does not let a microphone service start from the background).
         if (prefs.getBoolean(WakeService.KEY_ON, false) && hasMic() && !WakeService.active) try { startForegroundService(Intent(this, WakeService::class.java)) } catch (e: Exception) { }
         HealthSync.listener = { runOnUiThread { js("window.__healthChanged&&__healthChanged()") } }
+        CalendarSync.listener = { j -> runOnUiThread { js("window.__calendarChanged&&window.__calendarChanged(${JSONObject.quote(j)})") } }
         // The app is on screen, so it may start even without "Allow all the time".
         if (prefs.getBoolean(LocationService.KEY_ON, false) && LocationService.allowed(this) && !LocationService.active) startLocation()
     }
@@ -364,6 +365,7 @@ class MainActivity : ComponentActivity() {
         if (System.currentTimeMillis() - Updater.lastCheck > 30 * 60 * 1000) Updater.check(this, true)
         Alarms.syncAsync(this)
         HealthSync.syncSoon(this)
+        CalendarSync.syncAsync(this) // sends only when the phone's calendars changed or 6 hours passed
         PhoneActions.pollAsync(this)
         Thread { NotifyListener.refresh(this) }.start()
     }
@@ -389,6 +391,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         CaptureService.listener = null
+        CalendarSync.listener = null
         PhoneActions.askContacts = null
         Updater.listener = null
         LanScan.cancel(report = false)
@@ -513,6 +516,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (requestCode == REQ_SETUP) { js("window.__setupChanged&&__setupChanged()"); return }
+        if (requestCode == REQ_CAL) {
+            if (CalendarSync.granted(this)) CalendarSync.setOn(this, true) else CalendarSync.denied(this)
+            return
+        }
         if (requestCode == REQ_HEALTH) { finishHealth(); return }
         if (requestCode == REQ_BG) { js("window.__locationChanged&&__locationChanged()"); return }
         if (requestCode != REQ_MIC) return
@@ -784,6 +791,15 @@ class MainActivity : ComponentActivity() {
                 js("window.__healthChanged&&__healthChanged()")
             }
         }.start()
+    }
+
+    // ---------- the phone's calendars ----------
+
+    /** On asks for calendar access first if needed; the answer comes back through onRequestPermissionsResult. */
+    private fun calendarSync(on: Boolean) {
+        if (!on) { CalendarSync.setOn(this, false); return }
+        if (!CalendarSync.granted(this)) { requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL); return }
+        CalendarSync.setOn(this, true)
     }
 
     // ---------- unlock with the lock screen ----------
@@ -1171,6 +1187,14 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface
         fun readPhoto() { runOnUiThread { choosePhoto() } }
+
+        /** Read the phone's own calendars (school, sport, shared ones) and send the next two weeks to the server. */
+        @JavascriptInterface
+        fun calendarSync(on: Boolean) { runOnUiThread { this@MainActivity.calendarSync(on) } }
+
+        /** `{"on":bool,"granted":bool,"count":int,"last_sync":"ISO or empty","error":"text or empty"}` */
+        @JavascriptInterface
+        fun calendarState(): String = CalendarSync.state(this@MainActivity)
     }
 
     companion object {
@@ -1185,6 +1209,7 @@ class MainActivity : ComponentActivity() {
         private const val REQ_SPEECH = 29
         private const val REQ_CAMERA = 27
         private const val REQ_PHOTO = 28
+        private const val REQ_CAL = 30
         const val EXTRA_THREAD = "thread_id"
         const val EXTRA_OPEN = "open"
         const val KEY_DEV_MODE = "dev_mode"

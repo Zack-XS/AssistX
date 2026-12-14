@@ -45,6 +45,8 @@
          timers and alarms go into the phone's clock app. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Your calendars on the phone (school, sport, shared ones): read only, the next two weeks, when you turn it on (CalendarSync.kt). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 

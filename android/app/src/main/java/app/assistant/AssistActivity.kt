@@ -123,6 +123,7 @@ class AssistActivity : Activity() {
             val thinking = v == getString(R.string.voice_thinking) && busy // a server reply with these words is a real answer
             if (thinking) {
                 Sfx.startLoop(this) // a soft loop while it works; it stops the moment words arrive
+                startBeat() // and a soft heartbeat on the motor, with the same life
                 glow.idle = 0.38f // a slow, brighter glow while it works
                 if (!animsOff()) pulse = android.animation.ObjectAnimator.ofFloat(answer, "alpha", 1f, 0.35f).apply {
                     duration = 1400; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
@@ -130,6 +131,7 @@ class AssistActivity : Activity() {
                 }
             } else {
                 Sfx.stopLoop()
+                stopBeat()
                 answer.alpha = 1f
                 answer.translationY = 0f
                 // Not announced here: the app's own voice reads the answer aloud (TalkBack would talk over it).
@@ -183,6 +185,37 @@ class AssistActivity : Activity() {
         android.transition.TransitionManager.beginDelayedTransition(column, tr)
     }
 
+    // ---------- haptics ----------
+
+    /** One buzz with the app's rules (the Vibration switch, screen on, no call, Do Not Disturb): [Haptics]. */
+    private fun buzz(kind: String) = Haptics.play(this, kind)
+
+    private var beatUntil = 0L
+    /** The "still thinking" heartbeat: one soft low tick about every 1.4 s, never longer than 45 s. */
+    private val beat = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || android.os.SystemClock.uptimeMillis() > beatUntil) return
+            buzz("beat")
+            main.postDelayed(this, BEAT_MS)
+        }
+    }
+
+    private fun startBeat() {
+        main.removeCallbacks(beat)
+        if (!Haptics.enabled(this)) return // the Vibration switch is off: not even a timer
+        beatUntil = android.os.SystemClock.uptimeMillis() + BEAT_MAX_MS
+        main.postDelayed(beat, BEAT_MS)
+    }
+
+    private fun stopBeat() = main.removeCallbacks(beat)
+
+    /** How the last turn ended, for its buzz: confirm (an answer), reject (an error), attention (it needs a tap). */
+    @Volatile private var outcome = "confirm"
+    private fun failed(text: String): Pair<String, Boolean> { outcome = "reject"; return text to false }
+
+    /** Opened by the wake word: a short buzz says it heard you. */
+    private var fromWake = false
+
     private var busy = false
     private var retries = 0
     private var attempt = -1
@@ -193,6 +226,7 @@ class AssistActivity : Activity() {
         super.onCreate(savedInstanceState)
         readAnimsOff()
         devMode = prefs.getBoolean(MainActivity.KEY_DEV_MODE, false)
+        fromWake = intent?.getBooleanExtra(EXTRA_WAKE, false) == true
         speechOn = prefs.getBoolean(MainActivity.KEY_VOICE_SPEECH, true)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
@@ -304,6 +338,7 @@ class AssistActivity : Activity() {
         if (revealed || isFinishing) return
         revealed = true
         glow.paused = false
+        if (fromWake) { fromWake = false; buzz("confirm") }
         if (animsOff()) {
             veil.alpha = 1f; column.alpha = 1f
             updateTurn()
@@ -339,6 +374,7 @@ class AssistActivity : Activity() {
     override fun finish() {
         if (isFinishing) { super.finish(); return }
         if (closing) return
+        stopBeat()
         Sfx.play(this, "live_end")
         if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(android.app.Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
         else @Suppress("DEPRECATION") { overridePendingTransition(0, 0) }
@@ -352,6 +388,7 @@ class AssistActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_WAKE, false) && revealed) buzz("confirm")
         if (!busy && micState == MicState.TALK && Alarms.token(this).isNotEmpty() && revealed) listen() // pressed again or said the wake word again: listen again
     }
 
@@ -384,6 +421,7 @@ class AssistActivity : Activity() {
                 if (t.isNullOrBlank()) { status(getString(R.string.voice_not_caught)); if (cb != null) { awaiting = null; cb(null) }; micState = MicState.TALK; return }
                 micState = MicState.THINKING // stays so until the answer is in (ask) or the question's reply is taken
                 heardText = t
+                buzz("click") // heard and sent
                 Speech.remember(this@AssistActivity, attempt)
                 if (cb != null) { awaiting = null; micState = MicState.TALK; heard.announceForAccessibility(t); cb(t); return } // an answer to a question the assistant asked
                 ask(t)
@@ -397,15 +435,15 @@ class AssistActivity : Activity() {
                 if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && retries++ < 2) {
                     main.postDelayed({ listen() }, 600); return
                 }
-                status(when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> getString(R.string.voice_not_heard)
-                    else -> getString(R.string.voice_cannot_listen, Speech.why(error))
-                })
+                val notHeard = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                status(if (notHeard) getString(R.string.voice_not_heard) else getString(R.string.voice_cannot_listen, Speech.why(error)))
+                if (!notHeard) buzz("reject")
                 awaiting?.let { awaiting = null; it(null) }
             }
             override fun onReadyForSpeech(p: Bundle?) {
                 ready = true
                 glow.burst() // the mic is open: flare
+                buzz("tick") // and a light tap: speak now
                 if (!startSounded) { startSounded = true; Sfx.play(this@AssistActivity, "live_start") } // the cue means "speak now"; once per screen
             }
             override fun onBeginningOfSpeech() {}
@@ -433,12 +471,14 @@ class AssistActivity : Activity() {
         // One announcement for the words and the wait, so the second never cuts the first.
         heard.announceForAccessibility(getString(R.string.voice_heard_thinking, text, getString(R.string.voice_thinking)))
         micState = MicState.THINKING
+        outcome = "confirm"
         io.execute {
-            val (reply, listenAfter) = try { send(text) } catch (e: Exception) { getString(R.string.voice_went_wrong) to false }
+            val (reply, listenAfter) = try { send(text) } catch (e: Exception) { failed(getString(R.string.voice_went_wrong)) }
             main.post {
                 busy = false
                 micState = MicState.TALK
                 answerText = reply
+                buzz(outcome)
                 speak(reply, listenAfter)
                 // The app's voice is silent when media volume is 0: then TalkBack reads the answer instead.
                 if (getSystemService(android.media.AudioManager::class.java)?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) { spokenByTalkBack = true; answer.announceForAccessibility(reply) }
@@ -556,48 +596,54 @@ class AssistActivity : Activity() {
         // First time, the chat was deleted (404), or it was archived from the chat list (409): start a new one.
         if (r.first == 404 || r.first == 409) {
             val (c, b) = call("POST", "/v1/threads", JSONObject().put("title", "Voice").toString())
-            if (c != 201) return (if (c == -1) getString(R.string.voice_no_server) else getString(R.string.voice_server_answered, c)) to false
+            if (c != 201) return failed(if (c == -1) getString(R.string.voice_no_server) else getString(R.string.voice_server_answered, c))
             thread = JSONObject(b).getString("id")
             prefs.edit().putString("voice_thread", thread).apply()
             r = post()
         }
-        if (r.first == -1) return getString(R.string.voice_no_server) to false
-        if (r.first != 202) return getString(R.string.voice_server_answered, r.first) to false
+        if (r.first == -1) return failed(getString(R.string.voice_no_server))
+        if (r.first != 202) return failed(getString(R.string.voice_server_answered, r.first))
         val turn = JSONObject(r.second).optString("turn_id")
         val until = System.currentTimeMillis() + 300_000 // a cold local model can take a while to load
         var listen = false
         var tries = 0
         var lost = 0
         var finished = false
+        var polled = 0L
         while (System.currentTimeMillis() < until) {
             Thread.sleep(800)
+            // A phone action of this turn (a screenshot, a timer) is fetched quickly even without the event stream.
+            if (!NoticeStream.connected && android.os.SystemClock.uptimeMillis() - polled >= 2000) {
+                polled = android.os.SystemClock.uptimeMillis()
+                PhoneActions.pollAsync(this)
+            }
             val (c, b) = Alarms.http(this, "GET", "/v1/turns/$turn")
-            if (c != 200) { if (++lost > 25) return getString(R.string.voice_lost) to false; continue }
+            if (c != 200) { if (++lost > 25) return failed(getString(R.string.voice_lost)); continue }
             lost = 0
             val t = JSONObject(b)
             when (t.optString("status")) {
                 "done", "error", "cancelled" -> {
                     listen = t.optBoolean("listen"); finished = true
                     // The model could not be reached: say it plainly (the server has the reason).
-                    if (t.optString("status") == "error") { val m = t.optJSONObject("error")?.optString("message").orEmpty(); if (m.isNotBlank() && m != "null") return m to false }
+                    if (t.optString("status") == "error") { val m = t.optJSONObject("error")?.optString("message").orEmpty(); if (m.isNotBlank() && m != "null") return failed(m) }
                     break
                 }
                 "waiting" -> {
                     // Waiting for a yes or an answer: ask out loud and listen, unless it must be a tap.
                     val a = pendingFor(turn) ?: continue
-                    if (!a.optBoolean("voice_ok")) return getString(R.string.voice_needs_tap) to false
-                    if (++tries > 4) return getString(R.string.voice_no_answer) to false
-                    if (!askAloud(a)) return getString(R.string.voice_no_answer_heard) to false
+                    if (!a.optBoolean("voice_ok")) { outcome = "attention"; return getString(R.string.voice_needs_tap) to false }
+                    if (++tries > 4) return failed(getString(R.string.voice_no_answer))
+                    if (!askAloud(a)) return failed(getString(R.string.voice_no_answer_heard))
                 }
             }
         }
-        if (!finished) return getString(R.string.voice_too_slow) to false
+        if (!finished) return failed(getString(R.string.voice_too_slow))
         // The newest page holds the newest messages: follow the cursor to the end.
         var cursor = ""
         var answer = ""
         while (true) {
             val (c, b) = Alarms.http(this, "GET", "/v1/threads/$thread/messages?limit=200" + (if (cursor.isEmpty()) "" else "&cursor=$cursor"))
-            if (c != 200) return getString(R.string.voice_server_answered, c) to false
+            if (c != 200) return failed(getString(R.string.voice_server_answered, c))
             val page = JSONObject(b)
             val items = page.optJSONArray("items") ?: break
             for (i in 0 until items.length()) {
@@ -631,6 +677,7 @@ class AssistActivity : Activity() {
             val none = "__no_answer__"
             main.post {
                 answerText = q
+                buzz("attention") // the assistant needs a yes, a no or an answer
                 heardText = if (isQuestion) getString(R.string.voice_listening) else getString(R.string.voice_say_yes_no)
                 awaiting = { t -> Thread { try { got.offer(t ?: none, 5, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) {} }.start() }
                 speak(if (round == 0) q else getString(R.string.voice_please_yes_no), true)
@@ -663,6 +710,7 @@ class AssistActivity : Activity() {
     override fun onDestroy() {
         Sfx.onFocusLost = null
         Sfx.stopLoop()
+        stopBeat()
         pulse?.cancel()
         revealAnim?.cancel()
         stopSpeaking()
@@ -677,5 +725,9 @@ class AssistActivity : Activity() {
     companion object {
         /** Utterance id: when these words end, open the microphone. */
         private const val LISTEN_AFTER = "listen_after"
+        /** Set by WakeService: the card was opened by the wake word. */
+        const val EXTRA_WAKE = "from_wake"
+        private const val BEAT_MS = 1400L
+        private const val BEAT_MAX_MS = 45_000L
     }
 }

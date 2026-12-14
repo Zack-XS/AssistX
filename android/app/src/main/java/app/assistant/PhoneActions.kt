@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.util.Log
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -29,14 +30,19 @@ import java.util.concurrent.Executors
  */
 object PhoneActions {
     private val io = Executors.newSingleThreadExecutor()
-    private const val CH = "phone_actions"
+    const val CH = "phone_actions"
+    private const val TAG = "PhoneActions"
 
     /** The app page asks for Contacts when a name could not be looked up (set by MainActivity). */
     @Volatile var askContacts: (() -> Unit)? = null
 
+    /** One poll waiting to start is enough: it fetches everything queued, so callers close together share it. */
+    private val queued = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun pollAsync(ctx: Context) {
         val app = ctx.applicationContext
-        io.execute { try { poll(app) } catch (e: Exception) { } }
+        if (!queued.compareAndSet(false, true)) return
+        io.execute { queued.set(false); try { poll(app) } catch (e: Exception) { Log.w(TAG, "poll failed (${e.javaClass.simpleName})") } }
     }
 
     /** Take waiting actions and do them. Runs on a background thread. */

@@ -168,4 +168,7 @@
     <string name="voice_send_desc">Send</string>
     <string name="voice_sound_desc">Sound</string>
     <string name="voice_hide_keyboard">Hide keyboard</string>
+    <!-- Unlock with the phone's lock screen after a server restart (MainActivity.confirmUnlock). -->
+    <string name="unlock_title">Unlock your assistant</string>
+    <string name="unlock_subtitle">Your server restarted. Confirm it\'s you to open your account.</string>
 </resources>

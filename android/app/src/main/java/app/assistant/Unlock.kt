@@ -51,12 +51,21 @@ object Unlock {
         code
     } catch (e: Exception) { -1 }
 
-    /** Unlock this phone's account on the server. True when it is unlocked now. Calls close together share one answer. */
-    fun ensure(ctx: Context): Boolean = synchronized(lock) {
-        if (System.currentTimeMillis() - lastTry < 4000) return lastOk
-        val c = creds(ctx) ?: return false
+    /** A remembered key is kept on this phone (it may still need a recent phone unlock to open). */
+    fun has(ctx: Context): Boolean = !prefs(ctx).getString(KEY, null).isNullOrEmpty()
+
+    /**
+     * Unlock this phone's account on the server. True when it is unlocked now. Calls close together share one answer;
+     * [force] skips that 4 second share (right after the user confirmed it is them on the lock screen).
+     */
+    fun ensure(ctx: Context, force: Boolean = false): Boolean = synchronized(lock) {
+        if (!force && System.currentTimeMillis() - lastTry < 4000) return lastOk
+        val c = creds(ctx)
+        if (c == null) { if (force) Log.w("Unlock", "the remembered key did not open after the lock screen check"); return false }
         lastTry = System.currentTimeMillis()
-        lastOk = post(ctx, "/v1/server/unlock", c) == 200
+        val code = post(ctx, "/v1/server/unlock", c)
+        lastOk = code == 200
+        if (!lastOk) Log.w("Unlock", "unlock answered $code")
         lastOk
     }
 

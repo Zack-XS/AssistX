@@ -19,6 +19,9 @@ import kotlin.concurrent.thread
  */
 object NoticeStream {
     @Volatile private var running = false
+    /** The stream is open now, so `phone.action` arrives at once (the voice card polls only when it is not). */
+    @Volatile var connected = false
+        private set
     @Volatile private var conn: HttpURLConnection? = null
     private var worker: Thread? = null
 
@@ -40,6 +43,7 @@ object NoticeStream {
                     if (c.responseCode == 423) Unlock.ensure(app) // the server restarted: unlock, then the next try works
                     if (c.responseCode != 200) throw RuntimeException("status ${c.responseCode}")
                     wait = 2_000L
+                    connected = true
                     // Anything that came while we were away.
                     try { Notices.poll(app); Fences.sync(app) } catch (e: Exception) { }
                     var kind = ""
@@ -63,6 +67,7 @@ object NoticeStream {
                 } catch (e: Exception) {
                     // offline, server restarting, or stopped: wait, then try again
                 } finally {
+                    connected = false
                     try { conn?.disconnect() } catch (e: Exception) { }
                     conn = null
                 }

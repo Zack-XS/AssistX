@@ -135,7 +135,11 @@ object Notices {
     }
 }
 
-/** The buttons on a reminder's notification. Done just clears it; Snooze asks the server for the same words in 9 minutes (RingService.SNOOZE_MIN). A failed Snooze or feedback puts a retry notice in its place. */
+/**
+ * The buttons on a reminder's notification (also the server's "Still to do: ..." repeats, which carry a `job_id` too).
+ * Done tells the server (`POST /v1/notices/{n}/done`), so it stops repeating; Snooze asks for the same words in
+ * 9 minutes (RingService.SNOOZE_MIN). A failed Done, Snooze or feedback puts a retry notice in its place.
+ */
 class NoticeAction : android.content.BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -145,11 +149,11 @@ class NoticeAction : android.content.BroadcastReceiver() {
             nm.cancel("notice", nid)
             if (nm.activeNotifications.none { it.tag == "notice" }) nm.cancel("notice-group", 0)
         }
-        if (intent.action == DONE) clear()
         val n = intent.getLongExtra(EXTRA_N, 0)
         /** Not sent: the notice says so and a tap runs the same action again. */
         fun retry(msg: Int) {
-            val p = PendingIntent.getBroadcast(ctx, (nid and 0xFFFF) * 4 + (if (intent.action == SNOOZE) 1 else 3), Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val slot = when (intent.action) { SNOOZE -> 1; DONE -> 2; else -> 3 } // the same request codes as the buttons
+            val p = PendingIntent.getBroadcast(ctx, (nid and 0xFFFF) * 4 + slot, Intent(intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val t = ctx.getString(msg)
             nm.notify("notice", nid, Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(t).setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(Notification.Builder(ctx, Notices.CH_SILENT).setSmallIcon(R.drawable.ic_stat_assistx).setContentTitle(ctx.getString(R.string.notice_default_title)).build())
@@ -161,6 +165,17 @@ class NoticeAction : android.content.BroadcastReceiver() {
                 try {
                     val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/feedback", org.json.JSONObject().put("rating", "not_useful").toString(), 6000).first
                     if (code in 200..299) clear() else retry(R.string.notice_feedback_failed)
+                } finally { pr.finish() }
+            }
+            return
+        }
+        if (intent.action == DONE) {
+            val pr = goAsync()
+            kotlin.concurrent.thread {
+                try {
+                    val code = Alarms.http(ctx.applicationContext, "POST", "/v1/notices/$n/done", "{}", 6000).first
+                    if (code in 200..299) { clear(); Log.i(TAG, "reminder notice marked done") }
+                    else { Log.w(TAG, "done answered $code"); retry(R.string.notice_done_failed) }
                 } finally { pr.finish() }
             }
             return
@@ -186,5 +201,6 @@ class NoticeAction : android.content.BroadcastReceiver() {
         const val NOT_USEFUL = "app.assistant.NOTICE_NOT_USEFUL"
         const val EXTRA_N = "n"
         const val EXTRA_ID = "id"
+        private const val TAG = "NoticeAction"
     }
 }

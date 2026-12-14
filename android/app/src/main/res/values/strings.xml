@@ -171,4 +171,5 @@
     <!-- Unlock with the phone's lock screen after a server restart (MainActivity.confirmUnlock). -->
     <string name="unlock_title">Unlock your assistant</string>
     <string name="unlock_subtitle">Your server restarted. Confirm it\'s you to open your account.</string>
+    <string name="notice_done_failed">Could not mark it done. Tap to try again.</string>
 </resources>

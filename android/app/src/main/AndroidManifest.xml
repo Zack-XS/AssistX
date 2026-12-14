@@ -100,7 +100,7 @@
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
-            <!-- Share to the app: text and links go into a new chat; photos are read on the phone, only the text is sent. -->
+            <!-- Share to the app: text and links go into a new chat; photos are read on the phone, and go as a small picture only when the page can take one (SharedImage.kt). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

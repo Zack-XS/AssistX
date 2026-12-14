@@ -318,21 +318,60 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A shared photo: the picture (base64 JPEG, or null when it could not be made), the text read in it, its name. */
+    private class SharedPhoto(val data: String?, val text: String?, val name: String)
+    private var pendingPhoto: SharedPhoto? = null
+
     private fun deliverShare() {
+        pendingPhoto?.let { p -> pendingPhoto = null; deliverPhoto(p) }
         val s = pendingShare ?: return
         pendingShare = null
         js("(function(k,t){var n=0;(function go(){if(window.__shared&&typeof cfg!=='undefined'&&cfg.tok){__shared(k,t)}else if(n++<30){setTimeout(go,300)}})()})(${JSONObject.quote(s.first)},${JSONObject.quote(s.second)})")
     }
 
-    /** Read the text in a photo here on the phone; only the text goes to the page. */
+    /**
+     * Read the text in a photo here on the phone. A photo from the camera button sends only the text. A photo shared
+     * to the app also goes as a small JPEG when the page can take pictures (`window.__sharedImage`), else as text.
+     */
     private fun readPhotoUri(uri: android.net.Uri, shared: Boolean, after: () -> Unit) {
         android.widget.Toast.makeText(this, getString(R.string.photo_reading), android.widget.Toast.LENGTH_SHORT).show()
         PhotoText.read(this, uri) { t ->
+            if (shared) {
+                Thread {
+                    val data = SharedImage.encode(this, uri)
+                    val name = SharedImage.name(this, uri)
+                    runOnUiThread {
+                        after()
+                        if (data == null && t == null) { info(R.string.err_photo); return@runOnUiThread }
+                        pendingPhoto = SharedPhoto(data, t?.take(20000), name)
+                        if (pageOk) deliverShare()
+                    }
+                }.start()
+                return@read
+            }
             after()
-            when {
-                t == null -> info(R.string.err_photo)
-                shared -> { pendingShare = "photo" to t.take(20000); if (pageOk) deliverShare() }
-                else -> js("window.__photoText&&__photoText(${JSONObject.quote(t.take(20000))})")
+            if (t == null) info(R.string.err_photo) else js("window.__photoText&&__photoText(${JSONObject.quote(t.take(20000))})")
+        }
+    }
+
+    /** The picture when the page has `__sharedImage(json)`, else the old `__shared("photo", text)`. */
+    private fun deliverPhoto(p: SharedPhoto) {
+        val text = p.text
+        if (p.data == null) {
+            if (text != null) { pendingShare = "photo" to text; deliverShare() } else info(R.string.err_photo)
+            return
+        }
+        web.evaluateJavascript("typeof window.__sharedImage === 'function'") { r ->
+            if (r == "true") {
+                val json = JSONObject().put("data", p.data).put("mime", "image/jpeg").put("text", text.orEmpty()).put("name", p.name).toString()
+                // One JSON text argument, quoted; the page parses it. Waits for the sign-in like __shared.
+                js("(function(j){var n=0;(function go(){if(typeof window.__sharedImage==='function'&&typeof cfg!=='undefined'&&cfg.tok){window.__sharedImage(j)}else if(n++<30){setTimeout(go,300)}})()})(${JSONObject.quote(json)})")
+                Log.i(TAG, "shared photo handed to the page as a picture")
+            } else if (text != null) {
+                pendingShare = "photo" to text
+                deliverShare()
+            } else {
+                info(R.string.err_photo)
             }
         }
     }

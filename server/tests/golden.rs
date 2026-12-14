@@ -3439,6 +3439,96 @@ fn a_reminder_notice_can_be_snoozed_and_other_notices_cannot() {
 }
 
 #[test]
+fn a_reminder_that_waits_for_done_comes_again_until_done_is_tapped() {
+    let s = start("untildone", json!([]));
+    let (_, p) = s.call("POST", "/v1/places", Some(json!({ "name": "Home", "lat": 52.5200, "lon": 13.4050 })));
+    let pid = p["id"].as_str().unwrap().to_string();
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "remind_at_place", &json!({ "text": "Take your pills", "place": "Home", "until_done": 15, "until_done_times": 2 })).unwrap();
+    assert_eq!((j["schedule"]["until_done"].as_i64(), j["schedule"]["until_done_times"].as_i64()), (Some(15), Some(2)), "{j}");
+    let listed = agent_core::scheduler::list_jobs(&s.app, false);
+    let mine = listed.iter().find(|x| x["id"] == j["id"]).unwrap();
+    assert!(mine["when_text"].as_str().unwrap_or("").contains("until you tap Done it comes again every 15 minutes, up to 2 times"), "{mine}");
+    s.call("POST", "/v1/location/transitions", Some(json!({ "place": pid, "what": "arrive" })));
+    let notices = || -> Vec<Value> { s.call("GET", "/v1/notices", None).1["items"].as_array().unwrap().clone() };
+    let first = notices().into_iter().find(|n| n["text"] == "Take your pills").unwrap();
+    assert!(first["job_id"].is_string(), "{first}");
+    let due_now = || { s.app.db.lock().execute("UPDATE notices SET nag_next = 0 WHERE nag_left > 0", []).unwrap(); };
+    let tick = || { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); };
+    let log = || agent_core::scheduler::reminder_log(&s.app, 0);
+    // Not due yet: nothing more comes.
+    tick();
+    assert_eq!(notices().iter().filter(|n| n["job_id"] == first["job_id"]).count(), 1);
+    // Due, and not marked done: it comes again, with the phone's Snooze and Done buttons (it carries the job).
+    due_now();
+    tick();
+    let again = notices().into_iter().find(|n| n["text"] == "Still to do: Take your pills").expect("a repeat");
+    assert_eq!(again["job_id"], first["job_id"]);
+    let l = log();
+    assert_eq!((l.len(), l[0]["status"].as_str(), l[0]["times_sent"].as_i64()), (1, Some("waiting"), Some(2)), "{l:?}");
+    // Done on the repeat ends the whole chain: no more repeats, and it counts as done.
+    let (code, d) = s.call("POST", &format!("/v1/notices/{}/done", again["n"]), Some(json!({})));
+    assert_eq!((code, d["ok"].as_bool()), (200, Some(true)), "{d}");
+    assert_eq!(s.call("POST", &format!("/v1/notices/{}/done", first["n"]), Some(json!({}))).0, 200, "tapping Done twice is fine");
+    due_now();
+    tick();
+    assert_eq!(notices().iter().filter(|n| n["job_id"] == first["job_id"]).count(), 2, "no repeat after Done");
+    let l = log();
+    assert_eq!((l[0]["status"].as_str(), l[0]["text"].as_str()), (Some("done"), Some("Take your pills")), "{l:?}");
+    assert!(l[0]["done"].is_string());
+    // Done is only for reminders; an unknown notice is 404.
+    agent_core::scheduler::notice(&s.app, "urgent", "Just news");
+    let plain = notices().into_iter().find(|n| n["text"] == "Just news").unwrap();
+    assert_eq!(s.call("POST", &format!("/v1/notices/{}/done", plain["n"]), Some(json!({}))).0, 400);
+    assert_eq!(s.call("POST", "/v1/notices/999999/done", Some(json!({}))).0, 404);
+    let ev = events_of(&s, "notice.done");
+    assert!(ev.iter().any(|e| e["job_id"] == first["job_id"]), "{ev:?}");
+}
+
+#[test]
+fn a_reminder_nobody_marks_done_is_missed_and_snooze_keeps_it_waiting_for_done() {
+    let s = start("missed", json!([]));
+    let (_, p) = s.call("POST", "/v1/places", Some(json!({ "name": "Home", "lat": 52.5200, "lon": 13.4050 })));
+    let pid = p["id"].as_str().unwrap().to_string();
+    agent_core::scheduler::tool(&s.app, "t", false, "remind_at_place", &json!({ "text": "Feed the animals", "place": "Home", "until_done": true, "until_done_times": 1, "once": false })).unwrap();
+    s.call("POST", "/v1/location/transitions", Some(json!({ "place": pid, "what": "arrive" })));
+    let tick = || { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); };
+    let due_now = || { s.app.db.lock().execute("UPDATE notices SET nag_next = 0 WHERE nag_left > 0", []).unwrap(); };
+    due_now();
+    tick();
+    due_now();
+    tick();
+    let (_, v) = s.call("GET", "/v1/notices", None);
+    let sent: Vec<&Value> = v["items"].as_array().unwrap().iter().filter(|n| n["text"].as_str().unwrap_or("").ends_with("Feed the animals")).collect();
+    assert_eq!(sent.len(), 2, "the reminder and one repeat, then it stops: {sent:?}");
+    let l = agent_core::scheduler::reminder_log(&s.app, 0);
+    assert_eq!(l[0]["status"], "missed", "{l:?}");
+    // Snooze a missed one: the snoozed reminder still waits for Done, and the chain stops repeating meanwhile.
+    let (code, j) = s.call("POST", &format!("/v1/notices/{}/snooze", sent[1]["n"]), Some(json!({ "minutes": 10 })));
+    assert_eq!(code, 200, "{j}");
+    assert_eq!(j["schedule"]["until_done"].as_i64(), Some(10), "{j}");
+    assert!(j["when_text"].as_str().unwrap_or("").ends_with("up to 1 time"), "{j}");
+    let made = agent_core::scheduler::list_jobs(&s.app, false).into_iter().find(|x| x["id"] == j["id"]).unwrap();
+    assert_eq!(made["text"], "Feed the animals", "the repeat's words are not copied: {made}");
+}
+
+#[test]
+fn until_done_is_checked_and_never_on_an_alarm() {
+    let s = start("udcheck", json!([]));
+    for bad in [json!(3), json!(500), json!("often")] {
+        let e = agent_core::scheduler::tool(&s.app, "t", false, "create_reminder", &json!({ "text": "Stretch", "in_minutes": 30, "until_done": bad })).unwrap_err();
+        assert!(e.contains("until_done"), "{e}");
+    }
+    let e = agent_core::scheduler::tool(&s.app, "t", false, "create_reminder", &json!({ "text": "Stretch", "in_minutes": 30, "until_done": true, "until_done_times": 40 })).unwrap_err();
+    assert!(e.contains("until_done_times"), "{e}");
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "create_reminder", &json!({ "text": "Stretch", "in_minutes": 30, "until_done": true })).unwrap();
+    assert_eq!((j["schedule"]["until_done"].as_i64(), j["schedule"]["until_done_times"].as_i64()), (Some(10), Some(3)), "{j}");
+    let j = agent_core::scheduler::tool(&s.app, "t", false, "create_recurring", &json!({ "text": "Take your medicine", "at": "08:00", "days": "every day", "until_done": 20 })).unwrap();
+    assert!(j["when_text"].as_str().unwrap().contains("repeats every day; until you tap Done it comes again every 20 minutes"), "{j}");
+    let j = agent_core::scheduler::create_alarm(&s.app, &json!({ "time": "07:00", "label": "Wake up", "until_done": true }), false, "assistant", None).unwrap();
+    assert!(j["schedule"]["until_done"].is_null(), "an alarm rings until it is stopped: {j}");
+}
+
+#[test]
 fn the_daily_and_nightly_reports_exist_once_and_stay_gone_when_cancelled() {
     let s = start("reports", json!([]));
     // The tests build the app by hand, so run the start-up step the server runs (twice: only once counts).

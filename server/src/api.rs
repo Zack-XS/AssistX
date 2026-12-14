@@ -136,6 +136,7 @@ pub fn router(app: AppState) -> Router {
         .route("/v1/alarms/dismiss", post(dismiss_alarm))
         .route("/v1/notices", get(list_notices))
         .route("/v1/notices/{n}/snooze", post(snooze_notice))
+        .route("/v1/notices/{n}/done", post(done_notice))
         .route("/v1/notices/{n}/feedback", post(notice_feedback))
         .route("/v1/audit/review", get(audit_review))
         .route("/v1/power", get(get_power).put(set_power).post(set_power))
@@ -1133,6 +1134,15 @@ async fn audit_turn(State(app): State<AppState>, Extension(c): Extension<Caller>
 async fn snooze_notice(State(app): State<AppState>, Path(n): Path<i64>, body: Option<Json<Value>>) -> ApiResult {
     let m = body.and_then(|b| b.0["minutes"].as_i64()).unwrap_or(10);
     crate::scheduler::snooze_notice(&app, n, m).map(|v| Json(v).into_response()).map_err(ApiError::invalid)
+}
+
+/// Done on a reminder's notice (the phone's Done button): it and its repeats count as done, and it stops coming again.
+async fn done_notice(State(app): State<AppState>, Path(n): Path<i64>) -> ApiResult {
+    match crate::scheduler::notice_done(&app, n) {
+        Ok(v) => ok(v),
+        Err(e) if e == "no such notice" => Err(ApiError::not_found("Notice")),
+        Err(e) => Err(ApiError::invalid(e)),
+    }
 }
 
 /// The text-to-speech service is only ever on this computer: a loopback address, plain http.

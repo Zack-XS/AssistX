@@ -327,7 +327,7 @@ Reports: `POST /v1/threads/{id}/report {note?}` ("Send log" in the app; any toke
 Audit ([Audit](audit.md)): `GET /v1/audit/review` · `GET /v1/audit/turns/{id}` · `POST /v1/notices/{n}/feedback`
 Auto reports ([Audit](audit.md)): a plugin tool failing 3 times in 24 h, or an attended turn ending on an error, writes a report itself (`auto: true`, note `auto: <tool> failed N times: ...`, one per tool or error code a day, `src/autoreport.rs`); `GET /v1/reports?auto=1` lists only those; `AGENT_AUTO_REPORTS=off`
 Model tests ([Models](models.md)): `POST /v1/evals/run {cloud?, profiles?, only?}` · `GET /v1/evals` · `GET /v1/evals/{id}` (owner; `src/eval.rs`, cases `evals/cases.json` + the smoke ten; results in the encrypted database (table `eval_runs`); CLI `agent-core eval [--cloud] [--server URL --token-file F]`; on the server `assistantx-eval`, token in `~/.config/assistantx/eval.token` on the Mac)
-Notices: `POST /v1/notices/{n}/snooze` · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
+Notices: `POST /v1/notices/{n}/snooze` · `POST /v1/notices/{n}/done` (a reminder and its repeats count as done; event `notice.done`) · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
 Speech: `GET,POST /v1/speech` (`{text}` in, WAV out; the Kokoro voice of the service at `AGENT_TTS_URL`, loopback only, always engine `kokoro`; 503 when unset)
 Alarms, sounds: `GET /v1/alarms/ringing` · `POST /v1/alarms/snooze|dismiss` · `GET /v1/sounds` · `GET,PUT,DELETE /v1/sounds/{name}`
 Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}`

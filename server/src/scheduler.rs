@@ -24,13 +24,51 @@ pub fn migrate(db: &crate::db::Db) {
         let (name, def) = col.split_once(' ').unwrap_or((col, ""));
         let _ = crate::db::add_column(&c, "jobs", name, def);
     }
-    for col in ["title TEXT", "silent INTEGER NOT NULL DEFAULT 0", "thread_id TEXT", "job_id TEXT", "rating TEXT", "rating_note TEXT"] {
+    for col in ["title TEXT", "silent INTEGER NOT NULL DEFAULT 0", "thread_id TEXT", "job_id TEXT", "rating TEXT", "rating_note TEXT",
+        // Reminders that wait for Done: when it was tapped, the repeats left, when the next one is due, how far apart
+        // they are, and the first notice of the chain (every repeat points at it).
+        "done_at INTEGER", "nag_left INTEGER NOT NULL DEFAULT 0", "nag_next INTEGER", "nag_every INTEGER", "first_n INTEGER"] {
         let (name, def) = col.split_once(' ').unwrap_or((col, ""));
         let _ = crate::db::add_column(&c, "notices", name, def);
     }
     let _ = c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS alarm_rings (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, text TEXT NOT NULL, sound TEXT, started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);",
+        "CREATE TABLE IF NOT EXISTS alarm_rings (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, text TEXT NOT NULL, sound TEXT, started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);
+         CREATE INDEX IF NOT EXISTS notices_nag ON notices (nag_next) WHERE nag_left > 0;",
     );
+    // The ready-made Nightly report asked for "reminders done or missed" before the core knew either; point it at the log.
+    let _ = c.execute("UPDATE jobs SET text = ?1 WHERE kind = 'task' AND name = 'Nightly report' AND text = ?2", params![NIGHTLY_TEXT, NIGHTLY_TEXT_OLD]);
+}
+
+/// The ready-made Nightly report (see `ensure_reports`), and the words it had before `reminder_log` existed.
+const NIGHTLY_TEXT: &str = "Nightly report. Look back on today: calendar events, steps and sleep from health, where I went, and which reminders I marked done or did not (scheduler reminder_log). Then call notify (title Tonight): 2-3 short lines of highlights, anything unfinished, and what tomorrow starts with. Keep it brief.";
+const NIGHTLY_TEXT_OLD: &str = "Nightly report. Look back on today: calendar events, steps and sleep from health, where I went, reminders done or missed. Then call notify (title Tonight): 2-3 short lines of highlights, anything unfinished, and what tomorrow starts with. Keep it brief.";
+
+/// Repeats of a reminder that waits for Done: every this many minutes by default, this many times.
+pub const NAG_MINUTES: i64 = 10;
+pub const NAG_TIMES: i64 = 3;
+
+/// `until_done` on a reminder: `true` (every `NAG_MINUTES`) or the minutes between repeats (5 to 120), with
+/// `until_done_times` repeats (1 to 12, default `NAG_TIMES`). None when it is not asked for.
+fn until_done_of(a: &Value) -> Result<Option<(i64, i64)>, String> {
+    let every = match &a["until_done"] {
+        Value::Null | Value::Bool(false) => return Ok(None),
+        Value::Bool(true) => NAG_MINUTES,
+        Value::Number(n) => n.as_f64().map(|m| m.round() as i64).filter(|m| (5..=120).contains(m)).ok_or("until_done is true, or the minutes between repeats (5 to 120)")?,
+        _ => return Err("until_done is true, or the minutes between repeats (5 to 120)".into()),
+    };
+    let times = match &a["until_done_times"] {
+        Value::Null => NAG_TIMES,
+        v => v.as_f64().map(|t| t.round() as i64).filter(|t| (1..=12).contains(t)).ok_or("until_done_times is 1 to 12")?,
+    };
+    Ok(Some((every, times)))
+}
+
+/// Put `until_done` into a reminder's schedule (kept with the job, so every time it fires it waits for Done).
+fn add_until_done(sched: &mut Value, ud: Option<(i64, i64)>) {
+    if let Some((every, times)) = ud {
+        sched["until_done"] = json!(every);
+        sched["until_done_times"] = json!(times);
+    }
 }
 
 /// Local wall time for a UTC instant, e.g. `2026-11-14 07:00`.
@@ -394,6 +432,9 @@ pub fn list_jobs(app: &App, include_system: bool) -> Vec<Value> {
             if let Some(b) = s["before"].as_str() { line.push_str(&format!(", before {b}")); }
             if s["days"].is_array() { line.push_str(&format!(", on {}", days_words(&s["days"]))); }
             if s["once"] == false { line.push_str(", every time"); }
+            if let (Some(m), Some(t)) = (s["until_done"].as_i64(), s["until_done_times"].as_i64()) {
+                line.push_str(&format!("; {}", until_done_words(m, t)));
+            }
             j["place_name"] = json!(name);
             j["when_text"] = json!(line);
         }
@@ -436,6 +477,18 @@ pub fn needs_work(text: &str) -> bool {
 
 /// "once", "repeats weekdays", "repeats every Monday", ... from a time schedule.
 fn repeat_words(s: &Value) -> String {
+    let base = repeat_words_only(s);
+    match (s["until_done"].as_i64(), s["until_done_times"].as_i64()) {
+        (Some(m), Some(t)) => format!("{base}; {}", until_done_words(m, t)),
+        _ => base,
+    }
+}
+
+fn until_done_words(minutes: i64, times: i64) -> String {
+    format!("until you tap Done it comes again every {minutes} minutes, up to {times} time{}", if times == 1 { "" } else { "s" })
+}
+
+fn repeat_words_only(s: &Value) -> String {
     const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     if s["days"].is_array() {
         let d: Vec<i64> = s["days"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
@@ -1016,6 +1069,7 @@ fn make_timed(app: &App, kind: &str, a: &Value, outside: bool, created_by: &str,
         return Err("give either days (it repeats every week on them) or dates (only those days, no repeat), not both".into());
     }
     let tz = a["timezone"].clone();
+    let ud = if alarm { None } else { until_done_of(a)? };
     let mut scheds: Vec<(String, Value)> = Vec::new();
     for t in &times {
         match (&dates, &days) {
@@ -1035,7 +1089,8 @@ fn make_timed(app: &App, kind: &str, a: &Value, outside: bool, created_by: &str,
     let sound = a["sound"].as_str().filter(|s| !s.is_empty()).map(String::from);
     let ring = alarm || a["ring"].as_bool().unwrap_or(false);
     let (mut made, mut skipped): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
-    for (what, sched) in scheds {
+    for (what, mut sched) in scheds {
+        add_until_done(&mut sched, ud);
         match create_job_with(app, kind, label, &sched, outside, created_by, origin, &JobExtra { ring, sound: sound.clone(), ..Default::default() }) {
             Ok(j) => made.push(j),
             Err(e) => skipped.push(json!({ "when": what, "why": e })),
@@ -1178,7 +1233,7 @@ pub fn ensure_reports(app: &App) {
     }
     let reports = [
         ("Daily report", "09:00", "Today's calendar, reminders and weather", "Daily report. Check today's calendar, reminders due today and the weather where I am. Then call notify (title Today): 2-3 short lines on what is on, anything late or clashing, and one thing to remember. If the day is empty, say so in one line."),
-        ("Nightly report", "21:00", "A look back at your day and what's next", "Nightly report. Look back on today: calendar events, steps and sleep from health, where I went, reminders done or missed. Then call notify (title Tonight): 2-3 short lines of highlights, anything unfinished, and what tomorrow starts with. Keep it brief."),
+        ("Nightly report", "21:00", "A look back at your day and what's next", NIGHTLY_TEXT),
     ];
     for (name, at, desc, text) in reports {
         let sched = json!({ "every": "day", "at": at, "report": true });
@@ -1201,7 +1256,8 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             if a["in_minutes"].as_f64().is_some_and(|m| m < 1.0) {
                 return Err("A reminder is for later (in_minutes 1 or more). To tell the user something now, call the built-in tool notify {text} instead.".into());
             }
-            let sched = if let Some(m) = a["in_minutes"].as_i64() {
+            let ud = until_done_of(a)?;
+            let mut sched = if let Some(m) = a["in_minutes"].as_i64() {
                 in_minutes_schedule(app, m)
             } else {
                 // Small models give a day without a time ("2 days before the bill": dates
@@ -1216,6 +1272,7 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
                 };
                 json!({ "at": next_clock_time(app, at)?, "timezone": a["timezone"] })
             };
+            add_until_done(&mut sched, ud);
             let ring = a["ring"].as_bool().unwrap_or(false);
             create_job_with(app, "reminder", text, &sched, outside, "assistant", Some(thread), &JobExtra { ring, sound, ..Default::default() })
         }
@@ -1224,10 +1281,11 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
                 return Err("text is required".into());
             }
             let a = &{ let mut b = a.clone(); if b["at"].is_null() { b["at"] = b["ats"].clone(); } b };
-            let sched = match parse_days(&a["days"])? {
+            let mut sched = match parse_days(&a["days"])? {
                 Some(d) => json!({ "every": "days", "days": d, "at": a["at"], "timezone": a["timezone"] }),
                 None => json!({ "every": a["every"], "at": a["at"], "weekday": a["weekday"], "timezone": a["timezone"] }),
             };
+            add_until_done(&mut sched, until_done_of(a)?);
             let ring = a["ring"].as_bool().unwrap_or(false);
             create_job_with(app, "recurring", text, &sched, outside, "assistant", Some(thread), &JobExtra { ring, sound, ..Default::default() })
         }
@@ -1301,6 +1359,8 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             let mut sched = place_schedule(app, a)?;
             if tool == "run_task_at_place" {
                 apply_model(app, &mut sched, a)?;
+            } else {
+                add_until_done(&mut sched, until_done_of(a)?);
             }
             let (kind, name) = if tool == "remind_at_place" { ("reminder", None) } else { ("task", Some(task_name(a, text))) };
             create_job_with(app, kind, text, &sched, false, "assistant", Some(thread), &JobExtra { name, ..Default::default() })
@@ -1319,6 +1379,11 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
         "list_jobs" => Ok(json!({ "jobs": list_jobs(app, false), "ringing": ringing(app), "already_happened": recent_runs(app),
             "note": "already_happened lists what rang, was sent or ran in the last 24 hours: it is done, not missing. Never set it again or remind about it." })),
         "list_sounds" => Ok(json!({ "sounds": crate::sounds::list(app) })),
+        "reminder_log" => {
+            let days = a["days"].as_f64().unwrap_or(1.0).clamp(1.0, 14.0) as i64;
+            Ok(json!({ "reminders": reminder_log(app, util::unix_now() - days * 86_400),
+                "note": "status: done = the user tapped Done; missed = it asked for Done, came again each time and was never marked done; waiting = it comes again soon; sent = it did not ask for Done and none was tapped (the user may still have done it)." }))
+        }
         "snooze_alarm" => snooze(app, a["id"].as_str(), a["minutes"].as_i64()),
         "dismiss_alarm" => dismiss(app, a["id"].as_str()),
         "cancel_job" => {
@@ -1439,6 +1504,7 @@ pub fn tick(app: &Arc<App>) {
         app.ensure_thread(SYSTEM_THREAD, "system", "scheduler");
         app.start_turn(SYSTEM_THREAD, "schedule", json!({ "job": { "id": id, "text": text, "outside": outside != 0, "late": late, "priority": if kind == "reminder" { "urgent" } else { "normal" } } }));
     }
+    nag_due(app);
     deliver_held(app);
 }
 
@@ -1463,10 +1529,92 @@ pub fn notice(app: &App, priority: &str, text: &str) {
     notice_full(app, &Notice { priority, title: None, text, silent: false, thread: None });
 }
 
-/// A notice a reminder made. It carries the job id, so the phone can offer Snooze and Done on it.
-pub fn notice_for_job(app: &App, priority: &str, text: &str, job_id: &str) {
-    notice(app, priority, text);
-    let _ = app.db.lock().execute("UPDATE notices SET job_id = ?1 WHERE n = (SELECT MAX(n) FROM notices)", [job_id]);
+/// A notice a reminder made. It carries the job id, so the phone can offer Snooze and Done on it. A reminder made with
+/// `until_done` (and not from outside content) comes again as "Still to do: ..." until Done is tapped.
+pub fn notice_for_job(app: &App, priority: &str, text: &str, job_id: &str) -> Option<i64> {
+    let n = notice_row(app, &Notice { priority, title: None, text, silent: false, thread: None }, Some(job_id), None);
+    let job: Option<(String, i64)> = app.db.lock().query_row("SELECT schedule, outside FROM jobs WHERE id = ?1", [job_id], |r| Ok((r.get(0)?, r.get(1)?))).ok();
+    if let (Some(n), Some((sched, 0))) = (n, job) {
+        let s: Value = serde_json::from_str(&sched).unwrap_or(Value::Null);
+        if let (Some(every), Some(times)) = (s["until_done"].as_i64(), s["until_done_times"].as_i64()) {
+            let _ = app.db.lock().execute("UPDATE notices SET nag_left = ?1, nag_every = ?2, nag_next = ?3 WHERE n = ?4", params![times, every * 60, util::unix_now() + every * 60, n]);
+        }
+    }
+    n
+}
+
+/// "Still to do": reminders waiting for Done whose next repeat is due. Each repeat is a new notice (the phone reads by
+/// cursor), pointing at the first one of its chain; a tap on Done or Snooze on any of them ends the chain.
+fn nag_due(app: &App) {
+    let now = util::unix_now();
+    #[allow(clippy::type_complexity)]
+    let due: Vec<(i64, String, String, String, i64, i64, i64)> = {
+        let c = app.db.lock();
+        let Ok(mut st) = c.prepare("SELECT n, priority, text, job_id, nag_left, COALESCE(nag_every, 600), COALESCE(first_n, n) FROM notices WHERE nag_left > 0 AND done_at IS NULL AND job_id IS NOT NULL AND nag_next IS NOT NULL AND nag_next <= ?1 ORDER BY n LIMIT 20") else { return };
+        st.query_map([now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))).map(|x| x.flatten().collect()).unwrap_or_default()
+    };
+    for (n, priority, text, job, left, every, first) in due {
+        let _ = app.db.lock().execute("UPDATE notices SET nag_left = 0, nag_next = NULL WHERE n = ?1", [n]);
+        let base = text.strip_prefix("Still to do: ").unwrap_or(&text).trim_end_matches(" (late)").to_string();
+        let words = format!("Still to do: {base}");
+        let Some(m) = notice_row(app, &Notice { priority: &priority, title: None, text: &words, silent: false, thread: None }, Some(&job), Some(first)) else { continue };
+        if left > 1 {
+            let _ = app.db.lock().execute("UPDATE notices SET nag_left = ?1, nag_every = ?2, nag_next = ?3 WHERE n = ?4", params![left - 1, every, now + every, m]);
+        }
+        crate::audit::event(app, "reminder.nag", json!({ "job": job, "notice": m, "first": first, "left": left - 1 }));
+        eprintln!("scheduler: reminder {job} not marked done yet: sent it again ({} more to go)", left - 1);
+    }
+}
+
+/// Done on a reminder's notice (the phone's Done button): this notice and every repeat of it count as done, and no more
+/// repeats come. Tapping it twice is fine.
+pub fn notice_done(app: &App, n: i64) -> Result<Value, String> {
+    let row: Option<(Option<String>, i64)> = app.db.lock().query_row("SELECT job_id, COALESCE(first_n, n) FROM notices WHERE n = ?1", [n], |r| Ok((r.get(0)?, r.get(1)?))).ok();
+    let (job, first) = row.ok_or("no such notice")?;
+    let job = job.ok_or("that notice is not a reminder")?;
+    let now = util::unix_now();
+    let changed = app.db.lock().execute("UPDATE notices SET done_at = COALESCE(done_at, ?1), nag_left = 0, nag_next = NULL WHERE n = ?2 OR first_n = ?2", params![now, first]).unwrap_or(0);
+    crate::audit::event(app, "reminder.done", json!({ "job": job, "notice": n, "first": first }));
+    eprintln!("scheduler: reminder {job} marked done (notice {n}, {changed} notice(s) in its chain)");
+    app.feed.emit(None, None, "notice.done", json!({ "n": n, "first": first, "job_id": job }));
+    Ok(json!({ "ok": true, "done": n, "job_id": job }))
+}
+
+/// What happened to the reminders sent since `since`: one line per reminder (a reminder and its repeats are one), with
+/// `status` `done` (Done was tapped), `waiting` (it still comes again), `missed` (it asked for Done, came every time
+/// and was never marked done) or `sent` (it did not ask for Done and none was tapped).
+pub fn reminder_log(app: &App, since: i64) -> Vec<Value> {
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(i64, i64, String, String, Option<i64>, i64, Option<i64>, i64)> = {
+        let c = app.db.lock();
+        // Reminders that came from outside content (a mail, a page) never wait for Done and are left out: their words are not the user's.
+        let Ok(mut st) = c.prepare("SELECT COALESCE(first_n, n), n, text, job_id, done_at, nag_left, nag_every, ts FROM notices WHERE job_id IS NOT NULL AND ts > ?1 AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = notices.job_id AND j.outside = 1) ORDER BY n") else { return vec![] };
+        st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))).map(|x| x.flatten().collect()).unwrap_or_default()
+    };
+    let mut chains: Vec<(i64, Value)> = Vec::new();
+    for (first, _n, text, job, done, left, every, ts) in rows {
+        let i = match chains.iter().position(|(f, _)| *f == first) {
+            Some(i) => i,
+            None => {
+                let words = text.strip_prefix("Still to do: ").unwrap_or(&text).trim_end_matches(" (late)").to_string();
+                chains.push((first, json!({ "text": words, "job_id": job, "sent": local_str(app, ts), "times_sent": 0, "asked_for_done": false, "done": null, "status": "sent" })));
+                chains.len() - 1
+            }
+        };
+        let c = &mut chains[i].1;
+        c["times_sent"] = json!(c["times_sent"].as_i64().unwrap_or(0) + 1);
+        if every.is_some() {
+            c["asked_for_done"] = json!(true);
+        }
+        if let Some(d) = done {
+            c["done"] = json!(local_str(app, d));
+            c["status"] = json!("done");
+        } else if c["status"] != "done" {
+            // The newest notice of the chain says where it stands.
+            c["status"] = json!(if left > 0 { "waiting" } else if c["asked_for_done"] == true { "missed" } else { "sent" });
+        }
+    }
+    chains.into_iter().map(|(_, v)| v).collect()
 }
 
 /// The phone's list of places to watch changed (a place job came, went or was used up).
@@ -1475,11 +1623,20 @@ fn fences_changed(app: &App) {
 }
 
 /// Snooze a notice that came from a reminder: the same words again after `minutes`.
+/// A reminder that waited for Done keeps waiting for it after a snooze; its repeats stop until then.
 pub fn snooze_notice(app: &App, n: i64, minutes: i64) -> Result<Value, String> {
-    let text: Option<String> = app.db.lock().query_row("SELECT text FROM notices WHERE n = ?1 AND job_id IS NOT NULL", [n], |r| r.get(0)).ok();
-    let text = text.ok_or("that notice has nothing to snooze")?;
+    let row: Option<(String, String, i64)> = app.db.lock().query_row("SELECT text, job_id, COALESCE(first_n, n) FROM notices WHERE n = ?1 AND job_id IS NOT NULL", [n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
+    let (text, job, first) = row.ok_or("that notice has nothing to snooze")?;
+    let text = text.strip_prefix("Still to do: ").unwrap_or(&text).to_string();
     let m = minutes.clamp(1, 24 * 60);
-    create_job_with(app, "reminder", &text, &in_minutes_schedule(app, m), false, "user", None, &JobExtra::default())
+    let _ = app.db.lock().execute("UPDATE notices SET nag_left = 0, nag_next = NULL WHERE n = ?1 OR first_n = ?1", [first]);
+    let mut sched = in_minutes_schedule(app, m);
+    let old: Option<String> = app.db.lock().query_row("SELECT schedule FROM jobs WHERE id = ?1", [&job], |r| r.get(0)).ok();
+    if let Some(old) = old.and_then(|o| serde_json::from_str::<Value>(&o).ok()) && old["until_done"].is_number() {
+        sched["until_done"] = old["until_done"].clone();
+        sched["until_done_times"] = old["until_done_times"].clone();
+    }
+    create_job_with(app, "reminder", &text, &sched, false, "user", None, &JobExtra::default())
 }
 
 /// A notice with all its parts. `silent` ones carry no sound or buzz (the client shows them quietly), skip
@@ -1493,6 +1650,16 @@ pub struct Notice<'a> {
 }
 
 pub fn notice_full(app: &App, n: &Notice) -> &'static str {
+    notice_send(app, n, None, None).0
+}
+
+/// `notice_full` for a reminder: the notice carries `job`, and `first` (the first notice of its chain, else itself).
+/// Returns the new notice's number.
+fn notice_row(app: &App, n: &Notice, job: Option<&str>, first: Option<i64>) -> Option<i64> {
+    notice_send(app, n, job, first).1
+}
+
+fn notice_send(app: &App, n: &Notice, job: Option<&str>, first: Option<i64>) -> (&'static str, Option<i64>) {
     let priority = if ["urgent", "normal", "digest"].contains(&n.priority) { n.priority } else { "normal" };
     let now = util::unix_now();
     let capped = !n.silent && priority != "urgent" && sent_today(app) >= app.cfg.notices_per_day;
@@ -1503,17 +1670,32 @@ pub fn notice_full(app: &App, n: &Notice) -> &'static str {
     });
     let text = util::clean_line(n.text, 80);
     let title = n.title.map(|t| util::clean_line(t, 10)).filter(|t| !t.is_empty());
-    let _ = app.db.lock().execute(
-        "INSERT INTO notices (priority, text, ts, delivered, title, silent, thread_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![priority, text, now, can_send as i64, title, n.silent as i64, n.thread],
-    );
+    let row = {
+        let c = app.db.lock();
+        match c.execute(
+            "INSERT INTO notices (priority, text, ts, delivered, title, silent, thread_id, job_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![priority, text, now, can_send as i64, title, n.silent as i64, n.thread, job],
+        ) {
+            Ok(_) => {
+                let row = c.last_insert_rowid();
+                if job.is_some() {
+                    let _ = c.execute("UPDATE notices SET first_n = ?1 WHERE n = ?2", params![first.unwrap_or(row), row]);
+                }
+                Some(row)
+            }
+            Err(e) => {
+                eprintln!("scheduler: could not save a notice: {e}");
+                None
+            }
+        }
+    };
     if can_send {
         app.feed.emit(None, None, "assistant.notice", json!({ "priority": priority, "title": title, "text": text, "silent": n.silent, "thread_id": n.thread }));
-        "sent"
+        ("sent", row)
     } else if capped {
-        "not sent: the daily limit of notifications is used up (it is saved and will go out later)"
+        ("not sent: the daily limit of notifications is used up (it is saved and will go out later)", row)
     } else {
-        "held: it is quiet hours, so it goes out when they end"
+        ("held: it is quiet hours, so it goes out when they end", row)
     }
 }
 

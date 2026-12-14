@@ -63,6 +63,8 @@ struct Turn {
     memory_hint: Option<String>,
     /// The message asks something, so answering it without a search gets one retry.
     memory_question: bool,
+    /// Entries the core found up front for this message (`recall::prefetch`).
+    prefetched: usize,
     /// The cue phrases that made the hint, and how many entries and notes the searches found (for the hit rate).
     memory_cues: Vec<String>,
     search_hits: usize,
@@ -389,6 +391,7 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         force_ask: false,
         memory_hint: None,
         memory_question: false,
+        prefetched: 0,
         memory_cues: Vec::new(),
         search_hits: 0,
         searched: false,
@@ -407,6 +410,17 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
         t.memory_hint = crate::recall::hint(&app, &own);
         t.memory_question = t.memory_hint.is_some() && crate::recall::is_question(&own);
         t.memory_cues = crate::recall::cues_in(&own);
+        // Memory up front: the core searches for the model, so most memory questions need no search step.
+        if let Some(h) = t.memory_hint.clone() {
+            let (a, words) = (app.clone(), own.clone());
+            if let Ok(Some((found, n))) = tokio::task::spawn_blocking(move || crate::recall::prefetch(&a, &words)).await {
+                t.memory_hint = Some(crate::recall::hint_with_memory(&h, &found));
+                t.prefetched = n;
+                t.search_hits += n;
+                t.searched = true; // the core searched: no retry for not searching
+                eprintln!("memory: {n} entr{} found up front for turn {turn_id}", if n == 1 { "y" } else { "ies" });
+            }
+        }
     }
     if matches!(t.mode, Mode::Normal) {
         t.fold_history().await;
@@ -422,7 +436,7 @@ pub async fn run_turn(app: Arc<App>, thread: &str, turn_id: &str) {
     let result = t.run().await;
     if t.memory_hint.is_some() {
         // For the review pack: how often a memory question really searched.
-        crate::audit::event(&app, "memory.search_check", json!({ "turn": turn_id, "searched": t.searched, "retried": t.search_retried, "cues": t.memory_cues, "hits": t.search_hits }));
+        crate::audit::event(&app, "memory.search_check", json!({ "turn": turn_id, "searched": t.searched, "retried": t.search_retried, "cues": t.memory_cues, "hits": t.search_hits, "prefetched": t.prefetched }));
     }
     if let (Err(stop), Mode::Normal, false) = (&result, &t.mode, t.unattended) {
         say_cut_short(&app, thread, turn_id, stop);

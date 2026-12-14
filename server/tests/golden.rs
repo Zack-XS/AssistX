@@ -881,6 +881,29 @@ fn search_memory_finds_unsorted_notes_and_tool_events_are_emitted() {
 }
 
 #[test]
+fn memory_found_up_front_rides_with_the_message_so_no_search_step_is_needed() {
+    let s = start("prefetch", json!([]));
+    let (code, _) = s.call("POST", "/v1/memory", Some(json!({ "title": "Mia profile", "summary": "Mia is a friend from theatre. Birthday: May 12.", "topic_path": "People/mia" })));
+    assert_eq!(code, 201);
+    // Something an email said about Mia stays out: it is only reached by a search, which marks the turn as outside.
+    agent_core::memory::create(&s.app.db, agent_core::memory::Entry { title: "Mia mail".into(), summary: "Mia's birthday party moved to the lake, says a mail".into(), topic_path: "People/mia".into(), ..Default::default() }, agent_core::memory::Trust::Outside, "assistant");
+    s.mock.push(&[json!({ "text": "Mia's birthday is May 12." })]);
+    let th = s.thread();
+    let t = s.send(&th, "When is Mia's birthday?");
+    s.wait_turn(&t, &["done"]);
+    let reqs = s.mock.requests();
+    assert_eq!(reqs.len(), 1, "answered from what the core found: no retry, no search step");
+    let hint = reqs[0].messages.last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(hint.contains("already searched memory") && hint.contains("Memory that may help") && hint.contains("May 12"), "{hint}");
+    assert!(!hint.contains("lake"), "outside-trust memory is left for search_memory: {hint}");
+    let (_, msgs) = s.call("GET", &format!("/v1/threads/{th}/messages"), None);
+    let texts: Vec<String> = msgs["items"].as_array().unwrap().iter().map(|m| m["body"]["content"].as_str().unwrap_or("").to_string()).collect();
+    assert!(texts.iter().any(|t| t.contains("May 12")) && !texts.iter().any(|t| t.contains("Memory that may help")), "the block is never stored: {texts:?}");
+    let ev = s.app.db.lock().query_row("SELECT detail FROM audit_events WHERE kind = 'memory.search_check' ORDER BY n DESC LIMIT 1", [], |r| r.get::<_, String>(0)).unwrap_or_default();
+    assert!(ev.contains("\"prefetched\":1"), "{ev}");
+}
+
+#[test]
 fn memory_question_answered_without_search_is_asked_once_to_search() {
     let s = start("search_retry", json!([]));
     s.mock.push(&[

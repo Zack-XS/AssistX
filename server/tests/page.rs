@@ -231,7 +231,10 @@ fn sign_in_has_no_server_access_code_step() {
     let acct = fn_text(s, "showAccount");
     assert!(acct.contains("/v1/server/login") && acct.contains("kind: dev.kind, label: dev.label"), "login sends kind and label");
     assert!(acct.contains("/v1/server/signup\"") && acct.matches("kind: dev.kind, label: dev.label").count() == 2, "signup sends kind and label");
-    assert!(fn_text(s, "showKey").contains("kind: deviceInfo().kind, label: deviceInfo().label"), "confirm sends kind and label");
+    assert!(fn_text(s, "showKey").contains("kind: dev.kind, label: dev.label, device_uid: dev.uid"), "confirm sends kind, label and the device's lasting id");
+    assert!(acct.contains("label: dev.label, device_uid: dev.uid"), "login sends the device's lasting id, so signing in again is the same device");
+    let uid = fn_text(s, "deviceUid");
+    assert!(uid.contains("NA.deviceUid") && uid.contains("localStorage.getItem(\"deviceUid\")") && uid.contains("crypto.getRandomValues"), "the app's id, else a random one kept in the browser");
     let info = fn_text(s, "deviceInfo");
     assert!(info.contains("window.__desktopShell ? \"desktop\" : NA ? \"android\" : \"browser\""), "kind: desktop shell, then app, then browser");
     // An older server answers 401 \"server token\": the page says so in plain words.

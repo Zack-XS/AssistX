@@ -15,6 +15,10 @@ const LATE_AFTER_SECS: i64 = 120;
 /// An alarm nobody stops is marked missed after this long (seconds).
 pub const RING_SECS: i64 = 10 * 60;
 pub const DEFAULT_SNOOZE_MINS: i64 = 9;
+/// An alarm this late (the server was off) does not ring; one notice says it was missed.
+const STALE_ALARM_SECS: i64 = 30 * 60;
+/// A phone's clock may run a little ahead of the server's: a Stop for an alarm due this soon still counts.
+const EARLY_STOP_SECS: i64 = 120;
 
 /// Columns and tables added after the first release. Safe to run on every start.
 pub fn migrate(db: &crate::db::Db) {
@@ -1147,12 +1151,20 @@ pub fn create_alarms(app: &App, a: &Value, outside: bool, created_by: &str, orig
 
 // ---------------- ringing ----------------
 
-fn ring_now(app: &Arc<App>, job_id: &str, text: &str, sound: Option<&str>) {
+/// Open the ring for an alarm due at `due`. A phone that stopped it first (`stop_early`) wins: no ring opens, so it
+/// rings nowhere else and can never become missed.
+fn ring_now(app: &Arc<App>, job_id: &str, due: i64, text: &str, sound: Option<&str>) {
     let id = util::new_id("ring");
-    let _ = app.db.lock().execute(
-        "INSERT INTO alarm_rings (id, job_id, text, sound, started, status) VALUES (?1,?2,?3,?4,?5,'ringing')",
-        params![id, job_id, text, sound, util::unix_now()],
+    // One statement, so a phone's early Stop lands either before it (no ring) or after it (it stops this ring).
+    let opened = app.db.lock().execute(
+        "INSERT INTO alarm_rings (id, job_id, text, sound, started, status) SELECT ?1, ?2, ?3, ?4, ?5, 'ringing'
+         WHERE NOT EXISTS (SELECT 1 FROM alarm_rings WHERE job_id = ?2 AND started = ?6 AND status IN ('dismissed', 'snoozed'))",
+        params![id, job_id, text, sound, util::unix_now(), due],
     );
+    if matches!(opened, Ok(0)) {
+        crate::audit::event(app, "alarm.ring_skipped", json!({ "job": job_id, "due": util::iso(due), "why": "stopped on a phone before the server rang" }));
+        return;
+    }
     app.feed.emit(None, None, "alarm.ring", json!({
         "ring_id": id, "job_id": job_id, "text": text, "sound": sound.unwrap_or("default"),
         "sound_url": sound.and_then(|s| crate::sounds::url(app, s)), "ring_seconds": RING_SECS, "snooze_minutes": DEFAULT_SNOOZE_MINS,
@@ -1180,18 +1192,66 @@ fn stop_ring(app: &App, ring: &str, status: &str) {
     app.feed.emit(None, None, "alarm.stopped", json!({ "ring_id": ring, "reason": status }));
 }
 
-pub fn dismiss(app: &Arc<App>, id: Option<&str>) -> Result<Value, String> {
-    let (ring, job, text, ..) = find_ring(app, id).ok_or("nothing is ringing")?;
-    stop_ring(app, &ring, "dismissed");
+/// A phone rings an alarm from its own alarm clock, and this server's timer looks only every 15 seconds, so a quick
+/// Stop or Snooze often comes before the server opened the ring. `at` is the due time the phone rang for (unix
+/// seconds). The Stop is kept as an ended ring for that time, so the timer opens no ring for it (`ring_now`): it never
+/// rings elsewhere and is never called missed. One statement, so it cannot slip between the timer's check and ring.
+fn stop_early(app: &Arc<App>, job: &str, at: i64, status: &str) -> Option<(String, String, String, Option<String>)> {
+    let now = util::unix_now();
+    let ring = util::new_id("ring");
+    let n = app.db.lock().execute(
+        "INSERT INTO alarm_rings (id, job_id, text, sound, started, status, ended)
+         SELECT ?1, id, text, sound, ?2, ?3, ?4 FROM jobs
+         WHERE id = ?5 AND outside = 0 AND (kind = 'alarm' OR ring = 1) AND ?2 BETWEEN ?4 - ?6 AND ?4 + ?7
+           AND NOT EXISTS (SELECT 1 FROM alarm_rings WHERE job_id = ?5 AND started >= ?2)",
+        params![ring, at, status, now, job, STALE_ALARM_SECS, EARLY_STOP_SECS],
+    ).unwrap_or(0);
+    if n == 0 {
+        return None;
+    }
+    let (text, sound): (String, Option<String>) = app.db.lock().query_row("SELECT text, sound FROM alarm_rings WHERE id = ?1", [&ring], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+    crate::audit::event(app, "alarm.stopped_early", json!({ "job": job, "ring": ring, "how": status, "due": util::iso(at), "early_secs": at - now }));
+    app.feed.emit(None, None, "alarm.stopped", json!({ "ring_id": ring, "reason": status }));
+    // It went off on the phone: what is set to happen when it goes off happens now, as the timer would have done.
+    alarm_actions(app, job, &text, "ring");
+    Some((ring, job.to_string(), text, sound))
+}
+
+/// The ring a Stop or Snooze is for: the one ringing (the one named, else the newest), else, when a phone says when it
+/// rang (`at`), its early Stop (`stop_early`). The flag is true for the early case: that ring is already ended.
+fn ring_to_stop(app: &Arc<App>, id: Option<&str>, at: Option<i64>, status: &str) -> Result<((String, String, String, Option<String>), bool), String> {
+    if let Some(r) = find_ring(app, id) {
+        return Ok((r, false));
+    }
+    let (Some(job), Some(at)) = (id, at) else { return Err("nothing is ringing".into()) };
+    if let Some(r) = stop_early(app, job, at, status) {
+        return Ok((r, true));
+    }
+    // The timer may have opened the ring between the two looks.
+    if let Some(r) = find_ring(app, id) {
+        return Ok((r, false));
+    }
+    crate::audit::event(app, "alarm.stop_refused", json!({ "job": job.chars().take(40).collect::<String>(), "how": status, "due": util::iso(at), "why": "nothing rings for it now" }));
+    Err("nothing is ringing".into())
+}
+
+/// Stop a ring. `at` comes from a phone that rang it itself; see `stop_early`.
+pub fn dismiss(app: &Arc<App>, id: Option<&str>, at: Option<i64>) -> Result<Value, String> {
+    let ((ring, job, text, _), early) = ring_to_stop(app, id, at, "dismissed")?;
+    if !early {
+        stop_ring(app, &ring, "dismissed");
+    }
     alarm_actions(app, &job, &text, "dismiss");
     Ok(json!({ "dismissed": ring, "job_id": job }))
 }
 
 /// Stop the ring and ring again in `minutes` (a new one-off alarm with the same words and sound).
-pub fn snooze(app: &App, id: Option<&str>, minutes: Option<i64>) -> Result<Value, String> {
-    let (ring, _job, text, sound) = find_ring(app, id).ok_or("nothing is ringing")?;
+pub fn snooze(app: &Arc<App>, id: Option<&str>, minutes: Option<i64>, at: Option<i64>) -> Result<Value, String> {
+    let ((ring, _job, text, sound), early) = ring_to_stop(app, id, at, "snoozed")?;
     let m = minutes.unwrap_or(DEFAULT_SNOOZE_MINS).clamp(1, 120);
-    stop_ring(app, &ring, "snoozed");
+    if !early {
+        stop_ring(app, &ring, "snoozed");
+    }
     let next = create_job_with(app, "alarm", &text, &in_minutes_schedule(app, m), false, "core", None, &JobExtra { ring: true, sound, ..Default::default() })?;
     Ok(json!({ "snoozed": ring, "minutes": m, "next": next }))
 }
@@ -1384,8 +1444,8 @@ pub fn tool(app: &Arc<App>, thread: &str, outside: bool, tool: &str, a: &Value) 
             Ok(json!({ "reminders": reminder_log(app, util::unix_now() - days * 86_400),
                 "note": "status: done = the user tapped Done; missed = it asked for Done, came again each time and was never marked done; waiting = it comes again soon; sent = it did not ask for Done and none was tapped (the user may still have done it)." }))
         }
-        "snooze_alarm" => snooze(app, a["id"].as_str(), a["minutes"].as_i64()),
-        "dismiss_alarm" => dismiss(app, a["id"].as_str()),
+        "snooze_alarm" => snooze(app, a["id"].as_str(), a["minutes"].as_i64(), None),
+        "dismiss_alarm" => dismiss(app, a["id"].as_str(), None),
         "cancel_job" => {
             let id = a["id"].as_str().unwrap_or_default();
             if cancel_job(app, id) { Ok(json!({ "cancelled": id })) } else { Err("no such active job".into()) }
@@ -1466,11 +1526,12 @@ pub fn tick(app: &Arc<App>) {
             continue;
         }
         crate::audit::event(app, "job.fired", json!({ "job": id, "kind": kind, "text": util::clean_line(&text, 12), "late": late, "due": util::iso(due_at) }));
-        let ring = ring != 0 && outside == 0;
+        // Every alarm rings, as it does on the phone; one saved before jobs had the ring flag has 0 there.
+        let ring = (ring != 0 || kind == "alarm") && outside == 0;
         // An alarm that is hours late (the server was off) is a notice, not a ring.
-        let stale = now - due_at > 30 * 60;
+        let stale = now - due_at > STALE_ALARM_SECS;
         if kind == "alarm" {
-            if ring && !stale { ring_now(app, &id, &text, sound.as_deref()) } else { notice(app, "urgent", &format!("Missed alarm: {text}")) }
+            if ring && !stale { ring_now(app, &id, due_at, &text, sound.as_deref()) } else { notice(app, "urgent", &format!("Missed alarm: {text}")) }
             continue;
         }
         // Reminders and calendar reminders reach the phone at once, without waiting for the model.
@@ -1481,7 +1542,7 @@ pub fn tick(app: &Arc<App>) {
                 "ring": ring && !stale, "sound": sound.as_deref().unwrap_or("default"), "sound_url": sound.as_deref().and_then(|s| crate::sounds::url(app, s)),
             }));
             if ring && !stale {
-                ring_now(app, &id, &text, sound.as_deref());
+                ring_now(app, &id, due_at, &text, sound.as_deref());
             }
             if kind == "event" {
                 continue;

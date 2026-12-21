@@ -21,7 +21,8 @@ order: 2
 
   A notice with a `job_id` (a reminder, or the server's "Still to do: ..." repeat) has Snooze (`POST /v1/notices/{n}/snooze`) and Done (`POST /v1/notices/{n}/done` with `{}`). Either one that fails leaves a tap-to-retry notice.
 - While the location service runs, `NoticeStream.kt` keeps `GET /v1/events` open for instant notices and `fences.changed`.
-- Alarms are copied into Android's alarm clock (`Alarms.kt`); `alarm.ring` and `alarm.stopped` keep devices in step.
+- Alarms are copied into Android's alarm clock (`Alarms.kt`); `alarm.ring` and `alarm.stopped` keep devices in step. A sync never sets a time again that already went off (the server moves the job on within 15 seconds; until then the same time would go off again at once).
+- Stop and Snooze (`RingService.kt`) send `at`, the time the phone rang for, so the server keeps a Stop that came before its own ring ([Scheduler and notices](../architecture/scheduler-and-notices.md)). They go for every alarm the ring stands for: one that came while another rang took over the card. The ringing notification goes at once; the service stays until the server has answered, with one more try after 20 s for no answer, a server error or `409`.
 - Phone actions are fetched with `GET /v1/phone/actions` and answered with `POST /v1/phone/actions/{id}` ([phone](../plugins/phone.md)). `screenshot` answers with `{"ok":true,"image":"<base64 JPEG>","mime":"image/jpeg","width":w,"height":h}` after the user's yes ([Look at the screen](app-structure.md#look-at-the-screen)). While the voice card waits for a turn and the event stream is not open, it fetches phone actions every 2 s.
 - Battery: the events stream keep-alive is 55 s (was 15 s); the phone's 15-minute check is a re-arming `setAndAllowWhileIdle` alarm (the old inexact repeating alarm was put off for hours in Doze); location slows to 15 minutes after three points within 150 m.
 

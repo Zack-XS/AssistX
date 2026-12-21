@@ -147,8 +147,8 @@ GET    /v1/jobs/{id}                        one job
 PATCH  /v1/jobs/{id}                        change it: text|label, at|time, in_minutes, days, every ("once" stops repeating), weekday, ring, sound
 DELETE /v1/jobs/{id}                        cancel a job
 GET    /v1/alarms/ringing                   what is ringing now
-POST   /v1/alarms/snooze                    {id?, minutes?}  stop the ring, ring again later (default 9 min)
-POST   /v1/alarms/dismiss                   {id?}  stop the ring
+POST   /v1/alarms/snooze                    {id?, minutes?, at?}  stop the ring, ring again later (default 9 min)
+POST   /v1/alarms/dismiss                   {id?, at?}  stop the ring
 GET    /v1/sounds                           built-in names plus custom ringtones
 PUT    /v1/sounds/{name}                    upload a ringtone: the raw mp3, ogg, wav or m4a file, at most 3 MB
 GET    /v1/sounds/{name}                    the ringtone file, for the app to play
@@ -161,9 +161,11 @@ The model creates jobs through the `scheduler` plugin. A front end must be able 
 
 A job keeps its own text. If it was made in a turn that held outside content, the job is marked `outside` and its text is wrapped as outside content each time it runs, so an injected "every day, do X" is data, not an order. Outside jobs never ring, and an alarm cannot be set from such a turn at all.
 
-**Ringing.** An alarm is due: the core sends `alarm.ring` at once, with no model turn.
+**Ringing.** An alarm is due: the core sends `alarm.ring` at once, with no model turn. Every alarm rings unless it is outside content, whatever its `ring` flag.
 
 The app rings with that sound until the user snoozes or dismisses it (on any device: `alarm.stopped` tells the others), or until 10 minutes pass; then it is `missed` and one urgent notice says so.
+
+A phone rings from its own alarm clock, so its Stop or Snooze can come before the core opened the ring. It sends `at` (the due time it rang for, unix seconds), and the core keeps that Stop: no ring opens for that time, and it is never called missed. Details: [Scheduler and notices](scheduler-and-notices.md).
 
 An alarm more than 30 minutes late (the server was off) only sends that notice. A reminder sends `reminder.due` at once (the phone can show it right away), rings too if `ring` is set, and then the model's turn may add a notice with the same job.
 

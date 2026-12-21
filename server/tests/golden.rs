@@ -1904,6 +1904,84 @@ fn alarm_rings_with_its_sound_snoozes_and_is_missed_when_nobody_stops_it() {
     assert!(events_of(&s, "assistant.notice").iter().any(|n| n["text"] == "Missed alarm: Wake up"));
 }
 
+fn tick_now(s: &Srv) {
+    let _g = s.rt.enter();
+    agent_core::scheduler::tick(&s.app);
+}
+
+fn set_next_run(s: &Srv, id: &str, at: i64) {
+    let _ = s.app.db.lock().execute("UPDATE jobs SET next_run = ?1 WHERE id = ?2", rusqlite::params![at, id]);
+}
+
+fn missed_notices(s: &Srv) -> usize {
+    events_of(s, "assistant.notice").iter().filter(|n| n["text"].as_str().unwrap_or("").starts_with("Missed alarm")).count()
+}
+
+#[test]
+fn a_stop_from_the_phone_before_the_server_rang_counts_and_is_never_called_missed() {
+    // The phone rings from its own alarm clock at the due time. The server's timer looks every 15 seconds, so a
+    // quick Stop often comes before it opened the ring. The phone says when it rang (`at`).
+    let s = start("earlystop", json!([]));
+    let (_, a) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "07:00", "days": "every day", "label": "Wake up" })));
+    let id = a["id"].as_str().unwrap().to_string();
+    let due = agent_core::util::unix_now() - 3;
+    set_next_run(&s, &id, due);
+    let (code, d) = s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": id, "at": due })));
+    assert_eq!((code, d["job_id"].as_str()), (200, Some(id.as_str())), "the Stop counts: {d}");
+    assert_eq!(events_of(&s, "alarm.stopped").pop().unwrap()["reason"], "dismissed", "other devices hear it stopped");
+    let logged: i64 = s.app.db.lock().query_row("SELECT COUNT(*) FROM audit_events WHERE kind = 'alarm.stopped_early'", [], |r| r.get(0)).unwrap();
+    assert_eq!(logged, 1);
+    assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": id, "at": due }))).0, 409, "a repeat finds nothing more to stop");
+    // The timer gets there: no ring opens, so nothing rings elsewhere, and the alarm moves on to tomorrow.
+    tick_now(&s);
+    assert!(events_of(&s, "alarm.ring").is_empty(), "it was stopped already");
+    assert_eq!(s.call("GET", "/v1/alarms/ringing", None).1["items"].as_array().unwrap().len(), 0);
+    let (_, j) = s.call("GET", &format!("/v1/jobs/{id}"), None);
+    assert!(j["status"] == "active" && j["next_run_ts"].as_i64().unwrap() > due, "it repeats tomorrow: {j}");
+    // Long after the ring time nothing is called missed.
+    let _ = s.app.db.lock().execute("UPDATE alarm_rings SET started = started - 3600 WHERE status = 'ringing'", []);
+    tick_now(&s);
+    assert_eq!(missed_notices(&s), 0);
+
+    // Snooze before the server rang: the snoozed alarm is made at once, and this one does not ring again.
+    let (_, b) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "07:30", "label": "Get up", "sound": "bell" })));
+    let bid = b["id"].as_str().unwrap().to_string();
+    let due = agent_core::util::unix_now() - 2;
+    set_next_run(&s, &bid, due);
+    let (code, sn) = s.call("POST", "/v1/alarms/snooze", Some(json!({ "id": bid, "at": due, "minutes": 5 })));
+    assert_eq!(code, 200, "{sn}");
+    let (_, again) = s.call("GET", &format!("/v1/jobs/{}", sn["next"]["id"].as_str().unwrap()), None);
+    assert_eq!((again["text"].as_str(), again["sound"].as_str(), again["status"].as_str()), (Some("Get up"), Some("bell"), Some("active")));
+    tick_now(&s);
+    assert!(events_of(&s, "alarm.ring").is_empty());
+    assert_eq!(missed_notices(&s), 0);
+
+    // A Stop for a time far from now (a wrong clock, an old alarm) changes nothing.
+    let (_, c) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "08:00", "label": "Later" })));
+    let cid = c["id"].as_str().unwrap().to_string();
+    let later = agent_core::util::unix_now() + 3 * 3600;
+    set_next_run(&s, &cid, later);
+    assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": cid, "at": later }))).0, 409);
+    assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": cid }))).0, 409, "without `at` only a ring that is open can stop");
+    set_next_run(&s, &cid, agent_core::util::unix_now() - 1);
+    tick_now(&s);
+    assert_eq!(events_of(&s, "alarm.ring").pop().expect("it still rings")["job_id"], cid.as_str());
+}
+
+#[test]
+fn an_alarm_rings_whatever_its_ring_flag_so_it_is_not_called_missed_while_the_phone_rings_it() {
+    // The phone rings every alarm. One saved before jobs had the ring flag has 0 there; it used to get
+    // "Missed alarm" at once, while the phone was ringing it.
+    let s = start("oldalarm", json!([]));
+    let (_, a) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "09:00", "days": "every day", "label": "Old alarm" })));
+    let id = a["id"].as_str().unwrap().to_string();
+    let _ = s.app.db.lock().execute("UPDATE jobs SET ring = 0 WHERE id = ?1", [&id]);
+    make_due(&s, &id);
+    assert_eq!(events_of(&s, "alarm.ring").pop().expect("it rang")["job_id"], id.as_str());
+    assert_eq!(missed_notices(&s), 0);
+    assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": id }))).0, 200);
+}
+
 #[test]
 fn a_reminder_can_be_changed_rings_when_asked_and_never_from_outside_content() {
     let s = start("remchange", json!([]));

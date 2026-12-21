@@ -11,6 +11,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -29,6 +30,8 @@ object Alarms {
     const val ACTION_FIRE = "app.assistant.ALARM_FIRE"
     const val ACTION_SYNC = "app.assistant.ALARM_SYNC"
     const val CH_REMIND = "reminders_friendly"
+    private const val FIRED = "alarms_fired"
+    private const val TAG = "Alarms"
     private val BUILTIN = setOf("default", "chime", "bell", "beep", "gentle", "radar")
 
     fun base(ctx: Context): String = ctx.getSharedPreferences("app", Context.MODE_PRIVATE).getString("base", null) ?: BuildConfig.DEFAULT_SERVER
@@ -96,6 +99,7 @@ object Alarms {
         if (code != 200) return // offline: keep what is already set
         val items = JSONObject(text).optJSONArray("items") ?: return
         val prefs = ctx.getSharedPreferences("alarms", Context.MODE_PRIVATE)
+        val fired = ctx.getSharedPreferences(FIRED, Context.MODE_PRIVATE)
         val before = prefs.getStringSet("ids", emptySet()) ?: emptySet()
         val now = System.currentTimeMillis()
         val seen = HashSet<String>()
@@ -106,15 +110,24 @@ object Alarms {
             val at = try { Instant.parse(j.optString("next_run")).toEpochMilli() } catch (e: Exception) { continue }
             if (at < now - 60_000) continue
             val id = j.getString("id")
+            seen.add(id)
+            // It went off already and the server has not moved it on yet: the same time again would go off again at once.
+            if (fired.getLong(id, -1L) == at) { Log.i(TAG, "went off already: not set again"); continue }
             val sound = j.optString("sound").takeIf { it.isNotEmpty() && it != "null" } ?: "default"
             val ring = kind == "alarm" || j.optBoolean("ring")
             val label = j.optString("text")
             schedule(ctx, id, at, label, kind, ring, sound)
             if (sound !in BUILTIN) fetchSound(ctx, sound)
-            seen.add(id)
         }
         for (gone in before - seen) cancel(ctx, gone)
         prefs.edit().putStringSet("ids", seen).apply()
+        val old = fired.all.keys - seen
+        if (old.isNotEmpty()) { val e = fired.edit(); old.forEach { e.remove(it) }; e.apply() }
+    }
+
+    /** This alarm went off for the time `at`, so a sync before the server's timer gets there does not set it again. */
+    fun fired(ctx: Context, id: String, at: Long) {
+        ctx.getSharedPreferences(FIRED, Context.MODE_PRIVATE).edit().putLong(id, at).apply()
     }
 
     private fun fireIntent(ctx: Context, id: String) = Intent(ctx, AlarmReceiver::class.java).setAction(ACTION_FIRE).setData(Uri.parse("job:$id"))
@@ -205,8 +218,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 val id = intent.getStringExtra("id") ?: return
                 val text = intent.getStringExtra("text") ?: ctx.getString(R.string.alarm)
                 val kind = intent.getStringExtra("kind") ?: "alarm"
+                val at = intent.getLongExtra("at", 0)
+                Alarms.fired(ctx, id, at)
                 // Too late to ring (the phone was off): just say it was missed.
-                val late = System.currentTimeMillis() - intent.getLongExtra("at", 0) > 30 * 60_000
+                val late = System.currentTimeMillis() - at > 30 * 60_000
                 if (intent.getBooleanExtra("ring", false) && !late) {
                     ctx.startForegroundService(Intent(ctx, RingService::class.java).putExtras(intent))
                 } else {

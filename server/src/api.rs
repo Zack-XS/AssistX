@@ -1088,16 +1088,18 @@ async fn alarms_ringing(State(app): State<AppState>) -> ApiResult {
 struct RingBody {
     id: Option<String>,
     minutes: Option<i64>,
+    /// When the phone rang it (unix seconds): its Stop may come before the server's timer opened the ring.
+    at: Option<i64>,
 }
 
 async fn snooze_alarm(State(app): State<AppState>, body: Option<Json<RingBody>>) -> ApiResult {
     let b = body.map(|b| b.0).unwrap_or_default();
-    crate::scheduler::snooze(&app, b.id.as_deref(), b.minutes).map(|v| Json(v).into_response()).map_err(|e| ApiError::new(StatusCode::CONFLICT, "not_ringing", e))
+    crate::scheduler::snooze(&app, b.id.as_deref(), b.minutes, b.at).map(|v| Json(v).into_response()).map_err(|e| ApiError::new(StatusCode::CONFLICT, "not_ringing", e))
 }
 
 async fn dismiss_alarm(State(app): State<AppState>, body: Option<Json<RingBody>>) -> ApiResult {
     let b = body.map(|b| b.0).unwrap_or_default();
-    crate::scheduler::dismiss(&app, b.id.as_deref()).map(|v| Json(v).into_response()).map_err(|e| ApiError::new(StatusCode::CONFLICT, "not_ringing", e))
+    crate::scheduler::dismiss(&app, b.id.as_deref(), b.at).map(|v| Json(v).into_response()).map_err(|e| ApiError::new(StatusCode::CONFLICT, "not_ringing", e))
 }
 
 /// Recent notifications, newest last, so a client that was offline can catch up. `cursor` = the last `n` seen.

@@ -21,6 +21,10 @@ order: 1
 
 Also built since: phone capture, location, computers, models, audit, the mind, accounts. See the [Architecture](../architecture/README.md) pages; each opens with its status.
 
+## Alarms: a Stop is never called missed (Dec 2026)
+
+Stopping an alarm on the phone could still bring "Missed alarm" 10 minutes later. The phone rings from its own alarm clock, the server's timer opens its ring up to 15 seconds later, and a quick Stop got `409 nothing is ringing`. The one retry ran after the ring service had ended, so Android could freeze the app before it was sent. Now the phone sends the time it rang (`at`) and the server keeps an early Stop or Snooze for that time. The service stays until the server has answered. A sync no longer sets an alarm again just after it went off, which made it go off again. Stop is sent for an alarm another one took over from on the card. An alarm saved with ring flag 0 rings instead of being "missed" at once. Details: [Scheduler and notices](../architecture/scheduler-and-notices.md), [Talking to the server](../android/talking-to-server.md).
+
 ## Memory: safe writes and smart queries (Dec 2026)
 
 Built and deployed to the main server on 2026-12-01. Memory may grow very large and is never pruned or capped, so the work made it safe to write and easy to reach. Details: [Memory](../architecture/memory.md), [Memory queries](../architecture/memory-queries.md).

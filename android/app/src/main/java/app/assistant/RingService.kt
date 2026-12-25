@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
@@ -18,6 +19,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.util.Log
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -28,6 +30,8 @@ import java.util.concurrent.Executors
  */
 class RingService : Service() {
     private val main = Handler(Looper.getMainLooper())
+    /** Ends the service once the server has every Stop or Snooze. Apart from `main`, which quiet() clears. */
+    private val after = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private var player: MediaPlayer? = null
     private var wake: PowerManager.WakeLock? = null
@@ -35,6 +39,10 @@ class RingService : Service() {
     private var text = ""
     private var sound = "default"
     private var volume = 0.15f
+    /** Every alarm this ring stands for (job id to the time it rang for): one that comes while another rings takes over the card, and Stop or Snooze is for both. */
+    private val stops = LinkedHashMap<String, Long>()
+    /** Stops and Snoozes still on their way to the server. */
+    private var sending = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,7 +55,9 @@ class RingService : Service() {
         jobId = intent?.getStringExtra("id") ?: ""
         text = intent?.getStringExtra("text") ?: getString(R.string.alarm)
         sound = intent?.getStringExtra("sound") ?: "default"
+        if (jobId.isNotEmpty()) stops[jobId] = intent?.getLongExtra("at", 0L) ?: 0L
         startForeground(NOTE_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        wake?.let { if (it.isHeld) it.release() } // the alarm this one took over from
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "assistant:ring").also { it.acquire(RING_MS + 5000) }
         current = JSONObject().put("id", jobId).put("text", text).toString()
         play()
@@ -105,35 +115,76 @@ class RingService : Service() {
         volume = 0.15f
     }
 
-    /** Stop ringing and tell the server. The server may not have its ring yet: try again once. */
+    /**
+     * Stop ringing and tell the server, with the time this phone rang: its timer looks only every 15 seconds, so a quick
+     * Stop often comes before it opened its own ring, and the time lets it keep the Stop anyway. The ringing notification
+     * goes at once; the service and its wake lock stay until the server answered, so Android does not freeze the app
+     * halfway through (that lost the Stop, and the server called the alarm missed 10 minutes later).
+     */
     private fun finish(how: String) {
         quiet()
-        val id = jobId
         val label = text
+        val snd = sound
+        val pending = stops.toList()
+        stops.clear()
         current = null
         listener?.invoke()
-        if (how == "missed") Alarms.notify(this, id, getString(R.string.alarm_missed, label), "alarm")
+        if (how == "missed") Alarms.notify(this, jobId, getString(R.string.alarm_missed, label), "alarm")
         if (how == "dismiss") Woke.alarmDismissed(applicationContext) // a morning alarm turned off: the morning brief
-        if (id.isNotEmpty() && how != "missed") {
-            val ctx = applicationContext
-            io.execute {
-                val path = if (how == "snooze") "/v1/alarms/snooze" else "/v1/alarms/dismiss"
-                val body = JSONObject().put("id", id).put("minutes", SNOOZE_MIN).toString()
-                var code = Alarms.http(ctx, "POST", path, body).first
-                if (code == 409) { Thread.sleep(20_000); code = Alarms.http(ctx, "POST", path, body).first }
-                if (how == "snooze") {
-                    if (code == 200) Alarms.syncAsync(ctx) // the server made the snoozed alarm; copy it
-                    else Alarms.schedule(ctx, "snooze-$id", System.currentTimeMillis() + SNOOZE_MIN * 60_000L, label, "alarm", true, sound)
-                }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        val lock = wake
+        wake = null
+        // A snooze this phone made by itself (the server could not) is unknown to the server.
+        val (local, tell) = pending.partition { it.first.startsWith("snooze-") }
+        if (how == "snooze") local.forEach { (id, _) -> snoozeHere(id, label, snd) }
+        if (how == "missed" || tell.isEmpty()) {
+            lock?.let { if (it.isHeld) it.release() }
+            stopWhenIdle()
+            return
+        }
+        sending++
+        val ctx = applicationContext
+        io.execute {
+            try {
+                for ((id, rang) in tell) send(ctx, how, id, rang, label, snd)
+            } finally {
+                lock?.let { if (it.isHeld) it.release() }
+                after.post { sending--; stopWhenIdle() }
             }
         }
-        wake?.let { if (it.isHeld) it.release() }
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+    }
+
+    /** One Stop or Snooze to the server. An older server answers 409 until its timer opens the ring: try again once, as after no answer. */
+    private fun send(ctx: Context, how: String, id: String, rang: Long, label: String, snd: String) {
+        val path = if (how == "snooze") "/v1/alarms/snooze" else "/v1/alarms/dismiss"
+        val body = JSONObject().put("id", id).put("minutes", SNOOZE_MIN)
+        if (rang > 0) body.put("at", rang / 1000)
+        var code = Alarms.http(ctx, "POST", path, body.toString()).first
+        if (code == 409 || code < 0 || code >= 500) {
+            Thread.sleep(20_000)
+            code = Alarms.http(ctx, "POST", path, body.toString()).first
+        }
+        if (code != 200) Log.w(TAG, "$how not taken by the server ($code)")
+        if (how == "snooze") {
+            if (code == 200) Alarms.syncAsync(ctx) // the server made the snoozed alarm; copy it
+            else snoozeHere(id, label, snd)
+        }
+    }
+
+    /** Snooze on this phone only: the server could not make the snoozed alarm. */
+    private fun snoozeHere(id: String, label: String, snd: String) {
+        val local = if (id.startsWith("snooze-")) id else "snooze-$id"
+        Alarms.schedule(applicationContext, local, System.currentTimeMillis() + SNOOZE_MIN * 60_000L, label, "alarm", true, snd)
+    }
+
+    /** Nothing rings and every answer reached the server (or gave up): the service can end. */
+    private fun stopWhenIdle() {
+        if (current == null && sending == 0) stopSelf()
     }
 
     override fun onDestroy() {
         quiet()
+        after.removeCallbacksAndMessages(null)
         io.shutdown()
         super.onDestroy()
     }
@@ -163,6 +214,7 @@ class RingService : Service() {
         const val ACTION_SNOOZE = "app.assistant.RING_SNOOZE"
         private const val CHANNEL = "alarms"
         private const val NOTE_ID = 9
+        private const val TAG = "RingService"
         private const val RING_MS = 10 * 60_000L
         const val SNOOZE_MIN = 9
 

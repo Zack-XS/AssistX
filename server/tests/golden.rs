@@ -2038,7 +2038,13 @@ fn fake_speaker() -> FakeSpeaker {
                             log.lock().unwrap().push(format!("launch {}", v["appId"].as_str().unwrap_or("")));
                             answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": rid, "status": st }));
                         }
-                        "GET_STATUS" => { let st = status(&player.lock().unwrap().1); answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": rid, "status": st })); }
+                        "GET_STATUS" => {
+                            // A real speaker also sends status on its own (request 0); here an old one, from before
+                            // anything was launched, comes just before the answer. Only the answer may count.
+                            answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": 0, "status": status(&None) }));
+                            let st = status(&player.lock().unwrap().1);
+                            answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": rid, "status": st }));
+                        }
                         "STOP" => {
                             let st = { let mut p = player.lock().unwrap(); if p.1.as_deref() == v["sessionId"].as_str() { p.1 = None; } status(&p.1) };
                             log.lock().unwrap().push(format!("stop {}", v["sessionId"].as_str().unwrap_or("")));

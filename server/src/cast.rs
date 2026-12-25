@@ -252,13 +252,26 @@ pub struct Conn {
     next_id: u64,
 }
 
+/// TCP to the speaker. A speaker sometimes refuses for a moment (seen on a Google Home Mini): try three times.
+fn dial(addr: SocketAddr, tries: u32, gap: Duration) -> std::io::Result<TcpStream> {
+    let mut n = 0;
+    loop {
+        n += 1;
+        match TcpStream::connect_timeout(&addr, CONNECT_WAIT) {
+            Ok(s) => return Ok(s),
+            Err(e) if n < tries && matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::TimedOut | ErrorKind::ConnectionReset) => std::thread::sleep(gap),
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Open the link: TCP, TLS, then the Cast "CONNECT" to the speaker itself.
 pub fn connect(ip: IpAddr, port: u16) -> Result<Conn, String> {
     if !local_address(ip) {
         return Err(format!("{ip} is not on the home network, so it is not used as a speaker."));
     }
     let cfg = tls_config()?;
-    let tcp = TcpStream::connect_timeout(&SocketAddr::new(ip, port), CONNECT_WAIT).map_err(|e| format!("The speaker at {ip} did not answer ({e})."))?;
+    let tcp = dial(SocketAddr::new(ip, port), 3, Duration::from_millis(1500)).map_err(|e| format!("The speaker at {ip} did not answer ({e})."))?;
     let _ = tcp.set_nodelay(true);
     tcp.set_read_timeout(Some(READ_SLICE)).map_err(|e| e.to_string())?;
     tcp.set_write_timeout(Some(CONNECT_WAIT)).map_err(|e| e.to_string())?;
@@ -303,8 +316,9 @@ impl Conn {
         Ok(true)
     }
 
-    /// Read until `pick` takes a message, for at most `secs`.
-    fn wait<T>(&mut self, secs: u64, what: &str, mut pick: impl FnMut(&Value) -> Option<Result<T, String>>) -> Result<T, String> {
+    /// Read until `pick` takes a message, for at most `secs`. With `reply_to`, only the answer to that request counts:
+    /// a speaker also sends status on its own (request 0) whenever something changes, and that may be older news.
+    fn wait<T>(&mut self, secs: u64, what: &str, reply_to: Option<u64>, mut pick: impl FnMut(&Value) -> Option<Result<T, String>>) -> Result<T, String> {
         let until = Instant::now() + Duration::from_secs(secs);
         loop {
             let Some(m) = self.frames.next(&mut self.tls, until)? else {
@@ -312,6 +326,7 @@ impl Conn {
             };
             let v = m.json();
             if self.routine(&m, &v)?
+                && reply_to.is_none_or(|id| v["requestId"].as_u64() == Some(id))
                 && let Some(r) = pick(&v)
             {
                 return r;
@@ -331,11 +346,12 @@ impl Conn {
 
     /// What runs on the speaker now (`RECEIVER_STATUS.status`: its volume and applications).
     pub fn status(&mut self) -> Result<Value, String> {
-        self.request(RECEIVER, NS_RECEIVER, json!({ "type": "GET_STATUS" }))?;
-        self.wait(8, "say what it is doing", |v| (v["type"] == "RECEIVER_STATUS").then(|| Ok(v["status"].clone())))
+        let id = self.request(RECEIVER, NS_RECEIVER, json!({ "type": "GET_STATUS" }))?;
+        self.wait(8, "say what it is doing", Some(id), |v| (v["type"] == "RECEIVER_STATUS").then(|| Ok(v["status"].clone())))
     }
 
-    /// The speaker's volume (0.0 to 1.0), and not muted.
+    /// The speaker's volume (0.0 to 1.0), and not muted. Not waited for: the speaker takes messages in order, and a
+    /// real one answers a volume change only after about a second.
     pub fn set_volume(&mut self, level: f64) -> Result<(), String> {
         self.request(RECEIVER, NS_RECEIVER, json!({ "type": "SET_VOLUME", "volume": { "level": level.clamp(0.0, 1.0) } }))?;
         self.request(RECEIVER, NS_RECEIVER, json!({ "type": "SET_VOLUME", "volume": { "muted": false } }))?;
@@ -368,7 +384,7 @@ fn media_app(status: &Value) -> Option<(String, String)> {
 /// Start the media player on the speaker and play `m`. Gives back the player's session, to stop it later.
 pub fn play(c: &mut Conn, m: &Media) -> Result<String, String> {
     c.request(RECEIVER, NS_RECEIVER, json!({ "type": "LAUNCH", "appId": MEDIA_APP }))?;
-    let (session, transport) = c.wait(20, "start its media player", |v| match v["type"].as_str() {
+    let (session, transport) = c.wait(20, "start its media player", None, |v| match v["type"].as_str() {
         Some("RECEIVER_STATUS") => media_app(&v["status"]).map(Ok),
         Some("LAUNCH_ERROR") => Some(Err(format!("The speaker would not start its media player ({}).", v["reason"].as_str().unwrap_or("no reason given")))),
         _ => None,
@@ -378,9 +394,12 @@ pub fn play(c: &mut Conn, m: &Media) -> Result<String, String> {
     c.request(&transport, NS_MEDIA, json!({ "type": "LOAD", "sessionId": session, "autoplay": true, "currentTime": 0, "media": {
         "contentId": m.url, "contentUrl": m.url, "contentType": m.mime, "streamType": if live { "LIVE" } else { "BUFFERED" },
         "metadata": { "metadataType": 0, "title": m.title } } }))?;
-    let media_session = c.wait(25, "play the sound", |v| match v["type"].as_str() {
+    // Only PLAYING counts: a speaker says BUFFERING before it fetched anything, also when the fetch then fails.
+    // A short sound may be over before its first status comes (IDLE, FINISHED): that is a success too.
+    let media_session = c.wait(25, "play the sound", None, |v| match v["type"].as_str() {
         Some("MEDIA_STATUS") => v["status"].as_array().and_then(|s| s.iter().find_map(|x| match x["playerState"].as_str() {
-            Some("PLAYING" | "BUFFERING") => Some(Ok(x["mediaSessionId"].clone())),
+            Some("PLAYING") => Some(Ok(x["mediaSessionId"].clone())),
+            Some("IDLE") if x["idleReason"] == "FINISHED" => Some(Ok(x["mediaSessionId"].clone())),
             Some("IDLE") if x["idleReason"] == "ERROR" => Some(Err("The speaker could not play the sound.".to_string())),
             _ => None,
         })),
@@ -402,7 +421,7 @@ pub fn stop(c: &mut Conn, session: &str) -> Result<bool, String> {
         return Ok(false);
     }
     c.request(RECEIVER, NS_RECEIVER, json!({ "type": "STOP", "sessionId": session }))?;
-    c.wait(8, "stop", |v| (v["type"] == "RECEIVER_STATUS" && !runs(&v["status"])).then_some(Ok(())))?;
+    c.wait(8, "stop", None, |v| (v["type"] == "RECEIVER_STATUS" && !runs(&v["status"])).then_some(Ok(())))?;
     Ok(true)
 }
 
@@ -744,6 +763,25 @@ async fn serve(Path(key): Path<String>, headers: HeaderMap) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_speaker_that_refuses_for_a_moment_is_tried_again() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        drop(l);
+        // Nothing listens: three tries, then the refusal.
+        let t = Instant::now();
+        assert_eq!(dial(addr, 3, Duration::from_millis(50)).unwrap_err().kind(), ErrorKind::ConnectionRefused);
+        assert!(t.elapsed() >= Duration::from_millis(100));
+        // It starts listening during the second wait: the third try gets in.
+        let back = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            let l = std::net::TcpListener::bind(addr).unwrap();
+            let _ = l.accept();
+        });
+        assert!(dial(addr, 3, Duration::from_millis(250)).is_ok());
+        back.join().unwrap();
+    }
 
     #[test]
     fn a_message_survives_the_wire() {

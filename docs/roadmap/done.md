@@ -21,6 +21,10 @@ order: 1
 
 Also built since: phone capture, location, computers, models, audit, the mind, accounts. See the [Architecture](../architecture/README.md) pages; each opens with its status.
 
+## A speaker at home for mornings (Dec 2026)
+
+A Google Cast speaker (Nest, Google Home, a speaker group) can now wake you up. A morning alarm (03:00 to 12:00) plays your wake music on it, soft at first and louder over 30 seconds, on repeat. Stop the alarm and the music stops; the first Stop of a morning reads the morning brief out in Google's voice. The phone still rings as before. Settings, Devices, Speakers finds speakers on the home network (mDNS), takes a song from Sounds (now up to 16 MB) or a link, and can try the music and the voice. The core speaks the Cast protocol itself (`src/cast.rs`); nothing new is installed. Details: [Speakers](../architecture/speakers.md).
+
 ## Alarms: a Stop is never called missed (Dec 2026)
 
 Stopping an alarm on the phone could still bring "Missed alarm" 10 minutes later. The phone rings from its own alarm clock, the server's timer opens its ring up to 15 seconds later, and a quick Stop got `409 nothing is ringing`. The one retry ran after the ring service had ended, so Android could freeze the app before it was sent. Now the phone sends the time it rang (`at`) and the server keeps an early Stop or Snooze for that time. The service stays until the server has answered. A sync no longer sets an alarm again just after it went off, which made it go off again. Stop is sent for an alarm another one took over from on the card. An alarm saved with ring flag 0 rings instead of being "missed" at once. Details: [Scheduler and notices](../architecture/scheduler-and-notices.md), [Talking to the server](../android/talking-to-server.md).

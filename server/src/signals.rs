@@ -101,7 +101,7 @@ fn part_on(s: &Value, p: &str) -> bool {
 
 // ---------------- signals ----------------
 
-fn local_day_minute(app: &App, utc: i64) -> (String, i64) {
+pub(crate) fn local_day_minute(app: &App, utc: i64) -> (String, i64) {
     let s = scheduler::local_str(app, utc);
     let minute = scheduler::parse_hm(&s[11..]).map(|x| x / 60).unwrap_or(0);
     (s[..10].to_string(), minute)
@@ -163,6 +163,19 @@ fn start_brief(app: &Arc<App>, day: &str) -> &'static str {
         Err(_) => work(),
     }
     "brief_started"
+}
+
+/// Start today's brief now, as a wake would (src/speakers.rs, when a morning alarm is stopped). Once a day, as ever.
+pub fn start_now(app: &Arc<App>) -> &'static str {
+    let (day, _) = local_day_minute(app, util::unix_now());
+    start_brief(app, &day)
+}
+
+/// The brief that went out today, if one did (the newest; `send` titles it `BRIEF_TITLE`).
+pub fn sent_today(app: &App) -> Option<String> {
+    let (day, _) = local_day_minute(app, util::unix_now());
+    let start = scheduler::zone(&app.cfg.timezone).local_to_utc(scheduler::parse_local(&format!("{day} 00:00"))?);
+    app.db.lock().query_row("SELECT text FROM notices WHERE title = ?1 AND ts >= ?2 ORDER BY n DESC LIMIT 1", params![BRIEF_TITLE, start], |r| r.get(0)).ok()
 }
 
 pub fn list(app: &App, limit: i64) -> Vec<Value> {
@@ -286,13 +299,18 @@ pub fn plain(f: &Facts) -> String {
     lines.join("\n")
 }
 
-/// Send the brief as a notice. `text` is the model's reply; without one the core writes it.
-pub fn send(app: &App, text: Option<&str>, thread: Option<&str>) {
+/// The title of the brief's notice.
+pub const BRIEF_TITLE: &str = "Good morning";
+
+/// Send the brief as a notice. `text` is the model's reply; without one the core writes it. A speaker at home that
+/// waits for it reads it out (src/speakers.rs).
+pub fn send(app: &Arc<App>, text: Option<&str>, thread: Option<&str>) {
     let body = match text.map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => t.to_string(),
         None => plain(&gather(app)),
     };
-    scheduler::notice_full(app, &scheduler::Notice { priority: "normal", title: Some("Good morning"), text: &body, silent: false, thread });
+    scheduler::notice_full(app, &scheduler::Notice { priority: "normal", title: Some(BRIEF_TITLE), text: &body, silent: false, thread });
+    crate::speakers::brief_sent(app, &body);
 }
 
 fn weather_word(code: i64) -> &'static str {

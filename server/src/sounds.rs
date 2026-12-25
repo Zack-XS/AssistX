@@ -1,16 +1,17 @@
 //! Alarm and reminder sounds (docs/01 Alarms).
 //!
 //! A few names are built in: the phone app has those sounds itself. The owner can add a custom
-//! ringtone: a short audio file kept at `data/sounds/<name>.<ext>` and served back to the app.
-//! These are ringtones only. They are never transcribed, never shown to the model, and have
-//! nothing to do with phone capture, which still refuses all audio (docs/08).
+//! ringtone or a whole song: an audio file kept at `data/sounds/<name>.<ext>` and served back to the
+//! app (and to a speaker at home as wake music, src/speakers.rs). They are never transcribed, never
+//! shown to the model, and have nothing to do with phone capture, which still refuses all audio (docs/08).
 
 use crate::App;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 pub const BUILTIN: &[&str] = &["default", "chime", "bell", "beep", "gentle", "radar"];
-pub const MAX_BYTES: usize = 3 * 1024 * 1024;
+/// Room for a whole song (about 6 minutes at 320 kbps), for wake music on a speaker. Was 3 MB for ringtones only.
+pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 fn dir(app: &App) -> PathBuf {
     app.cfg.data_dir.join("sounds")

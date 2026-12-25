@@ -18,6 +18,7 @@ order: 9
 - Voice out: `AGENT_TTS_URL` (on the server `http://127.0.0.1:5004`, the user service `assistantx-voice`: Kokoro, British male `bm_george` + `bm_fable`, separate from the other app's voice on 5002) turns on `POST /v1/speech`.
 
   Only a loopback `http` address is used, the request always asks for the local Kokoro engine (never a cloud voice), text is cut to 1500 characters, and the app falls back to the phone's own voice when the server has none.
+- A speaker at home ([Speakers](speakers.md)) reads the morning brief in Google's voice instead: the one place a cloud voice is used, only when the owner turns on "Read my brief", and said so on that switch.
 
 ## On the phone
 

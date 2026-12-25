@@ -1152,8 +1152,8 @@ pub fn create_alarms(app: &App, a: &Value, outside: bool, created_by: &str, orig
 // ---------------- ringing ----------------
 
 /// Open the ring for an alarm due at `due`. A phone that stopped it first (`stop_early`) wins: no ring opens, so it
-/// rings nowhere else and can never become missed.
-fn ring_now(app: &Arc<App>, job_id: &str, due: i64, text: &str, sound: Option<&str>) {
+/// rings nowhere else and can never become missed. Gives the ring's id when it opened.
+fn ring_now(app: &Arc<App>, job_id: &str, due: i64, text: &str, sound: Option<&str>) -> Option<String> {
     let id = util::new_id("ring");
     // One statement, so a phone's early Stop lands either before it (no ring) or after it (it stops this ring).
     let opened = app.db.lock().execute(
@@ -1163,7 +1163,7 @@ fn ring_now(app: &Arc<App>, job_id: &str, due: i64, text: &str, sound: Option<&s
     );
     if matches!(opened, Ok(0)) {
         crate::audit::event(app, "alarm.ring_skipped", json!({ "job": job_id, "due": util::iso(due), "why": "stopped on a phone before the server rang" }));
-        return;
+        return None;
     }
     app.feed.emit(None, None, "alarm.ring", json!({
         "ring_id": id, "job_id": job_id, "text": text, "sound": sound.unwrap_or("default"),
@@ -1171,6 +1171,7 @@ fn ring_now(app: &Arc<App>, job_id: &str, due: i64, text: &str, sound: Option<&s
     }));
     // "When this alarm goes off, turn off the lights": run the pre-approved actions now.
     alarm_actions(app, job_id, text, "ring");
+    Some(id)
 }
 
 pub fn ringing(app: &App) -> Vec<Value> {
@@ -1180,23 +1181,28 @@ pub fn ringing(app: &App) -> Vec<Value> {
         "sound": r.get::<_, Option<String>>(3)?, "started": util::iso(r.get(4)?) }))).map(|x| x.flatten().collect()).unwrap_or_default()
 }
 
+/// A ring: (ring id, job id, words, sound).
+type Ring = (String, String, String, Option<String>);
+
 /// The ring to act on: the one named, else the newest ringing one, else (for a job id) its ring.
-fn find_ring(app: &App, id: Option<&str>) -> Option<(String, String, String, Option<String>)> {
+fn find_ring(app: &App, id: Option<&str>) -> Option<Ring> {
     let c = app.db.lock();
     let q = "SELECT id, job_id, text, sound FROM alarm_rings WHERE status = 'ringing' AND (?1 IS NULL OR id = ?1 OR job_id = ?1) ORDER BY started DESC LIMIT 1";
     c.query_row(q, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).ok()
 }
 
-fn stop_ring(app: &App, ring: &str, status: &str) {
+fn stop_ring(app: &Arc<App>, ring: &str, status: &str) {
     let _ = app.db.lock().execute("UPDATE alarm_rings SET status = ?1, ended = ?2 WHERE id = ?3", params![status, util::unix_now(), ring]);
     app.feed.emit(None, None, "alarm.stopped", json!({ "ring_id": ring, "reason": status }));
+    // Wake music playing on a speaker for this ring stops with it (src/speakers.rs).
+    crate::speakers::ring_ended(app, ring);
 }
 
 /// A phone rings an alarm from its own alarm clock, and this server's timer looks only every 15 seconds, so a quick
 /// Stop or Snooze often comes before the server opened the ring. `at` is the due time the phone rang for (unix
 /// seconds). The Stop is kept as an ended ring for that time, so the timer opens no ring for it (`ring_now`): it never
 /// rings elsewhere and is never called missed. One statement, so it cannot slip between the timer's check and ring.
-fn stop_early(app: &Arc<App>, job: &str, at: i64, status: &str) -> Option<(String, String, String, Option<String>)> {
+fn stop_early(app: &Arc<App>, job: &str, at: i64, status: &str) -> Option<Ring> {
     let now = util::unix_now();
     let ring = util::new_id("ring");
     let n = app.db.lock().execute(
@@ -1219,7 +1225,7 @@ fn stop_early(app: &Arc<App>, job: &str, at: i64, status: &str) -> Option<(Strin
 
 /// The ring a Stop or Snooze is for: the one ringing (the one named, else the newest), else, when a phone says when it
 /// rang (`at`), its early Stop (`stop_early`). The flag is true for the early case: that ring is already ended.
-fn ring_to_stop(app: &Arc<App>, id: Option<&str>, at: Option<i64>, status: &str) -> Result<((String, String, String, Option<String>), bool), String> {
+fn ring_to_stop(app: &Arc<App>, id: Option<&str>, at: Option<i64>, status: &str) -> Result<(Ring, bool), String> {
     if let Some(r) = find_ring(app, id) {
         return Ok((r, false));
     }
@@ -1242,6 +1248,8 @@ pub fn dismiss(app: &Arc<App>, id: Option<&str>, at: Option<i64>) -> Result<Valu
         stop_ring(app, &ring, "dismissed");
     }
     alarm_actions(app, &job, &text, "dismiss");
+    // A morning alarm stopped: the speaker at home reads the morning brief (src/speakers.rs).
+    crate::speakers::alarm_dismissed(app);
     Ok(json!({ "dismissed": ring, "job_id": job }))
 }
 
@@ -1257,7 +1265,7 @@ pub fn snooze(app: &Arc<App>, id: Option<&str>, minutes: Option<i64>, at: Option
 }
 
 /// Alarms nobody stopped become missed, with one urgent notice.
-fn expire_rings(app: &App) {
+fn expire_rings(app: &Arc<App>) {
     let old: Vec<(String, String)> = {
         let c = app.db.lock();
         let mut st = c.prepare("SELECT id, text FROM alarm_rings WHERE status = 'ringing' AND started < ?1").expect("prepare");
@@ -1531,7 +1539,12 @@ pub fn tick(app: &Arc<App>) {
         // An alarm that is hours late (the server was off) is a notice, not a ring.
         let stale = now - due_at > STALE_ALARM_SECS;
         if kind == "alarm" {
-            if ring && !stale { ring_now(app, &id, due_at, &text, sound.as_deref()) } else { notice(app, "urgent", &format!("Missed alarm: {text}")) }
+            if !ring || stale {
+                notice(app, "urgent", &format!("Missed alarm: {text}"));
+            } else if let Some(r) = ring_now(app, &id, due_at, &text, sound.as_deref()) {
+                // A morning alarm also plays the wake music on the speaker at home (src/speakers.rs).
+                crate::speakers::alarm_rang(app, &r, due_at, &text);
+            }
             continue;
         }
         // Reminders and calendar reminders reach the phone at once, without waiting for the model.

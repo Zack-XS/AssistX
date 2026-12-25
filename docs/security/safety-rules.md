@@ -15,7 +15,7 @@ These rules come from the principles, the repo's hard rules, the threat model, a
 3. Risky tags (`sends`, `spends`, `deletes`, `shares`) are at least `ask`. `unrestricted` and `always_ask` are never `auto`.
 4. Approval cards are built from the real call, and a yes is bound to a hash of it.
 5. The core sets trust labels. The model cannot.
-6. Local first: bind `127.0.0.1`, token on every route but `/v1/health`, `Host` must match, `Origin` must be allowlisted.
+6. Local first: bind `127.0.0.1`, token on every route but `/v1/health` and the few that carry their own one-time or random key instead (listed under Auth in [API](../architecture/api.md)), `Host` must match, `Origin` must be allowlisted.
 7. Secrets are never shown to the model, and are scrubbed from logs, reports and output.
 8. Outbound calls go through the proxy, or to one fixed host per service. Local services (`AGENT_TTS_URL`, `AGENT_EMBED_URL`, `AGENT_LUMO_URL`) must be loopback.
 
@@ -107,7 +107,7 @@ Don't: tag a send `writes` to skip the card; run a core tool outside `engine`; b
 - Owner actions call `need_owner` first. Anything that lowers safety (autonomy, plugin status, undo, export, tokens) is owner only.
 - `trigger`, `device` and `node` tokens are allowlists in `guard`. A new route is closed to them. Open it only if needed, with a test that the others still get 403.
 - Read input with typed bodies or checked fields. Unknown fields that matter are errors.
-- Tokens come in the `Authorization` header only, never in a URL.
+- Tokens come in the `Authorization` header only, never in a URL. (A speaker's sound key in `/v1/cast/media/{key}` is not a token: it opens one shared sound for minutes, nothing else. See [Speakers](../architecture/speakers.md).)
 - Errors go out as `ApiError` with a plain message. Never echo secrets or raw input.
 
 ### Secrets
@@ -122,6 +122,7 @@ Don't: tag a send `writes` to skip the card; run a core tool outside `engine`; b
 1. **Plugin code:** only through the per-run proxy (`src/proxy.rs`). It refuses private, loopback and link-local answers. Hosts come from `needs.network`.
 2. **A core plugin with one service:** one fixed base from config, never from the model (`spotify_base`, `gmail_base` in `src/config.rs`). Check every path part from the model first.
 3. **A local helper** (voice, embedder, model bridge): loopback `http` only, checked at start.
+4. **A speaker at home** (`src/cast.rs`): only the owner's saved address, and only a home network address (`cast::local_address`). Google's speech service for the spoken brief is one fixed base from config (`speaker_tts_base`).
 
 Don't: `format!("{base}/{}", args["path"])`; fetch a URL taken from model or tool output; accept `http://localhost.evil.com` (check the host exactly).
 

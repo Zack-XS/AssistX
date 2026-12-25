@@ -64,7 +64,9 @@ src/dreaming.rs          dreaming run, memory-only tools, core-built core facts,
 src/status.rs            health watch and GET /v1/status
 src/usage.rs             model_usage + power_samples, GET /v1/usage, GET /v1/security
 src/scheduler.rs         jobs, core timer, scheduler tools, alarms (ring, snooze, dismiss, missed), notices (quiet hours, daily cap)
-src/sounds.rs            built-in sound names and custom ringtones (data/sounds/)
+src/sounds.rs            built-in sound names and custom sounds, ringtones or whole songs (data/sounds/)
+src/cast.rs              Google Cast speakers: find them (mDNS), play a sound (CASTV2 over TLS), share a sound under a random key
+src/speakers.rs          a speaker at home: wake music for morning alarms, the brief read out in Google's voice (docs/architecture/speakers.md)
 src/remember.rs          `remember`: one folder per person/place/thing (profile + timeline), exact dates (Fri 2026-11-20, upcoming -> done), group member lists
 src/calendar.rs          calendar events, repeats, reminders as `event` jobs, index lines
 src/skills.rs            imported skills: quarantine, preview, owner approve with hash pin, disable, remove, outside wrapping, `/v1/skills` routes (docs/skills/marketplace.md)
@@ -123,6 +125,7 @@ Model tests (docs/12): `POST /v1/evals/run {cloud?, profiles?, only?}` · `GET /
 Notices: `POST /v1/notices/{n}/snooze` · `POST /v1/notices/{n}/done` (a reminder and its repeats count as done; `until_done` reminders stop coming again) · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
 Speech: `GET,POST /v1/speech` (`{text}` in, WAV out; the Kokoro voice of the service at `AGENT_TTS_URL`, loopback only, always engine `kokoro`; 503 when unset)
 Alarms, sounds: `GET /v1/alarms/ringing` · `POST /v1/alarms/snooze|dismiss` · `GET /v1/sounds` · `GET,PUT,DELETE /v1/sounds/{name}`
+Speakers (docs/architecture/speakers.md): `GET,PATCH /v1/speakers` · `GET /v1/speakers/find` · `POST /v1/speakers/test {what: music|voice|stop}` · `GET /v1/cast/media/{key}` (no token: the speaker fetches one shared sound; the random key is the permission)
 Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}` · `GET,POST,DELETE /v1/calendar/phone` (the phone's own calendars, read only here)
 Attachments: `POST /v1/attachments {data, mime?, name?, source?}` · `GET /v1/attachments/{id}` (pictures and text files; a message names them with `attachments: [id]`)
 Kiro's tools: `POST /v1/mcp` (MCP for one live Kiro session; its bearer is that session's own secret, never an account token; src/mcp.rs)

@@ -75,6 +75,7 @@ fn start_full(name: &str, script: Value, tweak: impl FnOnce(&mut Config), db: Db
         spotify_tracking: false,
         spotify_poll_secs: 30,
         tts_url: String::new(),
+        speaker_tts_base: "http://127.0.0.1:9".into(), // never Google in tests
     };
     tweak(&mut cfg);
     let mock = Arc::new(Mock::new(script.as_array().unwrap()));
@@ -1980,6 +1981,232 @@ fn an_alarm_rings_whatever_its_ring_flag_so_it_is_not_called_missed_while_the_ph
     assert_eq!(events_of(&s, "alarm.ring").pop().expect("it rang")["job_id"], id.as_str());
     assert_eq!(missed_notices(&s), 0);
     assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": id }))).0, 200);
+}
+
+// ---------------- a speaker at home: wake music and the brief read out ----------------
+
+/// A pretend Cast speaker on this computer: TLS with the test certificate, the answers of a Default Media Receiver, and
+/// it fetches what it is told to play, as a real speaker does. `log` is what it was asked; `got` what it fetched.
+struct FakeSpeaker {
+    port: u16,
+    log: Arc<Mutex<Vec<String>>>,
+    got: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl FakeSpeaker {
+    fn has(&self, start: &str) -> bool {
+        self.log.lock().unwrap().iter().any(|l| l.starts_with(start))
+    }
+    fn count(&self, start: &str) -> usize {
+        self.log.lock().unwrap().iter().filter(|l| l.starts_with(start)).count()
+    }
+}
+
+fn fake_speaker() -> FakeSpeaker {
+    use agent_core::cast::{Frames, Msg};
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    let (cert, key) = (include_bytes!("fixtures/bridge-test-cert.der").to_vec(), include_bytes!("fixtures/bridge-test-key.der").to_vec());
+    let cfg = Arc::new(rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from(cert)], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key))).unwrap());
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (log, got) = (Arc::new(Mutex::new(Vec::<String>::new())), Arc::new(Mutex::new(Vec::<Vec<u8>>::new())));
+    // (sessions made so far, the session playing now)
+    let player: Arc<Mutex<(usize, Option<String>)>> = Arc::default();
+    let (log2, got2) = (log.clone(), got.clone());
+    fn answer(tls: &mut impl Write, to: &Msg, ns: &str, v: Value) {
+        let _ = tls.write_all(&Msg::new(&to.dest, &to.source, ns, &v).frame());
+        let _ = tls.flush();
+    }
+    std::thread::spawn(move || {
+        for tcp in l.incoming().flatten() {
+            let (cfg, log, got, player) = (cfg.clone(), log2.clone(), got2.clone(), player.clone());
+            std::thread::spawn(move || {
+                tcp.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+                let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(cfg).unwrap(), tcp);
+                let mut frames = Frames::default();
+                let status = |p: &Option<String>| json!({ "volume": { "level": 0.5, "muted": false },
+                    "applications": p.iter().map(|s| json!({ "appId": "CC1AD845", "sessionId": s, "transportId": "tr-1" })).collect::<Vec<_>>() });
+                while let Ok(Some(m)) = frames.next(&mut tls, Instant::now() + Duration::from_secs(30)) {
+                    let v = m.json();
+                    let rid = v["requestId"].clone();
+                    match v["type"].as_str().unwrap_or("") {
+                        "CONNECT" => log.lock().unwrap().push(format!("connect {}", m.dest)),
+                        "LAUNCH" => {
+                            let st = { let mut p = player.lock().unwrap(); p.0 += 1; p.1 = Some(format!("s{}", p.0)); status(&p.1) };
+                            log.lock().unwrap().push(format!("launch {}", v["appId"].as_str().unwrap_or("")));
+                            answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": rid, "status": st }));
+                        }
+                        "GET_STATUS" => { let st = status(&player.lock().unwrap().1); answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": rid, "status": st })); }
+                        "STOP" => {
+                            let st = { let mut p = player.lock().unwrap(); if p.1.as_deref() == v["sessionId"].as_str() { p.1 = None; } status(&p.1) };
+                            log.lock().unwrap().push(format!("stop {}", v["sessionId"].as_str().unwrap_or("")));
+                            answer(&mut tls, &m, &m.ns, json!({ "type": "RECEIVER_STATUS", "requestId": rid, "status": st }));
+                        }
+                        "SET_VOLUME" => if let Some(l) = v["volume"]["level"].as_f64() { log.lock().unwrap().push(format!("volume {l:.2}")) },
+                        "LOAD" => {
+                            let url = v["media"]["contentId"].as_str().unwrap_or("").to_string();
+                            log.lock().unwrap().push(format!("load {} {url}", v["media"]["contentType"].as_str().unwrap_or("")));
+                            // Like a real speaker, it fetches the sound itself, with no token.
+                            if url.starts_with("http://127.0.0.1")
+                                && let Ok(mut r) = ureq::get(&url).call()
+                            {
+                                got.lock().unwrap().push(r.body_mut().read_to_vec().unwrap_or_default());
+                            }
+                            answer(&mut tls, &m, &m.ns, json!({ "type": "MEDIA_STATUS", "requestId": rid, "status": [{ "mediaSessionId": 1, "playerState": "PLAYING" }] }));
+                        }
+                        "QUEUE_UPDATE" => log.lock().unwrap().push(format!("repeat {}", v["repeatMode"].as_str().unwrap_or(""))),
+                        _ => {}
+                    }
+                }
+            });
+        }
+    });
+    FakeSpeaker { port, log, got }
+}
+
+/// A pretend Google speech service: each text comes back as a little "mp3" holding the text. `said` keeps the texts.
+fn fake_speech() -> (String, Arc<Mutex<Vec<String>>>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let said = Arc::new(Mutex::new(Vec::<String>::new()));
+    let s2 = said.clone();
+    let decode = |s: &str| {
+        let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
+        while i < b.len() {
+            match b[i] {
+                b'%' if i + 2 < b.len() => { out.push(u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("3f"), 16).unwrap_or(b'?')); i += 3; }
+                b'+' => { out.push(b' '); i += 1; }
+                c => { out.push(c); i += 1; }
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    std::thread::spawn(move || {
+        for mut c in l.incoming().flatten() {
+            let (mut head, mut one) = (Vec::new(), [0u8; 1]);
+            while !head.ends_with(b"\r\n\r\n") && c.read(&mut one).is_ok_and(|n| n == 1) {
+                head.push(one[0]);
+            }
+            let line = String::from_utf8_lossy(&head).lines().next().unwrap_or("").to_string();
+            let q = line.split_whitespace().nth(1).and_then(|p| p.split_once('?')).map(|(_, q)| q.to_string()).unwrap_or_default();
+            let text = q.split('&').find_map(|kv| kv.strip_prefix("q=")).map(decode).unwrap_or_default();
+            let body = [b"\xff\xf3\x84\xc4".as_slice(), text.as_bytes(), &[0u8; 16]].concat();
+            s2.lock().unwrap().push(text);
+            let _ = c.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes());
+            let _ = c.write_all(&body);
+        }
+    });
+    (base, said)
+}
+
+/// A time zone where it is about 08:00 now, so a test alarm is a morning alarm whenever the test runs.
+fn morning_zone() -> String {
+    let h = agent_core::util::unix_now().rem_euclid(86_400) / 3600;
+    let off = (8 - h).rem_euclid(24);
+    match if off > 14 { off - 24 } else { off } {
+        0 => "UTC".into(),
+        o if o > 0 => format!("Etc/GMT-{o}"),
+        o => format!("Etc/GMT+{}", -o),
+    }
+}
+
+fn audit_of(s: &Srv, kind: &str) -> Vec<Value> {
+    let c = s.app.db.lock();
+    let mut st = c.prepare("SELECT detail FROM audit_events WHERE kind = ?1 ORDER BY n").unwrap();
+    st.query_map([kind], |r| r.get::<_, String>(0)).unwrap().flatten().filter_map(|d| serde_json::from_str(&d).ok()).collect()
+}
+
+#[test]
+fn a_morning_alarm_plays_wake_music_on_the_speaker_and_the_brief_is_read_out_after_stop() {
+    let speaker = fake_speaker();
+    let (speech, said) = fake_speech();
+    let zone = morning_zone();
+    let s = start_with("speaker", json!([]), move |c| { c.timezone = zone; c.speaker_tts_base = speech; });
+    // A song of the owner's own, as wake music. Built-in sounds live on the phone; a speaker cannot have those.
+    let song: Vec<u8> = [b"ID3\x04\0\0\0\0\0\0".as_slice(), &[7u8; 4000]].concat();
+    assert_eq!(s.bytes("PUT", "/v1/sounds/wake-song", song.clone(), "audio/mpeg").0, 201);
+    let (code, e) = s.call("PATCH", "/v1/speakers", Some(json!({ "enabled": true })));
+    assert!(code == 400 && e.to_string().contains("choose a speaker"), "{e}");
+    for (bad, says) in [(json!({ "speaker": { "host": "8.8.8.8" } }), "home network"), (json!({ "music": { "sound": "default" } }), "built into the phone"),
+        (json!({ "music": { "url": "file:///etc/passwd" } }), "http or https"), (json!({ "volume": 2 }), "5 to 100")] {
+        let (code, e) = s.call("PATCH", "/v1/speakers", Some(bad));
+        assert!(code == 400 && e.to_string().contains(says), "{e}");
+    }
+    let (code, set) = s.call("PATCH", "/v1/speakers", Some(json!({ "enabled": true, "speaker": { "host": "127.0.0.1", "port": speaker.port, "name": "Bedroom speaker" }, "music": { "sound": "wake-song" }, "volume": 60 })));
+    assert_eq!(code, 200, "{set}");
+    assert_eq!((set["read_brief"].as_bool(), set["speaker"]["name"].as_str(), set["voice"].as_str()), (Some(true), Some("Bedroom speaker"), Some("google")));
+    let (_, tok) = agent_core::auth::create_token(&s.app.db, agent_core::auth::Scope::Device, "phone");
+    assert_eq!(s.with_token(&tok, "PATCH", "/v1/speakers", Some(json!({ "enabled": false }))).0, 403, "a recorder token cannot change it");
+
+    // 08:00: the alarm rings, and the wake music starts on the speaker, soft at first, over and over.
+    let (_, a) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "07:00", "days": "every day", "label": "Wake up" })));
+    let id = a["id"].as_str().unwrap().to_string();
+    make_due(&s, &id);
+    wait_until("the wake music", || speaker.has("repeat REPEAT_SINGLE"));
+    let load = speaker.log.lock().unwrap().iter().find(|l| l.starts_with("load")).cloned().unwrap();
+    let base = format!("load audio/mpeg http://127.0.0.1:{}/v1/cast/media/", s.port);
+    assert!(load.starts_with(&base), "{load}");
+    assert_eq!(speaker.got.lock().unwrap()[0], song, "the speaker fetched the song, with no token");
+    assert!(speaker.has("launch CC1AD845") && speaker.has("volume 0.20"), "a third of 60%: {:?}", speaker.log.lock().unwrap());
+    // The shared song: part of it on request, and nothing under a key it was never shared with.
+    let path = load.split_once(&format!("127.0.0.1:{}", s.port)).unwrap().1.to_string();
+    let (code, head, _) = s.raw_text("GET", &path, &[("Range", "bytes=0-9")], None);
+    assert!(code == 206 && head.to_ascii_lowercase().contains(&format!("content-range: bytes 0-9/{}", song.len())), "{head}");
+    assert_eq!(s.raw_text("GET", &format!("/v1/cast/media/{}", "0".repeat(32)), &[], None).0, 404);
+
+    // Stop: the music stops, then the brief is written and read out on the speaker in Google's voice.
+    s.mock.push(&[json!({ "text": "Good morning! Rain today, 3 to 11°C.\n- 09:00 Dentist" })]);
+    assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": id }))).0, 200);
+    wait_until("the music to stop", || speaker.has("stop s1"));
+    wait_until("the brief out loud", || speaker.got.lock().unwrap().len() >= 2);
+    assert_eq!(said.lock().unwrap().clone(), vec!["Good morning! Rain today, 3 to 11°C. 09:00 Dentist."], "the words Google was asked to say");
+    let spoken = speaker.got.lock().unwrap()[1].clone();
+    assert!(spoken.starts_with(b"\xff\xf3") && String::from_utf8_lossy(&spoken).contains("09:00 Dentist"), "the speaker played Google's sound");
+    let loads: Vec<String> = speaker.log.lock().unwrap().iter().filter(|l| l.starts_with("load")).cloned().collect();
+    assert!(loads.len() == 2 && loads[1].starts_with(&base) && speaker.has("launch CC1AD845") && speaker.count("launch") == 2, "{loads:?}");
+    assert!(audit_of(&s, "speaker.music").iter().any(|e| e["ok"] == true && e["music"] == "sound"));
+    assert!(audit_of(&s, "speaker.stop").iter().any(|e| e["stopped"] == true));
+    wait_until("the brief logged", || audit_of(&s, "speaker.brief").iter().any(|e| e["ok"] == true && e["parts"] == 1));
+    assert_eq!(s.call("GET", "/v1/speakers", None).1["last"]["what"], "brief");
+
+    // A second alarm that morning: music again, but the brief is read once a day.
+    let (_, b) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "07:15", "label": "Really up" })));
+    let bid = b["id"].as_str().unwrap().to_string();
+    make_due(&s, &bid);
+    wait_until("the second music", || speaker.count("repeat") == 2);
+    assert_eq!(s.call("POST", "/v1/alarms/dismiss", Some(json!({ "id": bid }))).0, 200);
+    wait_until("the second stop", || speaker.count("stop") == 2);
+    assert!(audit_of(&s, "speaker.brief").iter().any(|e| e["skipped"] == "it was read already today"));
+    assert_eq!(said.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_stop_while_the_speaker_starts_still_stops_it_and_snooze_and_missed_stop_it_too() {
+    let speaker = fake_speaker();
+    let zone = morning_zone();
+    let s = start_with("speaker-stop", json!([]), move |c| c.timezone = zone);
+    let (code, set) = s.call("PATCH", "/v1/speakers", Some(json!({ "enabled": true, "read_brief": false, "speaker": { "host": "127.0.0.1", "port": speaker.port }, "music": { "url": "http://radio.example/live" } })));
+    assert_eq!(code, 200, "{set}");
+    // A link plays as it is, fetched by the speaker (here nobody fetches it).
+    let (_, a) = s.call("POST", "/v1/jobs", Some(json!({ "kind": "alarm", "time": "07:00", "label": "Up" })));
+    let id = a["id"].as_str().unwrap().to_string();
+    make_due(&s, &id);
+    // Snooze at once, likely before the speaker answered: the music still stops.
+    let (code, sn) = s.call("POST", "/v1/alarms/snooze", Some(json!({ "id": id, "minutes": 5 })));
+    assert_eq!(code, 200, "{sn}");
+    wait_until("the snoozed music to stop", || speaker.has("stop s1") || audit_of(&s, "speaker.music").iter().any(|e| e["skipped"].is_string()));
+    assert!(speaker.log.lock().unwrap().iter().filter(|l| l.starts_with("load")).all(|l| l == "load audio/mpeg http://radio.example/live"));
+    // The snoozed alarm rings: music again. Nobody stops it: after the ring time it is missed, and the music stops.
+    let again = sn["next"]["id"].as_str().unwrap().to_string();
+    make_due(&s, &again);
+    wait_until("music for the snoozed alarm", || speaker.count("launch") >= if speaker.has("stop s1") { 2 } else { 1 });
+    let launched = speaker.count("launch");
+    let _ = s.app.db.lock().execute("UPDATE alarm_rings SET started = started - 3600 WHERE status = 'ringing'", []);
+    { let _g = s.rt.enter(); agent_core::scheduler::tick(&s.app); }
+    wait_until("the missed alarm's music to stop", || speaker.has(&format!("stop s{launched}")));
+    assert!(audit_of(&s, "speaker.brief").is_empty(), "the brief is not read: read_brief is off, and nothing was dismissed");
 }
 
 #[test]

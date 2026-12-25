@@ -35,7 +35,7 @@ GET    /v1/alarms/ringing                   what is ringing now
 POST   /v1/alarms/snooze                    {id?, minutes?, at?}  stop the ring, ring again later (default 9 min)
 POST   /v1/alarms/dismiss                   {id?, at?}  stop the ring
 GET    /v1/sounds                           built-in names plus custom ringtones
-PUT    /v1/sounds/{name}                    upload a ringtone: the raw mp3, ogg, wav or m4a file, at most 3 MB
+PUT    /v1/sounds/{name}                    upload a ringtone or a song: the raw mp3, ogg, wav or m4a file, at most 16 MB
 GET    /v1/sounds/{name}                    the ringtone file, for the app to play
 DELETE /v1/sounds/{name}                    remove it
 ```
@@ -49,6 +49,8 @@ A job keeps its own text. If it was made in a turn that held outside content, th
 **Ringing.** An alarm is due: the core sends `alarm.ring` at once, with no model turn. Every alarm rings unless it is outside content, whatever its `ring` flag (an alarm saved before the flag existed has 0 there).
 
 The app rings with that sound until the user snoozes or dismisses it (on any device: `alarm.stopped` tells the others), or until 10 minutes pass; then it is `missed` and one urgent notice says so.
+
+With a speaker set up ([Speakers](speakers.md)), a morning alarm (due 03:00 to 12:00) also plays the wake music on it, and the music stops with the ring. The first Stop of a morning reads the morning brief out on the speaker.
 
 **A Stop before the server rang.** The phone rings from its own alarm clock, and the core's timer looks only every 15 seconds, so a quick Stop or Snooze often comes before the server opened its ring. The phone sends `at`: the job's due time it rang for, in unix seconds, with the job's `id`. If nothing rings for that job yet and `at` is from 30 minutes back to 2 minutes ahead, the core keeps the Stop as an ended ring for that time (audit event `alarm.stopped_early`) and sends `alarm.stopped`. Snooze also makes the snoozed alarm at once. The alarm's "when it goes off" actions run then, and when the timer reaches the alarm it opens no ring for it (`alarm.ring_skipped`), so it never rings elsewhere and is never called missed. A Stop that still finds nothing is a `409` (`alarm.stop_refused`). Without `at`, only an open ring can be stopped.
 

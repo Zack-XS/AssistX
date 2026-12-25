@@ -931,3 +931,23 @@ async fn a_skill_request_from_an_account_is_decided_in_the_admin_dashboard() {
     assert_eq!(v["requests"][0]["status"], "approved");
     assert!(t.call("GET", "/v1/server/admin/skill-requests", Some(&t.server), None).await.1["items"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_speaker_fetches_a_shared_sound_through_the_front_door_without_a_token() {
+    // With accounts on, the front door hands /v1/cast/media/{key} on itself. It answered 500 once; now:
+    let t = T::new("castmedia");
+    let key = agent_core::cast::share_bytes(b"ID3 a sound".to_vec(), "audio/mpeg", 60);
+    let req = |path: String, host: &str| Request::builder().uri(path).header("host", host).header("range", "bytes=0-2").body(Body::empty()).unwrap();
+    let r = t.router.clone().oneshot(req(agent_core::cast::media_path(&key), "127.0.0.1:9999")).await.unwrap();
+    assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT, "no token needed: the key is the permission");
+    assert_eq!(to_bytes(r.into_body(), 1024).await.unwrap().as_ref(), b"ID3");
+    for (path, host, want) in [
+        (agent_core::cast::media_path(&"0".repeat(32)), "127.0.0.1:9999", StatusCode::NOT_FOUND),
+        ("/v1/cast/media/short".to_string(), "127.0.0.1:9999", StatusCode::NOT_FOUND),
+        (agent_core::cast::media_path(&key), "evil.example:9999", StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(t.router.clone().oneshot(req(path.clone(), host)).await.unwrap().status(), want, "{path} {host}");
+    }
+    // The rest of the speaker routes still need an account token.
+    assert_eq!(t.call("GET", "/v1/speakers", None, None).await.0, StatusCode::UNAUTHORIZED);
+}

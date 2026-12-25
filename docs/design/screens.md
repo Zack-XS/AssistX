@@ -70,6 +70,7 @@ Below a tab, a detail opens as a **sheet**: full screen, back button, title. She
 | Settings: Morning | **removed** (Nov 2026): a brief is an automation, made in Plan · Tasks | Today (brief card) |
 | Time to leave (was on Morning) | Plan · Tasks, "Built in" | — |
 | Settings: Computers | You · Devices · Computers  | — |
+| Settings: Speakers (wake music, the brief out loud) | You · Devices · Speakers | — |
 | Settings: Devices (phones, tokens) | You · App · Access. Today, card "Your devices" shows the same devices and signs one out | — |
 | Settings: Privacy (phone capture) | You · Devices · Privacy | Today (capture paused/on) |
 | Sounds (from Alarms) | Plan · Alarms, "Sounds" row | — |
@@ -82,7 +83,7 @@ You is one list in four groups, in this order. Search stays at the top.
 |---|---|
 | Assistant | Models, Voice, Skills |
 | Memory | Memory (Folders · Map) |
-| Devices | Privacy, Location, Health, Computers |
+| Devices | Privacy, Location, Health, Computers, Speakers |
 | App | Set up, Appearance, Connection, Status, Access, Account, Developer (hidden until on) |
 
 Check before the redesign ships: the old Settings rows, 3 Plan segments, Chats, Connect, Account, "Needs your attention" and the update bar all appear above. Four rows are removed on purpose: three were second doors, and Morning became an automation.
@@ -95,7 +96,7 @@ Settings is one list in four groups (`GROUPS` in the page), with search always o
 |---|---|
 | Assistant | Chats, Models, Voice, Skills, Recipes, Automation |
 | Memory | Memory, Mind map |
-| Devices | Privacy, Location, Health, Computers |
+| Devices | Privacy, Location, Health, Computers, Speakers |
 | App | Set up, Appearance, Connection, Status, Access, Account, Noticing and Developer: only with developer mode on (tap Version 7 times in Connection) |
 
 Alarms, Calendar and Lists have no row but are still found by search (`HIDDEN`); they open Plan. Chats is a row here (a page test keeps it) until the Chat header button exists. Recipes and Automation stay rows until they move into Skills and Plan · Tasks.

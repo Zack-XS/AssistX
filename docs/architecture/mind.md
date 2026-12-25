@@ -43,4 +43,6 @@ The core first fetches today's weather for the phone's last point from Open-Mete
 
 Weather, calendar and job text are wrapped as outside content. The run's reply is sent by the core as a normal notice titled "Good morning" that opens the run's thread; when the model gives nothing, the core sends the facts in plain words.
 
+**Out loud.** With a speaker set up and `read_brief` on ([Speakers](speakers.md)), the first Stop of a morning alarm reads the brief out on that speaker, in Google's voice (its words go to Google to be spoken). If today's brief went out already, that one is read; if not, the Stop starts it and the speaker reads it when it is ready (within 15 minutes).
+
 Settings: `GET,PATCH /v1/brief {enabled, parts: {weather, calendar, sleep, reminders, lists}, fallback: "08:30" | null}` (on, all parts, no fixed time by default). With `fallback` the core timer sends the brief at that time (until noon) on days no wake came. `POST /v1/brief/run` sends it now. The app has no Morning page any more (Nov 2026): these routes are API only. In the app, a brief is a normal automation (Settings, Automation; for example "Every morning: give me a short brief of today's calendar, the weather and anything due.").

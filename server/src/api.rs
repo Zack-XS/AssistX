@@ -186,11 +186,14 @@ pub fn router(app: AppState) -> Router {
         .merge(crate::skills::routes())
         .merge(crate::detect::routes())
         .merge(crate::signals::router())
+        .merge(crate::speakers::router())
         .fallback(|| async { ApiError::not_found("Route") })
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
         // Kiro reaches the turn's tools here with the session's own secret, never an account token (src/mcp.rs).
         .merge(crate::mcp::routes())
+        // A speaker fetches the sound it was told to play; the random key in the path is the permission (src/cast.rs).
+        .merge(crate::cast::media_routes())
 }
 
 /// Host check (DNS rebinding), Origin allowlist (CSRF), bearer token on every route but health.

@@ -21,6 +21,7 @@ The server is one Rust program. Start with the parts picture in [What AssistX is
 | [Plugin format](plugins.md) | `plugin.yaml`, tags, tools, sandbox |
 | [Scheduler and notices](scheduler-and-notices.md) | Jobs, alarms, tasks, notices |
 | [Voice](voice.md) | Live mode, speech |
+| [Speakers](speakers.md) | Wake music on a speaker at home, the brief read out after the alarm |
 | [Models](models.md) | Profiles, auto mode, model tests |
 | [Accounts](accounts.md) | Accounts, keys, remembered phones |
 | [Multi-device](multi-device.md) | Plan, not built |
@@ -51,7 +52,9 @@ src/dreaming.rs          dreaming run, memory-only tools, core-built core facts,
 src/status.rs            health watch and GET /v1/status
 src/usage.rs             model_usage + power_samples, GET /v1/usage, GET /v1/security
 src/scheduler.rs         jobs, core timer, scheduler tools, alarms (ring, snooze, dismiss, missed), notices (quiet hours, daily cap)
-src/sounds.rs            built-in sound names and custom ringtones (data/sounds/)
+src/sounds.rs            built-in sound names and custom sounds, ringtones or whole songs (data/sounds/)
+src/cast.rs              Google Cast speakers: find them (mDNS), play a sound (CASTV2 over TLS), share a sound under a random key
+src/speakers.rs          a speaker at home: wake music for morning alarms, the brief read out in Google's voice (speakers.md)
 src/remember.rs          `remember`: one folder per person/place/thing (profile + timeline), exact dates (Fri 2026-11-20, upcoming -> done), group member lists
 src/calendar.rs          calendar events, repeats, reminders as `event` jobs, index lines
 src/lists.rs             lists (shopping, to-do, any name): items, tick, undo, index counts, `/v1/lists` routes, plain-text share

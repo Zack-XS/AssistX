@@ -63,6 +63,8 @@ pub struct Config {
     pub spotify_poll_secs: u64,
     /// A text-to-speech service on this same computer (`AGENT_TTS_URL`, for example http://127.0.0.1:5002). Empty = off. Only a loopback address is ever used.
     pub tts_url: String,
+    /// Google's speech service, which reads the morning brief out on a speaker at home (src/speakers.rs). Only tests change it.
+    pub speaker_tts_base: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -242,6 +244,7 @@ impl Config {
             spotify_tracking: env("AGENT_SPOTIFY_TRACKING").is_some_and(|v| v.eq_ignore_ascii_case("on") || v == "1"),
             spotify_poll_secs: env("AGENT_SPOTIFY_POLL_SECS").and_then(|v| v.parse().ok()).unwrap_or(30).clamp(15, 300),
             tts_url: env("AGENT_TTS_URL").unwrap_or_default(),
+            speaker_tts_base: env("AGENT_SPEAKER_TTS_BASE").unwrap_or_else(|| "https://translate.google.com".into()),
         }
     }
 

@@ -47,6 +47,7 @@ Defaults below are read from `server/src/config.rs` and the modules that use the
 | `AGENT_MIND` | on | `off` stops the Mind task being made. |
 | `AGENT_EMBED_MODEL / AGENT_EMBED_URL` | off / http://127.0.0.1:11434/v1 | Search by meaning ([Memory](../architecture/memory.md)). |
 | `AGENT_TTS_URL` | off | Local voice service for `/v1/speech` (loopback only). |
+| `AGENT_SPEAKER_TTS_BASE` | https://translate.google.com | Google's speech service, which reads the morning brief on a speaker at home ([Speakers](../architecture/speakers.md)). Changed for tests. |
 | `AGENT_FILES_ROOT` | ~/Documents | The only folder the files plugin may use. |
 | `AGENT_TERM_CWD / AGENT_TERM_ALLOW` | ~ / built-in list | Terminal work folder and allowed programs. |
 | `AGENT_UNSAFE_NO_SANDBOX` | off | `1` runs tools with no sandbox. Unsafe. |

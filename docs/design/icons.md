@@ -62,7 +62,7 @@ One meaning per icon. One icon per meaning. No two Settings rows share an icon, 
 | `globe` | Web (skill, a browser device) | `tailnet` | Tailscale (badge) |
 | `wifi` | Wi-Fi (badge) | `logout` | Sign out |
 | `compass` | The tour | `check` | Done (a filled circle with a tick; states, never a Settings row) |
-| `device` | A device of unknown kind (Access, Today) | | |
+| `device` | A device of unknown kind (Access, Today) | `speaker` | Speakers (a Cast speaker at home) |
 
 Skills (`SKILL_ICONS`), one each: `calendar` Calendar, `monitor` Computers, `mail` Email, `file` Files, `watch` Google Health, `heart` Health, `dumbbell` Hevy, `home` Home Assistant, `list` Lists, `pin` Location, `archive` Memory, `phone` Phone, `wrench` Skill maker, `clock` Scheduler, `music` Spotify, `terminal` Terminal, `cloudsun` Weather, `globe` Web. A skill with no drawn icon (a third-party one) gets a tile with its first letter (`skillMark`), never a shared icon. Add the icon to `ICONS` and to `SKILL_ICONS` together, in the same stroke.
 

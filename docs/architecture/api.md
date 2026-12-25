@@ -23,7 +23,7 @@ Built in Rust with `axum`. The OpenAPI file is generated from the code (`utoipa`
 A token is required on every request, **including localhost**. Any app on the machine, or a web page using DNS rebinding, can reach localhost, so "local" is not "trusted".
 
 - Header: `Authorization: Bearer <token>`.
-- Routes that take no token: `GET /v1/health` (says nothing private), `GET /v1/oauth/callback` (a browser redirect; it is protected by its one-time `state` value), and with accounts on, the people routes of the front door: `POST /v1/server/signup`, `/signup/confirm`, `/login`, `/recover`, `/passphrase` and `/unlock`. Nobody needs the Server Access Code to use the server. Those routes have no token to check, so a wrong sign-in, invite code or recovery key counts against the caller: five in a row lock that address, and a name, for a while (429 `rate_limited` with `Retry-After`). The Host and Origin checks apply to them as to every route. See [Accounts](accounts.md).
+- Routes that take no token: `GET /v1/health` (says nothing private), `GET /v1/oauth/callback` (a browser redirect; it is protected by its one-time `state` value), `GET /v1/cast/media/{key}` (a speaker at home fetching the one sound it was told to play; the random 128-bit key is the permission, it opens that sound only and ends within minutes; see [Speakers](speakers.md)), and with accounts on, the people routes of the front door: `POST /v1/server/signup`, `/signup/confirm`, `/login`, `/recover`, `/passphrase` and `/unlock`. Nobody needs the Server Access Code to use the server. Those routes have no token to check, so a wrong sign-in, invite code or recovery key counts against the caller: five in a row lock that address, and a name, for a while (429 `rate_limited` with `Retry-After`). The Host and Origin checks apply to them as to every route. See [Accounts](accounts.md).
 - The first run creates an owner token in a file only the user can read (mode `0600`). The CLI can create, list and revoke tokens.
 - The server rejects requests whose `Host` header is not the bound address, and requests with an `Origin` header unless that origin is on an allowlist in config.
 - Tokens are stored hashed.
@@ -150,7 +150,7 @@ GET    /v1/alarms/ringing                   what is ringing now
 POST   /v1/alarms/snooze                    {id?, minutes?, at?}  stop the ring, ring again later (default 9 min)
 POST   /v1/alarms/dismiss                   {id?, at?}  stop the ring
 GET    /v1/sounds                           built-in names plus custom ringtones
-PUT    /v1/sounds/{name}                    upload a ringtone: the raw mp3, ogg, wav or m4a file, at most 3 MB
+PUT    /v1/sounds/{name}                    upload a ringtone or a song: the raw mp3, ogg, wav or m4a file, at most 16 MB
 GET    /v1/sounds/{name}                    the ringtone file, for the app to play
 DELETE /v1/sounds/{name}                    remove it
 ```
@@ -332,6 +332,7 @@ Model tests ([Models](models.md)): `POST /v1/evals/run {cloud?, profiles?, only?
 Notices: `POST /v1/notices/{n}/snooze` · `POST /v1/notices/{n}/done` (a reminder and its repeats count as done; event `notice.done`) · `GET /v1/notices` (event `assistant.notice`: priority, title, text, silent, thread_id)
 Speech: `GET,POST /v1/speech` (`{text}` in, WAV out; the Kokoro voice of the service at `AGENT_TTS_URL`, loopback only, always engine `kokoro`; 503 when unset)
 Alarms, sounds: `GET /v1/alarms/ringing` · `POST /v1/alarms/snooze|dismiss` · `GET /v1/sounds` · `GET,PUT,DELETE /v1/sounds/{name}`
+Speakers (docs/architecture/speakers.md): `GET,PATCH /v1/speakers` · `GET /v1/speakers/find` · `POST /v1/speakers/test {what: music|voice|stop}` · `GET /v1/cast/media/{key}` (no token: the speaker fetches one shared sound; the random key is the permission)
 Calendar: `GET,POST /v1/calendar/events` · `GET,PATCH,DELETE /v1/calendar/events/{id}` · `GET,POST,DELETE /v1/calendar/phone` (the phone's own calendars, read only here)
 Attachments: `POST /v1/attachments {data, mime?, name?, source?}` · `GET /v1/attachments/{id}` (pictures and text files; a message names them with `attachments: [id]`)
 Kiro's tools: `POST /v1/mcp` (MCP for one live Kiro session; its bearer is that session's own secret, never an account token; src/mcp.rs)

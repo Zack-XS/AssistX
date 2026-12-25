@@ -150,6 +150,7 @@ We assume injection will sometimes fool the model. The defense is that a fooled 
 | Other addresses need an explicit flag and TLS | [API](../architecture/api.md) |
 | Trigger tokens are per source, only reach `/v1/triggers/{source}` | [API](../architecture/api.md) |
 | OAuth callback checks a one-time `state` value | [API](../architecture/api.md) |
+| A speaker fetches a shared sound without a token: one random 128-bit key per sound, minutes long, that sound only | [Speakers](../architecture/speakers.md) |
 
 ### T8. Approval tricks
 
@@ -274,6 +275,15 @@ See [Reporting](reporting.md) for the private contact, reply times and scope.
 | A lost phone | The phone's device token can only upload; revoke it with `agent-core token revoke` |
 | Raw text piles up | Retention (default [Mind](../architecture/mind.md) days), delete by minutes, day, id or all, pause, listening only at chosen places |
 | The server is reached from a network | Loopback by default; opt-in `AGENT_BIND`; `Host` must be 127.0.0.1 or listed in `AGENT_ALLOWED_HOSTS`; use a private tunnel |
+
+## Speakers at home ([Speakers](../architecture/speakers.md))
+
+| Threat | Control |
+|---|---|
+| The server is steered into connecting somewhere else | Only the one speaker address the owner saved, and only a home network address; no model tool reaches speakers |
+| Someone on the home network pretends to be the speaker | Cast speakers sign their own certificates, so the link is encrypted but not proven. A fake speaker learns a sound's key and could fetch that sound (the brief as audio) for a few minutes: no more than plain HTTP at home already shows |
+| A shared sound's address is guessed | 128 random bits, a short life, at most 16 at once; 404 for anything else |
+| The brief's words go to Google | Only with "Read my brief" on, and the switch says so |
 
 ## Multi-device threats (planned)
 

@@ -59,6 +59,8 @@ pub fn router(hub: H) -> Router {
         .route("/admin", get(admin_page))
         // Kiro reaches a turn's tools here with that session's own secret (src/mcp.rs), not an account token.
         .route_service("/v1/mcp", crate::mcp::routes())
+        // A speaker at home fetches a shared sound; the random key in the path is the permission (src/cast.rs).
+        .route_service("/v1/cast/media/{key}", crate::cast::media_routes())
         .fallback(dispatch)
         .layer(middleware::from_fn_with_state(hub.clone(), cross_origin))
         .with_state(hub)

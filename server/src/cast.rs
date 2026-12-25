@@ -16,8 +16,7 @@
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::Path;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -723,10 +722,13 @@ fn part(h: &str, len: usize) -> Part {
     if span.0 >= len { Part::Beyond } else { Part::Bytes(span.0, span.1) }
 }
 
-async fn serve(Path(key): Path<String>, headers: HeaderMap) -> Response {
+/// The key from the request's own path, not a `Path` extractor: the multi-account front door hands this router on
+/// with its own copy of `{key}` (`route_service`), and two of them made `Path` answer 500.
+async fn serve(uri: Uri, headers: HeaderMap) -> Response {
+    let key = uri.path().rsplit('/').next().unwrap_or_default();
     let found = if key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
         let m = shared().lock().unwrap_or_else(|e| e.into_inner());
-        m.get(&key).filter(|s| s.until > Instant::now()).map(|s| (s.what.clone(), s.mime.clone()))
+        m.get(key).filter(|s| s.until > Instant::now()).map(|s| (s.what.clone(), s.mime.clone()))
     } else {
         None
     };
